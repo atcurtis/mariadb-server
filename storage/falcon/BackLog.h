@@ -19,12 +19,21 @@
 class Database;
 class Dbb;
 class Section;
+class RecordVersion;
+class Bitmap;
+class Transaction;
 
 class BackLog
 {
 public:
-	BackLog(Database *database);
+	BackLog(Database *database, const char *fileNam);
 	virtual ~BackLog(void);
+
+	RecordVersion*	fetch(int32 backlogId);
+	int32			save(RecordVersion* record);
+	void			update(int32 backlogId, RecordVersion* record);
+	void			deleteRecord(int32 backlogId);
+	void			rollbackRecords(Bitmap* records, Transaction *transaction);
 	
 	Database	*database;
 	Dbb			*dbb;
