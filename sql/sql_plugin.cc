@@ -42,11 +42,15 @@ const LEX_STRING plugin_type_names[MYSQL_MAX_PLUGIN_TYPE_NUM]=
   { C_STRING_WITH_LEN("STORAGE ENGINE") },
   { C_STRING_WITH_LEN("FTPARSER") },
   { C_STRING_WITH_LEN("DAEMON") },
-  { C_STRING_WITH_LEN("INFORMATION SCHEMA") }
+  { C_STRING_WITH_LEN("INFORMATION SCHEMA") },
+  { C_STRING_WITH_LEN("PSM LANGUAGE") }
 };
 
 extern int initialize_schema_table(st_plugin_int *plugin);
 extern int finalize_schema_table(st_plugin_int *plugin);
+
+extern int sp_initialize_language(st_plugin_int *plugin);
+extern int sp_finalize_language(st_plugin_int *plugin);
 
 /*
   The number of elements in both plugin_type_initialize and
@@ -55,12 +59,14 @@ extern int finalize_schema_table(st_plugin_int *plugin);
 */
 plugin_type_init plugin_type_initialize[MYSQL_MAX_PLUGIN_TYPE_NUM]=
 {
-  0,ha_initialize_handlerton,0,0,initialize_schema_table
+  0,ha_initialize_handlerton,0,0,initialize_schema_table,
+  sp_initialize_language
 };
 
 plugin_type_init plugin_type_deinitialize[MYSQL_MAX_PLUGIN_TYPE_NUM]=
 {
-  0,ha_finalize_handlerton,0,0,finalize_schema_table
+  0,ha_finalize_handlerton,0,0,finalize_schema_table,
+  sp_finalize_language
 };
 
 #ifdef HAVE_DLOPEN
@@ -81,7 +87,8 @@ static int min_plugin_info_interface_version[MYSQL_MAX_PLUGIN_TYPE_NUM]=
   MYSQL_HANDLERTON_INTERFACE_VERSION,
   MYSQL_FTPARSER_INTERFACE_VERSION,
   MYSQL_DAEMON_INTERFACE_VERSION,
-  MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION
+  MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION,
+  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION
 };
 static int cur_plugin_info_interface_version[MYSQL_MAX_PLUGIN_TYPE_NUM]=
 {
@@ -89,7 +96,8 @@ static int cur_plugin_info_interface_version[MYSQL_MAX_PLUGIN_TYPE_NUM]=
   MYSQL_HANDLERTON_INTERFACE_VERSION,
   MYSQL_FTPARSER_INTERFACE_VERSION,
   MYSQL_DAEMON_INTERFACE_VERSION,
-  MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION
+  MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION,
+  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION
 };
 
 static bool initialized= 0;
@@ -333,6 +341,11 @@ static inline void free_plugin_mem(struct st_plugin_dl *p)
     my_free((uchar*)p->plugins, MYF(MY_ALLOW_ZERO_PTR));
 }
 
+extern "C" char *mysqld_plugin_path(char *tgt, unsigned int tgt_size,
+                                    const char *name)
+{
+  return strxnmov(tgt, tgt_size - 1, opt_plugin_dir, "/", name, NullS);
+}
 
 static st_plugin_dl *plugin_dl_add(const LEX_STRING *dl, int report)
 {
@@ -368,7 +381,7 @@ static st_plugin_dl *plugin_dl_add(const LEX_STRING *dl, int report)
   bzero(&plugin_dl, sizeof(plugin_dl));
   /* Compile dll path */
   dlpathlen=
-    strxnmov(dlpath, sizeof(dlpath) - 1, opt_plugin_dir, "/", dl->str, NullS) -
+    mysqld_plugin_path(dlpath, sizeof(dlpath), dl->str) -
     dlpath;
   plugin_dl.ref_count= 1;
   /* Open new dll handle */
@@ -1183,9 +1196,8 @@ int plugin_init(int *argc, char **argv, int flags)
   /* Register all dynamic plugins */
   if (!(flags & PLUGIN_INIT_SKIP_DYNAMIC_LOADING))
   {
-    if (opt_plugin_load &&
-        plugin_load_list(&tmp_root, argc, argv, opt_plugin_load))
-      goto err;
+    if (opt_plugin_load)
+      plugin_load_list(&tmp_root, argc, argv, opt_plugin_load);
     if (!(flags & PLUGIN_INIT_SKIP_PLUGIN_TABLE))
       plugin_load(&tmp_root, argc, argv);
   }
@@ -1314,27 +1326,23 @@ end:
 */
 static void plugin_load(MEM_ROOT *tmp_root, int *argc, char **argv)
 {
+  THD thd;
   TABLE_LIST tables;
   TABLE *table;
   READ_RECORD read_record_info;
   int error;
-  THD *new_thd;
+  THD *new_thd= &thd;
 #ifdef EMBEDDED_LIBRARY
   bool table_exists;
 #endif /* EMBEDDED_LIBRARY */
   DBUG_ENTER("plugin_load");
 
-  if (!(new_thd= new THD))
-  {
-    sql_print_error("Can't allocate memory for plugin structures");
-    delete new_thd;
-    DBUG_VOID_RETURN;
-  }
   new_thd->thread_stack= (char*) &tables;
   new_thd->store_globals();
   lex_start(new_thd);
   new_thd->db= my_strdup("mysql", MYF(0));
   new_thd->db_length= 5;
+  bzero((char*) &thd.net, sizeof(thd.net));
   bzero((uchar*)&tables, sizeof(tables));
   tables.alias= tables.table_name= (char*)"plugin";
   tables.lock_type= TL_READ;
@@ -1392,7 +1400,6 @@ static void plugin_load(MEM_ROOT *tmp_root, int *argc, char **argv)
   new_thd->version--; // Force close to free memory
 end:
   close_thread_tables(new_thd);
-  delete new_thd;
   /* Remember that we don't have a THD */
   my_pthread_setspecific_ptr(THR_THD, 0);
   DBUG_VOID_RETURN;
@@ -1410,6 +1417,7 @@ static bool plugin_load_list(MEM_ROOT *tmp_root, int *argc, char **argv,
   struct st_plugin_dl *plugin_dl;
   struct st_mysql_plugin *plugin;
   char *p= buffer;
+  bool result= FALSE;
   DBUG_ENTER("plugin_load_list");
   while (list)
   {
@@ -1424,6 +1432,7 @@ static bool plugin_load_list(MEM_ROOT *tmp_root, int *argc, char **argv,
 #endif
     case ';':
       name.str[name.length]= '\0';
+      pthread_mutex_lock(&LOCK_plugin);
       if (str != &dl)  // load all plugins in named module
       {
         dl= name;
@@ -1436,7 +1445,10 @@ static bool plugin_load_list(MEM_ROOT *tmp_root, int *argc, char **argv,
 
             free_root(tmp_root, MYF(MY_MARK_BLOCKS_FREE));
             if (plugin_add(tmp_root, &name, &dl, argc, argv, REPORT_TO_LOG))
+            {
+              pthread_mutex_unlock(&LOCK_plugin);
               goto error;
+            }
           }
           plugin_dl_del(&dl); // reduce ref count
         }
@@ -1445,8 +1457,12 @@ static bool plugin_load_list(MEM_ROOT *tmp_root, int *argc, char **argv,
       {
         free_root(tmp_root, MYF(MY_MARK_BLOCKS_FREE));
         if (plugin_add(tmp_root, &name, &dl, argc, argv, REPORT_TO_LOG))
+        {
+          pthread_mutex_unlock(&LOCK_plugin);
           goto error;
+        }
       }
+      pthread_mutex_unlock(&LOCK_plugin);
       name.length= dl.length= 0;
       dl.str= NULL; name.str= p= buffer;
       str= &name;
@@ -1463,12 +1479,12 @@ static bool plugin_load_list(MEM_ROOT *tmp_root, int *argc, char **argv,
       str->length++;
       continue;
     }
-  }
-  DBUG_RETURN(FALSE);
 error:
-  sql_print_error("Couldn't load plugin named '%s' with soname '%s'.",
-                  name.str, dl.str);
-  DBUG_RETURN(TRUE);
+    sql_print_warning("Couldn't load plugin named '%s' with soname '%s'.",
+                      name.str, dl.str);
+    result= TRUE;
+  }
+  DBUG_RETURN(result);
 }
 
 
@@ -1609,13 +1625,14 @@ void plugin_shutdown(void)
 }
 
 
-bool mysql_install_plugin(THD *thd, const LEX_STRING *name, const LEX_STRING *dl)
+bool mysql_install_plugin(THD *thd, const LEX_STRING *name, const LEX_STRING *dl,
+                          bool install_only)
 {
   TABLE_LIST tables;
   TABLE *table;
   int error, argc;
   char *argv[2];
-  struct st_plugin_int *tmp;
+  struct st_plugin_int *tmp= NULL;
   DBUG_ENTER("mysql_install_plugin");
 
   bzero(&tables, sizeof(tables));
@@ -1629,23 +1646,6 @@ bool mysql_install_plugin(THD *thd, const LEX_STRING *name, const LEX_STRING *dl
     DBUG_RETURN(TRUE);
 
   pthread_mutex_lock(&LOCK_plugin);
-  rw_wrlock(&LOCK_system_variables_hash);
-  /* handle_options() assumes arg0 (program name) always exists */
-  argv[0]= const_cast<char*>(""); // without a cast gcc emits a warning
-  argv[1]= 0;
-  argc= 1;
-  error= plugin_add(thd->mem_root, name, dl, &argc, argv, REPORT_TO_USER);
-  rw_unlock(&LOCK_system_variables_hash);
-
-  if (error || !(tmp= plugin_find_internal(name, MYSQL_ANY_PLUGIN)))
-    goto err;
-
-  if (plugin_initialize(tmp))
-  {
-    my_error(ER_CANT_INITIALIZE_UDF, MYF(0), name->str,
-             "Plugin initialization function failed.");
-    goto deinit;
-  }
 
   table->use_all_columns();
   restore_record(table, s->default_values);
@@ -1655,13 +1655,53 @@ bool mysql_install_plugin(THD *thd, const LEX_STRING *name, const LEX_STRING *dl
   if (error)
   {
     table->file->print_error(error, MYF(0));
+    goto err;
+  }
+
+  /* handle_options() assumes arg0 (program name) always exists */
+  argv[0]= const_cast<char*>(""); // without a cast gcc emits a warning
+  argv[1]= 0;
+  argc= 1;
+  rw_wrlock(&LOCK_system_variables_hash);
+  error= plugin_add(thd->mem_root, name, dl, &argc, argv, REPORT_TO_USER);
+  rw_unlock(&LOCK_system_variables_hash);
+
+  if (error || !(tmp= plugin_find_internal(name, MYSQL_ANY_PLUGIN)))
+    goto deinit;
+
+  if (install_only)
+  {
+    tmp->state= PLUGIN_IS_DELETED;
+    reap_needed= true;
+    reap_plugins();
+  }
+  else
+  if (plugin_initialize(tmp))
+  {
+    my_error(ER_CANT_INITIALIZE_UDF, MYF(0), name->str,
+             "Plugin initialization function failed.");
     goto deinit;
   }
 
   pthread_mutex_unlock(&LOCK_plugin);
   DBUG_RETURN(FALSE);
+
 deinit:
-  tmp->state= PLUGIN_IS_DELETED;
+  table->field[0]->store(name->str, name->length, system_charset_info);
+  if (! table->file->index_read_idx_map(table->record[0], 0,
+                                        (uchar *)table->field[0]->ptr,
+                                        HA_WHOLE_KEY,
+                                        HA_READ_KEY_EXACT))
+  {
+    int error;
+    if ((error= table->file->ha_delete_row(table->record[0])))
+    {
+      table->file->print_error(error, MYF(0));
+    }
+  }
+
+  if (tmp)
+    tmp->state= PLUGIN_IS_DELETED;
   reap_needed= true;
   reap_plugins();
 err:
@@ -1807,6 +1847,7 @@ typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_str_t, char *);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_str_t, char *);
+typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_opaque_t, void *);
 
 typedef DECLARE_MYSQL_SYSVAR_TYPELIB(sysvar_enum_t, unsigned long);
 typedef DECLARE_MYSQL_THDVAR_TYPELIB(thdvar_enum_t, unsigned long);
@@ -2202,6 +2243,9 @@ static st_bookmark *register_var(const char *plugin, const char *name,
     break;
   case PLUGIN_VAR_STR:
     size= sizeof(char*);
+    break;
+  case PLUGIN_VAR_OPAQUE:
+    size= sizeof(void*);
     break;
   default:
     DBUG_ASSERT(0);
@@ -2907,6 +2951,9 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
     case PLUGIN_VAR_SET:
       SET_PLUGIN_VAR_RESOLVE((thdvar_set_t *) opt);
       break;
+    case PLUGIN_VAR_OPAQUE:
+      SET_PLUGIN_VAR_RESOLVE((thdvar_opaque_t *) opt);
+      break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",
                       opt->flags, plugin_name);
@@ -2970,13 +3017,17 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
       if (!opt->update)
         opt->update= update_func_longlong;
       break;
+	case PLUGIN_VAR_OPAQUE:
+	  /* this type is opaque */
+	  break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",
                       opt->flags, plugin_name);
       DBUG_RETURN(-1);
     }
 
-    if (opt->flags & PLUGIN_VAR_NOCMDOPT)
+    if ((opt->flags & (PLUGIN_VAR_NOCMDOPT | PLUGIN_VAR_THDLOCAL))
+                    == PLUGIN_VAR_NOCMDOPT)
       continue;
 
     if (!opt->name)
@@ -2986,15 +3037,30 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
       DBUG_RETURN(-1);
     }
 
-    if (!(v= find_bookmark(name, opt->name, opt->flags)))
-    {
+    if (!(opt->flags & PLUGIN_VAR_THDLOCAL))
+	{
       optnamelen= strlen(opt->name);
       optname= (char*) alloc_root(mem_root, namelen + optnamelen + 2);
       strxmov(optname, name, "-", opt->name, NullS);
       optnamelen= namelen + optnamelen + 1;
     }
     else
-      optname= (char*) memdup_root(mem_root, v->key + 1, (optnamelen= v->name_len) + 1);
+	{
+      if (!(v= find_bookmark(name, opt->name, opt->flags)))
+	  {
+    	sql_print_error("Thread local variable '%s' not allocated "
+		                "in plugin '%s'.", opt->name, plugin_name);
+    	DBUG_RETURN(-1);
+	  }
+
+      *(int*)(opt + 1)= offset= v->offset;
+  
+      if (opt->flags & PLUGIN_VAR_NOCMDOPT)
+        continue;
+
+      optname= (char*) memdup_root(mem_root, v->key + 1, 
+	                               (optnamelen= v->name_len) + 1);
+    }
 
     /* convert '_' to '-' */
     for (p= optname; *p; p++)
@@ -3005,9 +3071,6 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
     options->comment= opt->comment;
     options->app_type= opt;
     options->id= (options-1)->id + 1;
-
-    if (opt->flags & PLUGIN_VAR_THDLOCAL)
-      *(int*)(opt + 1)= offset= v->offset;
 
     plugin_opt_set_limits(options, opt);
 

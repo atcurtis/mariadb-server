@@ -630,8 +630,12 @@ sp_head::set_body_start(THD *thd, const char *begin_ptr)
 void
 sp_head::set_stmt_end(THD *thd)
 {
+  char buffer[STRING_BUFFER_USUAL_SIZE];
+  String extra(buffer, sizeof(buffer), system_charset_info);
   Lex_input_stream *lip= thd->m_lip; /* shortcut */
   const char *end_ptr= lip->get_cpp_ptr(); /* shortcut */
+
+  extra.length(0);
 
   /* Make the string of parameters. */
 
@@ -641,6 +645,17 @@ sp_head::set_stmt_end(THD *thd)
     m_params.str= thd->strmake(m_param_begin, m_params.length);
   }
 
+  if (m_chistics->language.str &&
+      strcasecmp(m_chistics->language.str, "SQL"))
+  {
+    if (m_chistics->result_sets)
+    {
+      extra.append("DYNAMIC RESULT SETS ");
+      extra.qs_append(m_chistics->result_sets);
+      extra.append(' ');
+    }
+  }
+
   /* Remember end pointer for further dumping of whole statement. */
 
   thd->lex->stmt_definition_end= end_ptr;
@@ -648,7 +663,10 @@ sp_head::set_stmt_end(THD *thd)
   /* Make the string of body (in the original character set). */
 
   m_body.length= end_ptr - m_body_begin;
-  m_body.str= thd->strmake(m_body_begin, m_body.length);
+  m_body.str= (char*) thd->alloc(m_body.length + extra.length() + 1);
+  *strnmov(strmov(m_body.str, extra.c_ptr()), 
+           m_body_begin, m_body.length)= 0;
+  m_body.length+= extra.length();
   trim_whitespace(thd->charset(), & m_body);
 
   /* Make the string of UTF-body. */
@@ -656,7 +674,10 @@ sp_head::set_stmt_end(THD *thd)
   lip->body_utf8_append(end_ptr);
 
   m_body_utf8.length= lip->get_body_utf8_length();
-  m_body_utf8.str= thd->strmake(lip->get_body_utf8_str(), m_body_utf8.length);
+  m_body_utf8.str= (char*) thd->alloc(m_body_utf8.length + extra.length() + 1);
+  *strnmov(strmov(m_body_utf8.str, extra.c_ptr()), 
+           lip->get_body_utf8_str(), m_body_utf8.length)= 0;
+  m_body_utf8.length+= extra.length();
   trim_whitespace(thd->charset(), & m_body_utf8);
 
   /*
@@ -2228,6 +2249,13 @@ sp_head::set_info(longlong created, longlong modified,
     m_chistics->comment.str= strmake_root(mem_root,
 					  m_chistics->comment.str,
 					  m_chistics->comment.length);
+
+  if (m_chistics->language.length == 0)
+    m_chistics->language.str= 0;
+  else
+    m_chistics->language.str= strmake_root(mem_root,
+					  m_chistics->language.str,
+					  m_chistics->language.length);
   m_sql_mode= sql_mode;
 }
 

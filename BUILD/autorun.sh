@@ -20,6 +20,17 @@ do
 done
 IFS="$save_ifs"
 
+if test -d "plugin/perl_udf"; then
+( cd plugin/perl_udf
+  aclocal || die "Can't execute aclocal" 
+  # --force means overwrite ltmain.sh script if it already exists 
+  $LIBTOOLIZE --automake --force --copy || die "Can't execute libtoolize"
+  # --add-missing instructs automake to install missing auxiliary files
+  # and --force to overwrite them if they already exist
+  automake --add-missing --force  --copy || die "Can't execute automake"
+  autoconf || die "Can't execute autoconf" ;)
+fi
+
 aclocal || die "Can't execute aclocal" 
 autoheader || die "Can't execute autoheader"
 # --force means overwrite ltmain.sh script if it already exists 

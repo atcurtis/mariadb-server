@@ -477,12 +477,28 @@ Diagnostics_area::disable_status()
   m_status= DA_DISABLED;
 }
 
+extern "C"
+THD *thd_current(void)
+{
+  return current_thd;
+}
+
+
+extern "C"
+const char *mysqld_errmsg(unsigned int err)
+{
+  return ER_SAFE(err);
+}
+
 
 THD::THD()
    :Statement(&main_lex, &main_mem_root, CONVENTIONAL_EXECUTION,
               /* statement id */ 0),
+   protocol_text(&protocol_text_impl),
+   protocol_binary(&protocol_binary_impl),
    Open_tables_state(refresh_version), rli_fake(0),
    lock_id(&main_lock_id),
+   external_data(0), opt_readonly_ptr(&opt_readonly),
    user_time(0), in_sub_stmt(0),
    binlog_table_maps(0), binlog_flags(0UL),
    arg_of_last_insert_id_function(FALSE),
@@ -599,9 +615,9 @@ THD::THD()
     bzero((char*) &user_var_events, sizeof(user_var_events));
 
   /* Protocol */
-  protocol= &protocol_text;			// Default protocol
-  protocol_text.init(this);
-  protocol_binary.init(this);
+  protocol= protocol_text;			// Default protocol
+  protocol_text->init(this);
+  protocol_binary->init(this);
 
   tablespace_op=FALSE;
   tmp= sql_rnd_with_mutex();
@@ -2765,7 +2781,12 @@ void THD::restore_backup_open_tables_state(Open_tables_state *backup)
 */
 extern "C" int thd_killed(const MYSQL_THD thd)
 {
-  return(thd->killed);
+  return(*(thd_killed_ptr(thd)));
+}
+
+extern "C" int *thd_killed_ptr(const MYSQL_THD thd)
+{
+  return((int*) &thd->killed);
 }
 
 /**

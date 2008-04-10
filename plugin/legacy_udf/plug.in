@@ -1,0 +1,4 @@
+MYSQL_PLUGIN(myudf, [Legacy UDF],
+        [Legacy External UDF Language plug-in])
+MYSQL_PLUGIN_DYNAMIC(myudf, [psm_udf.la])
+

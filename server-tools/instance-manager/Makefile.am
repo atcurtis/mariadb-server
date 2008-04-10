@@ -84,7 +84,7 @@ mysqlmanager_SOURCES=	command.cc command.h mysqlmanager.cc \
 			angel.h \
 			angel.cc
 
-mysqlmanager_LDADD=	@CLIENT_EXTRA_LDFLAGS@ \
+mysqlmanager_LDADD=	@LIB_EXTRA_LDFLAGS@ \
 			liboptions.la \
 			libnet.a \
 			$(top_builddir)/vio/libvio.a \

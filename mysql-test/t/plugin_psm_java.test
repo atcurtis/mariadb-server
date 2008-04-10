@@ -1,0 +1,27 @@
+--source include/have_psmjava_plugin.inc
+
+CREATE FUNCTION test.JavaReverse(source TEXT) RETURNS TEXT
+    LANGUAGE Java NO SQL
+    EXTERNAL NAME 'com.mysql.udf.example.Reverse.go';
+
+SELECT test.JavaReverse("Hello World") FROM DUAL;
+
+DROP FUNCTION test.JavaReverse;
+
+CREATE FUNCTION test.PigLatin(source TEXT) RETURNS TEXT
+    LANGUAGE Java NO SQL
+    EXTERNAL NAME 'com.mysql.udf.example.PigLatin.toPigLatin';
+
+SELECT test.PigLatin("Hello World") FROM DUAL;
+SELECT test.PigLatin("A simple test of Java user defined functions") AS foo;
+
+DROP FUNCTION test.PigLatin;
+
+#CREATE PROCEDURE test.JavaPrimes(top_limit INT)
+#    LANGUAGE Java NO SQL
+#    DYNAMIC RESULT SETS 1
+#    EXTERNAL NAME 'com.mysql.udf.example.Primes.upTo';
+#
+#CALL test.JavaPrimes(100);
+#
+#DROP PROCEDURE test.JavaPrimes;

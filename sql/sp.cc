@@ -6,7 +6,7 @@
 
    This program is distributed in the hope that it will be useful,
    but WITHOUT ANY WARRANTY; without even the implied warranty of
-   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   MERCHANTABILITY for FITNESS FOR A PARTICULAR PURPOSE.  See the
    GNU General Public License for more details.
 
    You should have received a copy of the GNU General Public License
@@ -488,6 +488,14 @@ db_find_routine(THD *thd, int type, sp_name *name, sp_head **sphp)
 
   sql_mode= (ulong) table->field[MYSQL_PROC_FIELD_SQL_MODE]->val_int();
 
+  table->field[MYSQL_PROC_FIELD_LANGUAGE]->val_str(&str, &str);
+
+  ptr= 0;
+  if ((length= str.length()))
+    ptr= thd->strmake(str.ptr(), length);
+  chistics.language.str= ptr;
+  chistics.language.length= length;
+
   table->field[MYSQL_PROC_FIELD_COMMENT]->val_str(&str, &str);
 
   ptr= 0;
@@ -842,6 +850,10 @@ sp_create_routine(THD *thd, int type, sp_head *sp)
       table->field[MYSQL_PROC_FIELD_SQL_MODE]->
         store((longlong)saved_mode, TRUE);
 
+    if (sp->m_chistics->language.str)
+      table->field[MYSQL_PROC_FIELD_LANGUAGE]->
+	store(sp->m_chistics->language.str, sp->m_chistics->language.length,
+	      system_charset_info);
     if (sp->m_chistics->comment.str)
     {
       store_failed= store_failed ||
@@ -2077,6 +2089,10 @@ create_string(THD *thd, String *buf,
               const LEX_STRING *definer_user,
               const LEX_STRING *definer_host)
 {
+  bool is_external= chistics->language.length &&
+                    (chistics->language.length != 3 ||
+                     strncasecmp(chistics->language.str, "SQL", 3));
+
   /* Make some room to begin with */
   if (buf->alloc(100 + name->m_qname.length + paramslen + returnslen + bodylen +
 		 chistics->comment.length + 10 /* length of " DEFINER= "*/ +
@@ -2099,6 +2115,20 @@ create_string(THD *thd, String *buf,
     buf->append(returns, returnslen);
   }
   buf->append('\n');
+  if (chistics->language.str &&
+      strcasecmp(chistics->language.str, "SQL"))
+  {
+    buf->append(STRING_WITH_LEN("    LANGUAGE "));
+    append_identifier(thd, buf, chistics->language.str, 
+                      chistics->language.length);
+    buf->append('\n');
+  }
+  if (is_external && type == TYPE_ENUM_PROCEDURE && chistics->result_sets)
+  {
+    buf->append(STRING_WITH_LEN("    DYNAMIC RESULT SETS "));
+	buf->qs_append(chistics->result_sets);
+    buf->append('\n');
+  }
   switch (chistics->daccess) {
   case SP_NO_SQL:
     buf->append(STRING_WITH_LEN("    NO SQL\n"));

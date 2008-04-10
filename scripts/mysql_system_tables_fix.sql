@@ -337,6 +337,7 @@ ALTER TABLE procs_priv
 # Correct the name fields to not binary, and expand sql_data_access
 ALTER TABLE proc MODIFY name char(64) DEFAULT '' NOT NULL,
                  MODIFY specific_name char(64) DEFAULT '' NOT NULL,
+                 MODIFY language char(64) DEFAULT 'SQL' NOT NULL,
                  MODIFY sql_data_access
                         enum('CONTAINS_SQL',
                              'NO_SQL',

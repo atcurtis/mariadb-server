@@ -172,6 +172,9 @@ our $exe_my_print_defaults;
 our $exe_perror;
 our $lib_udf_example;
 our $lib_example_plugin;
+our $lib_psmexample_plugin;
+our $lib_psmjava_plugin;
+our $lib_psmperl_plugin;
 our $exe_libtool;
 
 our $opt_bench= 0;
@@ -1700,6 +1703,20 @@ sub executable_setup () {
       mtr_file_exists(vs_config_dirs('storage/example', 'ha_example.dll'),
                       "$glob_basedir/storage/example/.libs/ha_example.so",);
 
+    # Look for the psm_example library
+    $lib_psmexample_plugin=
+      mtr_file_exists(vs_config_dirs('plugin/example_udf', 'psm_example.dll'),
+                      "$glob_basedir/plugin/example_udf/.libs/psm_example.so",);
+
+    # Look for the psm_java library
+    $lib_psmjava_plugin=
+      mtr_file_exists(vs_config_dirs('plugin/java_udf', 'psm_java.dll'),
+                      "$glob_basedir/plugin/java_udf/.libs/psm_java.so",);
+
+    # Look for the psm_perl library
+    $lib_psmperl_plugin=
+      mtr_file_exists(vs_config_dirs('plugin/perl_udf', 'psm_perl.dll'),
+                      "$glob_basedir/plugin/perl_udf/.libs/psm_perl.so",);
   }
 
   # Look for mysqltest executable
@@ -2171,6 +2188,32 @@ sub environment_setup () {
     ($lib_example_plugin ? basename($lib_example_plugin) : "");
   $ENV{'EXAMPLE_PLUGIN_OPT'}=
     ($lib_example_plugin ? "--plugin_dir=" . dirname($lib_example_plugin) : "");
+
+  # ----------------------------------------------------
+  # Add the path where mysqld will find psm_example.so
+  # ----------------------------------------------------
+  $ENV{'PSMEXAMPLE_PLUGIN'}=
+    ($lib_psmexample_plugin ? basename($lib_psmexample_plugin) : "");
+  $ENV{'PSMEXAMPLE_PLUGIN_OPT'}=
+    ($lib_psmexample_plugin ? "--plugin_dir=" . dirname($lib_psmexample_plugin) : "");
+
+  # ----------------------------------------------------
+  # Add the path where mysqld will find psm_java.so
+  # ----------------------------------------------------
+  $ENV{'PSMJAVA_PLUGIN'}=
+    ($lib_psmjava_plugin ? basename($lib_psmjava_plugin) : "");
+  $ENV{'PSMJAVA_PLUGIN_OPT'}=
+    ($lib_psmjava_plugin ? "--plugin_dir=" . dirname($lib_psmjava_plugin) : "");
+  $ENV{'PSMJAVA_PLUGIN_DIR'}= "$glob_basedir/plugin/java_udf";
+
+  # ----------------------------------------------------
+  # Add the path where mysqld will find psm_perl.so
+  # ----------------------------------------------------
+  $ENV{'PSMPERL_PLUGIN'}=
+    ($lib_psmperl_plugin ? basename($lib_psmperl_plugin) : "");
+  $ENV{'PSMPERL_PLUGIN_OPT'}=
+    ($lib_psmperl_plugin ? "--plugin_dir=" . dirname($lib_psmperl_plugin) : "");
+  $ENV{'PSMPERL_PLUGIN_DIR'}= "$glob_basedir/plugin/perl_udf";
 
   # ----------------------------------------------------
   # Setup env so childs can execute myisampack and myisamchk

@@ -1,0 +1,17 @@
+CREATE FUNCTION test.JavaReverse(source TEXT) RETURNS TEXT
+LANGUAGE Java NO SQL
+EXTERNAL NAME 'com.mysql.udf.example.Reverse.go';
+SELECT test.JavaReverse("Hello World") FROM DUAL;
+test.JavaReverse("Hello World")
+dlroW olleH
+DROP FUNCTION test.JavaReverse;
+CREATE FUNCTION test.PigLatin(source TEXT) RETURNS TEXT
+LANGUAGE Java NO SQL
+EXTERNAL NAME 'com.mysql.udf.example.PigLatin.toPigLatin';
+SELECT test.PigLatin("Hello World") FROM DUAL;
+test.PigLatin("Hello World")
+Ellohay Orldway
+SELECT test.PigLatin("A simple test of Java user defined functions") AS foo;
+foo
+Away implesay esttay ofway Avajay userway efinedday unctionsfay
+DROP FUNCTION test.PigLatin;

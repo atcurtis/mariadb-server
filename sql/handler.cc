@@ -372,6 +372,9 @@ int ha_finalize_handlerton(st_plugin_int *plugin)
   handlerton *hton= (handlerton *)plugin->data;
   DBUG_ENTER("ha_finalize_handlerton");
 
+  if (!hton)
+    DBUG_RETURN(0);
+
   switch (hton->state)
   {
   case SHOW_OPTION_NO:
@@ -1072,7 +1075,7 @@ int ha_commit_trans(THD *thd, bool all)
     }
 
     if (   is_real_trans
-        && opt_readonly
+        && thd->is_readonly()
         && ! (thd->security_ctx->master_access & SUPER_ACL)
         && ! thd->slave_thread
        )

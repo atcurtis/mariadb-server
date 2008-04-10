@@ -46,6 +46,7 @@ sinclude(config/ac-macros/misc.m4)
 sinclude(config/ac-macros/readline.m4)
 sinclude(config/ac-macros/ssl.m4)
 sinclude(config/ac-macros/zlib.m4)
+sinclude(config/ac-macros/java.m4)
 
 # Remember to add a directory sql/share/LANGUAGE
 AVAILABLE_LANGUAGES="\
@@ -528,6 +529,8 @@ if test "$am_cv_prog_cc_stdc" = "no"
 then
   AC_MSG_ERROR([MySQL requires an ANSI C compiler (and a C++ compiler). Try gcc. See the Installation chapter in the Reference Manual.])
 fi
+
+AC_CHECK_C_WEAK_SUPPORT
 
 NOINST_LDFLAGS="-static"
 

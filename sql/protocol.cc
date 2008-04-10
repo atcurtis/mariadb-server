@@ -28,21 +28,11 @@
 #include <stdarg.h>
 
 static const unsigned int PACKET_BUFFER_EXTRA_ALLOC= 1024;
-/* Declared non-static only because of the embedded library. */
-void net_send_error_packet(THD *thd, uint sql_errno, const char *err);
-void net_send_ok(THD *, uint, uint, ha_rows, ulonglong, const char *);
-void net_send_eof(THD *thd, uint server_status, uint total_warn_count);
-#ifndef EMBEDDED_LIBRARY
-static void write_eof_packet(THD *thd, NET *net,
-                             uint server_status, uint total_warn_count);
-#endif
 
-#ifndef EMBEDDED_LIBRARY
-bool Protocol::net_store_data(const uchar *from, size_t length)
-#else
-bool Protocol_binary::net_store_data(const uchar *from, size_t length)
-#endif
+
+bool Transport_net::store_data(THD *thd, const uchar *from, size_t length)
 {
+  String *const packet= protocol->packet;
   ulong packet_length=packet->length();
   /* 
      The +9 comes from that strings of length longer than 16M require
@@ -90,7 +80,7 @@ void net_send_error(THD *thd, uint sql_errno, const char *err)
   /* Abort multi-result sets */
   thd->server_status&= ~SERVER_MORE_RESULTS_EXISTS;
 
-  net_send_error_packet(thd, sql_errno, err);
+  thd->protocol->send_error_packet(sql_errno, err);
 
   thd->main_da.can_overwrite_status= FALSE;
 
@@ -118,15 +108,21 @@ void net_send_error(THD *thd, uint sql_errno, const char *err)
   @param message	   Message to send to the client (Used by mysql_status)
 */
 
-#ifndef EMBEDDED_LIBRARY
 void
 net_send_ok(THD *thd,
             uint server_status, uint total_warn_count,
             ha_rows affected_rows, ulonglong id, const char *message)
 {
+  thd->protocol->send_ok(server_status, total_warn_count, affected_rows, id, message);
+}
+
+void Transport_net::send_ok(THD *thd,
+            uint server_status, uint total_warn_count,
+            ha_rows affected_rows, ulonglong id, const char *message)
+{
   NET *net= &thd->net;
   uchar buff[MYSQL_ERRMSG_SIZE+10],*pos;
-  DBUG_ENTER("my_ok");
+  DBUG_ENTER("Transport_net::send_ok");
 
   if (! net->vio)	// hack for re-parsing queries
   {
@@ -195,13 +191,19 @@ static uchar eof_buff[1]= { (uchar) 254 };      /* Marker for end of fields */
 void
 net_send_eof(THD *thd, uint server_status, uint total_warn_count)
 {
+  thd->protocol->send_eof(server_status, total_warn_count);
+}
+
+
+void Transport_net::send_eof(THD *thd, uint server_status, uint total_warn_count)
+{
   NET *net= &thd->net;
-  DBUG_ENTER("net_send_eof");
+  DBUG_ENTER("Transport_net::send_eof");
   /* Set to TRUE if no active vio, to work well in case of --init-file */
   if (net->vio != 0)
   {
     thd->main_da.can_overwrite_status= TRUE;
-    write_eof_packet(thd, net, server_status, total_warn_count);
+    write_eof_packet(thd, server_status, total_warn_count);
     VOID(net_flush(net));
     thd->main_da.can_overwrite_status= FALSE;
     DBUG_PRINT("info", ("EOF sent, so no more error sending allowed"));
@@ -215,10 +217,11 @@ net_send_eof(THD *thd, uint server_status, uint total_warn_count)
   write it to the network output buffer.
 */
 
-static void write_eof_packet(THD *thd, NET *net,
+void Transport_net::write_eof_packet(THD *thd,
                              uint server_status,
                              uint total_warn_count)
 {
+  NET *net= &thd->net;
   if (thd->client_capabilities & CLIENT_PROTOCOL_41)
   {
     uchar buff[5];
@@ -261,7 +264,7 @@ bool send_old_password_request(THD *thd)
 }
 
 
-void net_send_error_packet(THD *thd, uint sql_errno, const char *err)
+void Transport_net::send_error_packet(THD *thd, uint sql_errno, const char *err)
 {
   NET *net= &thd->net;
   uint length;
@@ -270,7 +273,7 @@ void net_send_error_packet(THD *thd, uint sql_errno, const char *err)
   */
   uchar buff[2+1+SQLSTATE_LENGTH+MYSQL_ERRMSG_SIZE], *pos;
 
-  DBUG_ENTER("send_error_packet");
+  DBUG_ENTER("Transport_net::send_error_packet");
 
   if (net->vio == 0)
   {
@@ -306,7 +309,6 @@ void net_send_error_packet(THD *thd, uint sql_errno, const char *err)
   DBUG_VOID_RETURN;
 }
 
-#endif /* EMBEDDED_LIBRARY */
 
 /**
   Faster net_store_length when we know that length is less than 65536.
@@ -481,16 +483,11 @@ void Protocol::end_partial_result_set(THD *thd)
 }
 
 
-bool Protocol::flush()
+bool Transport_net::flush(THD *thd)
 {
-#ifndef EMBEDDED_LIBRARY
   return net_flush(&thd->net);
-#else
-  return 0;
-#endif
 }
 
-#ifndef EMBEDDED_LIBRARY
 
 /**
   Send name and type of result to client.
@@ -510,25 +507,26 @@ bool Protocol::flush()
     1	Error  (Note that in this case the error is not sent to the
     client)
 */
-bool Protocol::send_fields(List<Item> *list, uint flags)
+bool Transport_net::send_fields(THD *thd, List<Item> *list, uint flags)
 {
   List_iterator_fast<Item> it(*list);
   Item *item;
   uchar buff[80];
   String tmp((char*) buff,sizeof(buff),&my_charset_bin);
-  Protocol_text prot(thd);
+  Protocol_net_text prot(thd);
   String *local_packet= prot.storage_packet();
   CHARSET_INFO *thd_charset= thd->variables.character_set_results;
-  DBUG_ENTER("send_fields");
+  DBUG_ENTER("Transport_net::send_fields");
 
-  if (flags & SEND_NUM_ROWS)
+  if (flags & Protocol::SEND_NUM_ROWS)
   {				// Packet with number of elements
     uchar *pos= net_store_length(buff, list->elements);
     (void) my_net_write(&thd->net, buff, (size_t) (pos-buff));
   }
 
 #ifndef DBUG_OFF
-  field_types= (enum_field_types*) thd->alloc(sizeof(field_types) *
+  protocol->field_types= (enum_field_types*)
+               thd->alloc(sizeof(enum_field_types) *
 					      list->elements);
   uint count= 0;
 #endif
@@ -634,25 +632,26 @@ bool Protocol::send_fields(List<Item> *list, uint flags)
       }
     }
     local_packet->length((uint) (pos - local_packet->ptr()));
-    if (flags & SEND_DEFAULTS)
+    if (flags & Protocol::SEND_DEFAULTS)
       item->send(&prot, &tmp);			// Send default value
     if (prot.write())
       break;					/* purecov: inspected */
 #ifndef DBUG_OFF
-    field_types[count++]= field.type;
+    protocol->field_types[count++]= field.type;
 #endif
   }
 
-  if (flags & SEND_EOF)
+
+  if (flags & Protocol::SEND_EOF)
   {
     /*
       Mark the end of meta-data result set, and store thd->server_status,
       to show that there is no cursor.
       Send no warning information, as it will be sent at statement end.
     */
-    write_eof_packet(thd, &thd->net, thd->server_status, thd->total_warn_count);
+    write_eof_packet(thd, thd->server_status, thd->total_warn_count);
   }
-  DBUG_RETURN(prepare_for_send(list));
+  DBUG_RETURN(protocol->prepare_for_send(list));
 
 err:
   my_message(ER_OUT_OF_RESOURCES, ER(ER_OUT_OF_RESOURCES),
@@ -661,13 +660,13 @@ err:
 }
 
 
-bool Protocol::write()
+bool Transport_net::write(THD *thd)
 {
+  String * const packet= protocol->packet;
   DBUG_ENTER("Protocol::write");
   DBUG_RETURN(my_net_write(&thd->net, (uchar*) packet->ptr(),
                            packet->length()));
 }
-#endif /* EMBEDDED_LIBRARY */
 
 
 /**
@@ -725,7 +724,6 @@ bool Protocol::store(I_List<i_string>* str_list)
   All data are sent as 'packed-string-length' followed by 'string-data'
 ****************************************************************************/
 
-#ifndef EMBEDDED_LIBRARY
 void Protocol_text::prepare_for_resend()
 {
   packet->length(0);
@@ -743,7 +741,6 @@ bool Protocol_text::store_null()
   buff[0]= (char)251;
   return packet->append(buff, sizeof(buff), PACKET_BUFFER_EXTRA_ALLOC);
 }
-#endif
 
 
 /**
@@ -761,9 +758,9 @@ bool Protocol::store_string_aux(const char *from, size_t length,
   {
     uint dummy_errors;
     return (convert->copy(from, length, fromcs, tocs, &dummy_errors) ||
-            net_store_data((uchar*) convert->ptr(), convert->length()));
+            store_data((uchar*) convert->ptr(), convert->length()));
   }
-  return net_store_data((uchar*) from, length);
+  return store_data((uchar*) from, length);
 }
 
 
@@ -808,7 +805,7 @@ bool Protocol_text::store_tiny(longlong from)
   field_pos++;
 #endif
   char buff[20];
-  return net_store_data((uchar*) buff,
+  return store_data((uchar*) buff,
 			(size_t) (int10_to_str((int) from, buff, -10) - buff));
 }
 
@@ -822,7 +819,7 @@ bool Protocol_text::store_short(longlong from)
   field_pos++;
 #endif
   char buff[20];
-  return net_store_data((uchar*) buff,
+  return store_data((uchar*) buff,
 			(size_t) (int10_to_str((int) from, buff, -10) -
                                   buff));
 }
@@ -837,7 +834,7 @@ bool Protocol_text::store_long(longlong from)
   field_pos++;
 #endif
   char buff[20];
-  return net_store_data((uchar*) buff,
+  return store_data((uchar*) buff,
 			(size_t) (int10_to_str((long int)from, buff,
                                                (from <0)?-10:10)-buff));
 }
@@ -851,7 +848,7 @@ bool Protocol_text::store_longlong(longlong from, bool unsigned_flag)
   field_pos++;
 #endif
   char buff[22];
-  return net_store_data((uchar*) buff,
+  return store_data((uchar*) buff,
 			(size_t) (longlong10_to_str(from,buff,
                                                     unsigned_flag ? 10 : -10)-
                                   buff));
@@ -868,7 +865,7 @@ bool Protocol_text::store_decimal(const my_decimal *d)
   char buff[DECIMAL_MAX_STR_LENGTH];
   String str(buff, sizeof(buff), &my_charset_bin);
   (void) my_decimal2string(E_DEC_FATAL_ERROR, d, 0, 0, 0, &str);
-  return net_store_data((uchar*) str.ptr(), str.length());
+  return store_data((uchar*) str.ptr(), str.length());
 }
 
 
@@ -880,7 +877,7 @@ bool Protocol_text::store(float from, uint32 decimals, String *buffer)
   field_pos++;
 #endif
   buffer->set_real((double) from, decimals, thd->charset());
-  return net_store_data((uchar*) buffer->ptr(), buffer->length());
+  return store_data((uchar*) buffer->ptr(), buffer->length());
 }
 
 
@@ -892,7 +889,7 @@ bool Protocol_text::store(double from, uint32 decimals, String *buffer)
   field_pos++;
 #endif
   buffer->set_real(from, decimals, thd->charset());
-  return net_store_data((uchar*) buffer->ptr(), buffer->length());
+  return store_data((uchar*) buffer->ptr(), buffer->length());
 }
 
 
@@ -949,7 +946,7 @@ bool Protocol_text::store(MYSQL_TIME *tm)
   if (tm->second_part)
     length+= my_sprintf(buff+length,(buff+length, ".%06d",
                                      (int)tm->second_part));
-  return net_store_data((uchar*) buff, length);
+  return store_data((uchar*) buff, length);
 }
 
 
@@ -962,7 +959,7 @@ bool Protocol_text::store_date(MYSQL_TIME *tm)
 #endif
   char buff[MAX_DATE_STRING_REP_LENGTH];
   size_t length= my_date_to_str(tm, buff);
-  return net_store_data((uchar*) buff, length);
+  return store_data((uchar*) buff, length);
 }
 
 
@@ -989,7 +986,7 @@ bool Protocol_text::store_time(MYSQL_TIME *tm)
 			   (int) tm->second));
   if (tm->second_part)
     length+= my_sprintf(buff+length,(buff+length, ".%06d", (int)tm->second_part));
-  return net_store_data((uchar*) buff, length);
+  return store_data((uchar*) buff, length);
 }
 
 

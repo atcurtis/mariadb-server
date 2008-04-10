@@ -906,10 +906,12 @@ private:
 
 struct st_sp_chistics
 {
+  LEX_STRING language;
   LEX_STRING comment;
   enum enum_sp_suid_behaviour suid;
   bool detistic;
   enum enum_sp_data_access daccess;
+  uint result_sets;
 };
 
 

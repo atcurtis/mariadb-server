@@ -807,7 +807,7 @@ static my_bool deny_updates_if_read_only_option(THD *thd,
 {
   DBUG_ENTER("deny_updates_if_read_only_option");
 
-  if (!opt_readonly)
+  if (!thd->is_readonly())
     DBUG_RETURN(FALSE);
 
   LEX *lex= thd->lex;
@@ -2896,7 +2896,7 @@ end_with_restore_list:
 #endif /* HAVE_REPLICATION */
       if (res)
         break;
-      if (opt_readonly &&
+      if (thd->is_readonly() &&
 	  !(thd->security_ctx->master_access & SUPER_ACL) &&
 	  some_non_temp_table_to_be_updated(thd, all_tables))
       {
@@ -4603,7 +4603,8 @@ create_sp_error:
     break;
   case SQLCOM_INSTALL_PLUGIN:
     if (! (res= mysql_install_plugin(thd, &thd->lex->comment,
-                                     &thd->lex->ident)))
+                                     &thd->lex->ident,
+                                     thd->lex->local_file)))
       my_ok(thd);
     break;
   case SQLCOM_UNINSTALL_PLUGIN:
