@@ -687,6 +687,12 @@ public:
   {
     m_lex->safe_to_cache_query= 0;
   }
+
+  void reset_statement_table_list()
+  {
+    m_lex->query_tables= 0;
+    m_lex->query_tables_last= &m_lex->query_tables;
+  }
 private:
 
   LEX *m_lex;

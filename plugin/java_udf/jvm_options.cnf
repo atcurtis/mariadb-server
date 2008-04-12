@@ -1,2 +1,2 @@
 -Djava.awt.headless=true
--Djava.class.path=.:/Users/antony/wl820/mysql-5.1-wl820/plugin/java_udf/java_udf.jar:/Users/antony/wl820/mysql-5.1-wl820/plugin/java_udf/java_udf_util.jar:/Users/antony/wl820/mysql-5.1-wl820/plugin/java_udf/java_udf_example.jar
+-Djava.class.path=.:/Users/antony/Development/mysql-5.1-wl820/plugin/java_udf/java_udf.jar:/Users/antony/Development/mysql-5.1-wl820/plugin/java_udf/java_udf_util.jar:/Users/antony/Development/mysql-5.1-wl820/plugin/java_udf/java_udf_example.jar

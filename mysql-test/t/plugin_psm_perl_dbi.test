@@ -26,5 +26,10 @@ UNLOCK TABLES;
 
 SELECT * from test.t1;
 
+CALL test.test1();
+CALL test.test1();
+
+SELECT * from test.t1;
+
 DROP PROCEDURE test.test1;
 DROP TABLE test.t1;

@@ -347,6 +347,10 @@ int sp_instr_external::dispatch_command(enum enum_server_command command,
   m_command= command;
   m_packet= packet;
   m_packet_length= packet_length;
+
+  /* We need to reset statement table list to be PS/SP friendly. */
+  m_lex_keeper.reset_statement_table_list();
+  
   char *query= thd->query;
   uint32 query_length= thd->query_length;
   int res= m_lex_keeper.reset_lex_and_exec_core(thd, &dummy, FALSE, this);
