@@ -202,4 +202,8 @@ public class MysqlIOtype2 implements MysqlIO {
     public boolean versionMeetsMinimum(int major, int minor, int subminor) {
         return false;
     }
+
+    public long getLastPacketReceivedTimeMs() {
+        return 0;
+    }
 }
