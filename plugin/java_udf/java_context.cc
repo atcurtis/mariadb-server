@@ -825,12 +825,14 @@ jobject Java_context::new_java_object(const char *class_name,
                                 const char *signature,
                                 jvalue *args) 
 {
+  jmethodID methodId;
+  jobject lobj;
   JNI_DBUG_ENTER("Java_context::new_java_object class_name, signature, jargs");
   JNI_DBUG_PRINT("getting jclass <%s> ...", class_name);
   jclass cls= get_java_class(class_name);
   if (cls == NULL) goto err;
   JNI_DBUG_PRINT("getting jmethodID <init> with signature: %s ...", signature);
-  jmethodID methodId= get_method_id(cls, "<init>", signature);
+  methodId= get_method_id(cls, "<init>", signature);
 
   if (methodId == NULL)
   {
@@ -841,7 +843,7 @@ jobject Java_context::new_java_object(const char *class_name,
 
   JNI_DBUG_PRINT("creating new object ...%s", "");
   
-  jobject lobj= env->NewObjectA(cls, methodId, args);
+  lobj= env->NewObjectA(cls, methodId, args);
   env->DeleteLocalRef(cls);
   JNI_DBUG_PRINT("new object: %p", lobj);
   if (lobj == NULL) 

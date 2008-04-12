@@ -83,12 +83,6 @@ public:
     return psm_phase;
   }
   
-  int store_string(int idx, const char *str, int length)
-  {
-    return st_mysql_psmcontext::store_string(idx, str, length,
-                                             &my_charset_utf8_general_ci);
-  }
-  
   int store_double(int idx, double value)
   {
     return st_mysql_psmcontext::store_double(idx, value, 53);
@@ -219,11 +213,11 @@ static int udf_find_routine(st_perl_thread *thread,
   if (errmsg || !SvOK(handle->routine) || count != 1)
   {
     if (report_error)
-	{
+    {
       if (errmsg)
         udf_report_error(errmsg);
       else
-	  {
+      {
 	    char ebuff[ERRMSGSIZE+20];
         my_snprintf(ebuff, sizeof(ebuff), "Cannot find routine '%*s'", 
                     name_length, name);
@@ -329,13 +323,14 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
 
   DBUG_ASSERT(handle->thread == thread);
 
-  dTHXa(thread->interp);
-  PERL_SET_CONTEXT(aTHX);
-
   {
     const char *errmsg= NULL;
     SV *sv_context, *result= Nullsv;
     int count;
+
+    dTHXa(thread->interp);
+    PERL_SET_CONTEXT(aTHX);
+
     dSP;
 
     ENTER;SAVETMPS;
@@ -367,7 +362,7 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
       if (errmsg)
         udf_report_error(errmsg);
       else
-	  {
+      {
         char ebuff[ERRMSGSIZE+20];
         my_snprintf(ebuff, sizeof(ebuff), "Failed to execute routine '%*s'", 
                     handle->name_length, handle->name);
@@ -470,7 +465,7 @@ static int perl_thread_init(st_perl_thread *thread)
     goto err;
 
   for (path= perl_module_path;
-       path= strtok_r(path, ";:", &saveptr);
+       (path= strtok_r(path, ";:", &saveptr));
        path= NULL)
   {
     SV *pathsv= get_sv("path", TRUE);
@@ -578,6 +573,13 @@ MySQLCallback::store_null( int idx )
 
 int
 MySQLCallback::store_string( int idx, const char *str, int length(str) )
+    CODE:
+	CHARSET_INFO *cs= &my_charset_latin1_bin;
+        int &length= XSauto_length_of_str;
+	if (SvUTF8( ST(2) ))
+	    cs= &my_charset_utf8_general_ci;
+	RETVAL= THIS->store_string(idx, str, length, cs);
+        XSprePUSH; PUSHTARG;
 
 int
 MySQLCallback::store_double( int idx, double value )
@@ -592,56 +594,73 @@ const char *
 MySQLCallback::val_string( int idx, int length=-1 )
     CODE:
 	char *ptr;
-	CHARSET_INFO *cs;
+	CHARSET_INFO *cs= &my_charset_latin1_bin;
 	int max_length= length, type, alloced_length;
-	bool finished= FALSE;
 
 	THIS->field_ptr(idx, &type, (void**) &ptr, &length);
-	do {
-	    if (max_length > 0)
-		    length= min(length, max_length);
-	    length= (length + 63) & ~63;
-	    ptr= (char*) my_alloca(alloced_length= length);
 
+	if (max_length > 0)
+	    length= min(length, max_length);
+	if ((length= (length + 63) & ~63) < 256)
+        {
+            ptr= (char*) my_alloca(alloced_length= length);
 	    RETVAL= THIS->val_string(idx, ptr, &length, &cs);
-	    if (length <= alloced_length ||
-		(max_length > 0 && length <= max_length))
+	    if (cs->mbmaxlen > 1)
 	    {
-		finished= TRUE;
-		if (RETVAL)
-		{
-		    if (cs->mbmaxlen > 1)
-		    {
-			CHARSET_INFO *tgt_cs= &my_charset_utf8_general_ci;
-			uint dummy, tgt_len, src_len, add_len;
-			char *tgt_str;
-			
-			src_len= max_length <= 0 ? length
-						 : min(length, max_length);
-			add_len= src_len / cs->mbminlen * tgt_cs->mbmaxlen;
-			tgt_str= (char*) my_alloca(add_len+1);
-			tgt_len= copy_and_convert(tgt_str, add_len, tgt_cs,
-						  RETVAL, src_len, cs, &dummy);
-			sv_setpvn(TARG, tgt_str, tgt_len);
-			SvUTF8_on(TARG);
-			my_afree((void*) tgt_str);
-		    }
-		    else
-		    {
-			int src_len= max_length <= 0 ? length
-						     : min(length, max_length);
-			sv_setpvn(TARG, RETVAL, src_len);
-			SvUTF8_off(TARG);
-		    }
-		    XSprePUSH; PUSHTARG;
-		}
-		else
-		{
-		    XSprePUSH; PUSHs(&PL_sv_undef);
-		}
+		CHARSET_INFO *tgt_cs= &my_charset_utf8_general_ci;
+		uint dummy, tgt_len, src_len, add_len;
+		char *tgt_str;
+
+		src_len= max_length <= 0 ? length
+					 : min(length, max_length);
+		add_len= src_len / cs->mbminlen * tgt_cs->mbmaxlen;
+		tgt_str= (char*) my_alloca(add_len+1);
+		tgt_len= copy_and_convert(tgt_str, add_len, tgt_cs,
+					  RETVAL, src_len, cs, &dummy);
+		sv_setpvn(TARG, tgt_str, tgt_len);
+		SvUTF8_on(TARG);
+		my_afree((void*) tgt_str);
 	    }
-	    my_afree((void*) RETVAL);
-	} while (!finished);	
+	    else
+	    {
+		int src_len= max_length <= 0 ? length
+					     : min(length, max_length);
+		sv_setpvn(TARG, RETVAL, src_len);
+		SvUTF8_off(TARG);
+	    }
+	    XSprePUSH; PUSHTARG;
+            my_afree(ptr);
+        }
+        else
+        {
+            ptr= (char*) my_malloc(alloced_length= length, MYF(0));
+	    RETVAL= THIS->val_string(idx, ptr, &length, &cs);
+	    if (cs->mbmaxlen > 1)
+	    {
+		CHARSET_INFO *tgt_cs= &my_charset_utf8_general_ci;
+		uint dummy, tgt_len, src_len, add_len;
+		char *tgt_str;
+
+		src_len= max_length <= 0 ? length
+					 : min(length, max_length);
+		add_len= src_len / cs->mbminlen * tgt_cs->mbmaxlen;
+		tgt_str= (char*) my_malloc(add_len+1, MYF(0));
+		tgt_len= copy_and_convert(tgt_str, add_len, tgt_cs,
+					  RETVAL, src_len, cs, &dummy);
+		sv_setpvn(TARG, tgt_str, tgt_len);
+		SvUTF8_on(TARG);
+		my_free(tgt_str, MYF(0));
+	    }
+	    else
+	    {
+		int src_len= max_length <= 0 ? length
+					     : min(length, max_length);
+		sv_setpvn(TARG, RETVAL, src_len);
+		SvUTF8_off(TARG);
+	    }
+	    XSprePUSH; PUSHTARG;
+            my_free(ptr, MYF(0));
+        }
 
 long long
 MySQLCallback::val_integer( int idx )

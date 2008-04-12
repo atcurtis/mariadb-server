@@ -93,12 +93,14 @@ static int java_udf_plugin_init(void *arg __attribute__((unused)))
   udf_module= java_context->new_java_object("com/mysql/udf/UDFModule");
   if (!udf_module) goto err;
   
+  {
   jclass jc_udf_callback= java_context->get_java_class(
                                          "com/mysql/udf/NativeUDFCallback");
   if (!jc_udf_callback) goto err;
   
   if (java_context->register_natives(jc_udf_callback, native_methods, 
                                      native_methods_count)) goto err;
+  }
   
   delete java_context;
  

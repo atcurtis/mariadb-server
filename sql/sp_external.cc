@@ -381,7 +381,7 @@ int sp_instr_external::exec_core(THD *thd, uint *nextp)
     if (!mysql_change_db(thd, &tmp, FALSE))
     {
       general_log_write(thd, command, thd->db, thd->db_length);
-      send_ok(thd);
+      my_ok(thd);
     }
     break;
   }
@@ -537,7 +537,7 @@ int sp_instr_external::exec_core(THD *thd, uint *nextp)
       break;
     general_log_print(thd, command, NullS);
     if (!reload_acl_and_cache(thd, options, (TABLE_LIST*) 0, &not_used))
-      send_ok(thd);
+      my_ok(thd);
     break;
   }
   case COM_STATISTICS:
@@ -570,7 +570,7 @@ int sp_instr_external::exec_core(THD *thd, uint *nextp)
                         (uint) (queries_per_second1000 / 1000),
                         (uint) (queries_per_second1000 % 1000));
     /* Store the buffer in permanent memory */
-    send_ok(thd, 0, 0, buff);
+    my_ok(thd, 0, 0, buff);
 #ifdef SAFEMALLOC
     if (sf_malloc_cur_memory)                // Using SAFEMALLOC
     {
@@ -585,7 +585,7 @@ int sp_instr_external::exec_core(THD *thd, uint *nextp)
   }
   case COM_PING:
     status_var_increment(thd->status_var.com_other);
-    send_ok(thd);                // Tell client we are alive
+    my_ok(thd);                // Tell client we are alive
     break;
   case COM_PROCESS_INFO:
     status_var_increment(thd->status_var.com_stat[SQLCOM_SHOW_PROCESSLIST]);
@@ -612,11 +612,11 @@ int sp_instr_external::exec_core(THD *thd, uint *nextp)
     switch (opt_command) {
     case (int) MYSQL_OPTION_MULTI_STATEMENTS_ON:
       thd->client_capabilities|= CLIENT_MULTI_STATEMENTS;
-      send_eof(thd);
+      my_eof(thd);
       break;
     case (int) MYSQL_OPTION_MULTI_STATEMENTS_OFF:
       thd->client_capabilities&= ~CLIENT_MULTI_STATEMENTS;
-      send_eof(thd);
+      my_eof(thd);
       break;
     default:
       my_message(ER_UNKNOWN_COM_ERROR, ER(ER_UNKNOWN_COM_ERROR), MYF(0));
@@ -630,7 +630,7 @@ int sp_instr_external::exec_core(THD *thd, uint *nextp)
       break;
     mysql_print_status();
     general_log_print(thd, command, NullS);
-    send_eof(thd);
+    my_eof(thd);
     break;
   default:
     my_message(ER_UNKNOWN_COM_ERROR, ER(ER_UNKNOWN_COM_ERROR), MYF(0));
@@ -806,14 +806,14 @@ int sp_instr_external::exec_external(THD *thd, uint *nextp)
   
   if (res && !(thd->is_error() || thd->killed))
   {
-    if (thd->net.client_last_error[0])
-      my_error(ER_UNKNOWN_ERROR, MYF(0), thd->net.client_last_error);
+    if (thd->net.last_error[0])
+      my_error(ER_UNKNOWN_ERROR, MYF(0), thd->net.last_error);
     else
       my_error(ER_UNKNOWN_ERROR, MYF(0), "Something went wrong");
   }
   else
   if (!res && !thd->main_da.is_set())
-    send_ok(thd);
+    my_ok(thd);
 
   *nextp= m_ip+1;
   DBUG_RETURN(res || thd->is_error());
@@ -1248,7 +1248,7 @@ sp_instr_external::psm_row_send_eof(MYSQL_PSM_CONTEXT context)
       if (--(ctx->result_sets))
         ctx->thd->server_status|= SERVER_MORE_RESULTS_EXISTS;
 
-      send_eof(ctx->thd);
+      my_eof(ctx->thd);
       ctx->sent_eof= TRUE;
       ctx->column_max= -1;
     }
@@ -1274,7 +1274,7 @@ sp_instr_external::psm_row_field(MYSQL_PSM_CONTEXT context, const char *title,
   if (ctx->sent_eof)
   {
     THD *thd= ctx->thd;
-    send_ok(thd, (ulong) (thd->row_count_func < 0 ? 0 :
+    my_ok(thd, (ulong) (thd->row_count_func < 0 ? 0 :
                           thd->row_count_func));
     ctx->sent_eof= FALSE;
   }
@@ -1387,10 +1387,10 @@ sp_external_data::~sp_external_data()
   thd->client_capabilities= save_client_capabilities;
 
   net_end(&thd->net);
-  if (thd->net.client_last_error[0])
+  if (thd->net.last_error[0])
   {
-    memcpy(save_net.client_last_error, thd->net.client_last_error, 
-           sizeof(save_net.client_last_error));
+    memcpy(save_net.last_error, thd->net.last_error, 
+           sizeof(save_net.last_error));
   }           
   thd->net= save_net;
   save_packet.swap(thd->packet);
@@ -1432,9 +1432,9 @@ static void set_mysql_extended_error(MYSQL *mysql, int errcode,
   DBUG_ASSERT(mysql != 0);
 
   net= &mysql->net;
-  net->client_last_errno= errcode;
+  net->last_errno= errcode;
   va_start(args, format);
-  my_vsnprintf(net->client_last_error, sizeof(net->client_last_error)-1,
+  my_vsnprintf(net->last_error, sizeof(net->last_error)-1,
                format, args);
   va_end(args);
   strmov(net->sqlstate, sqlstate);
@@ -1451,14 +1451,14 @@ static void ext_stmt_errmsg(MYSQL_STMT * stmt, NET *net)
 {
   DBUG_ENTER("ext_stmt_errmsg");
   DBUG_PRINT("enter", ("error: %d/%s '%s'",
-                       net->client_last_errno,
+                       net->last_errno,
                        net->sqlstate,
-                       net->client_last_error));
+                       net->last_error));
   DBUG_ASSERT(stmt != 0);
 
-  stmt->last_errno= net->client_last_errno;
-  if (net->client_last_error && net->client_last_error[0])
-    strmov(stmt->last_error, net->client_last_error);
+  stmt->last_errno= net->last_errno;
+  if (net->last_error && net->last_error[0])
+    strmov(stmt->last_error, net->last_error);
   strmov(stmt->sqlstate, net->sqlstate);
 
   DBUG_VOID_RETURN;
@@ -1485,8 +1485,8 @@ static void embedded_get_error(MYSQL *mysql, MYSQL_DATA *data)
 {
   NET *net= &mysql->net;
   struct embedded_query_result *ei= data->embedded_info;
-  net->client_last_errno= ei->last_errno;
-  strmake(net->client_last_error, ei->info, sizeof(net->client_last_error));
+  net->last_errno= ei->last_errno;
+  strmake(net->last_error, ei->info, sizeof(net->last_error));
   memcpy(net->sqlstate, ei->sqlstate, sizeof(net->sqlstate));
   mysql->server_status= ei->server_status;
   my_free(data, MYF(0));
@@ -1907,7 +1907,7 @@ static int check_spext_connection(MYSQL *mysql, const char *db)
       memcpy(emb->saved_db_name_buf, saved_db_name.str, saved_db_name.length+1);
     }
   }
-  send_ok(thd);
+  my_ok(thd);
   net_end_statement(thd);
   return ext_read_query_result(mysql);
 }
@@ -2051,8 +2051,8 @@ ext_mysql_real_connect(MYSQL *mysql,const char *host, const char *user,
   DBUG_RETURN(mysql);
 
 error:
-  DBUG_PRINT("error",("message: %u (%s)", mysql->net.client_last_errno,
-              mysql->net.client_last_error));
+  DBUG_PRINT("error",("message: %u (%s)", mysql->net.last_errno,
+              mysql->net.last_error));
   {
     /* Free alloced memory */
     my_bool free_me=mysql->free_me;
