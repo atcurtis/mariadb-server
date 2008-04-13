@@ -1,0 +1,40 @@
+MYSQL_PLUGIN(lua, [Lua External Routines],
+        [Lua External Stored Procedures Language plug-in])
+MYSQL_PLUGIN_DYNAMIC(lua, [psm_lua.la])
+
+dnl This plugin is disabled until it is semi-functional
+MYSQL_PLUGIN_DISABLED(lua)
+
+AC_CACHE_CHECK([what version of Lua is available], LUA_VER, [
+  LUA_VER=0
+  PKG_CHECK_MODULES(LUA, lua5.1 >= 5.1.0, LUA_VER=0x050100,
+    [ PKG_CHECK_MODULES(LUA, lua >= 5.1.0, LUA_VER=0x050100,
+      [ PKG_CHECK_MODULES(LUA, lua50 >= 5.0.0 lua50 < 5.1.0, LUA_VER=0x050000,
+	[ PKG_CHECK_MODULES(LUA, lua >= 5.0.0 lua < 5.1.0, LUA_VER=0x050000, ]
+      ]
+    ]
+  )
+
+  if test "$LUA_VER" = "0x050000"; then
+    PKG_CHECK_MODULES(LUALIB, lualib50 >= 5.0.0 lualib50 < 5.1.0, ,
+      [ PKG_CHECK_MODULES(LUALIB, lualib > 5.0.0 lualib < 5.1.0, , ]
+    )
+  fi
+
+  if test "$LUA_VER" = "0"; then
+    LUA_VER="not found"
+  fi
+])
+
+if test "$LUA_VER" = "not found"; then
+  AC_MSG_WARN([lua_udf plug-in disabled due to lack of prerequisites])
+  mysql_plugin_lua_udf="no"
+  with_plugin_lua_udf="no"
+else
+  LUA_CCOPTS="$LUA_CFLAGS $LUALIB_CFLAGS -DLUA_VER=$LUA_VER"
+  LUA_LDOPTS="$LUA_LIBS $LUALIB_LIBS"
+
+  AC_SUBST([LUA_CCOPTS])
+  AC_SUBST([LUA_LDOPTS])
+
+fi

@@ -38,6 +38,8 @@ parse_options()
       just_configure=1;;
     -n | --just-print | --print)
       just_print=1;;
+    --no-tune-cpu)
+      tune_cpu="no";;
     -h | --help)
       usage
       exit 0;;
@@ -62,6 +64,7 @@ just_print=
 just_configure=
 full_debug=
 warning_mode=
+tune_cpu=
 
 parse_options "$@"
 
@@ -114,6 +117,10 @@ else
 # Please feel free to add a separate option if you don't feel it's an overkill.
   debug_extra_cflags="-O0"
 # Reset CPU flags (-mtune), they don't work in -pedantic mode
+  check_cpu_cflags=""
+fi
+
+if [ "x$tune_cpu" = "xno" ]; then
   check_cpu_cflags=""
 fi
 
