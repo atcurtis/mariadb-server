@@ -35,6 +35,9 @@ MYSQL_TCP_PORT_DEFAULT=3306
 MYSQL_UNIX_ADDR_DEFAULT="/tmp/mysql.sock"
 
 dnl Include m4 
+m4_ifndef([PKG_CHECK_MODULES],[
+sinclude(config/ac-macros/pkgconfig.m4)
+])
 sinclude(config/ac-macros/alloca.m4)
 sinclude(config/ac-macros/check_cpu.m4)
 sinclude(config/ac-macros/character_sets.m4)

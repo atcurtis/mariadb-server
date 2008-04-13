@@ -10,14 +10,14 @@ AC_CACHE_CHECK([what version of Lua is available], LUA_VER, [
   PKG_CHECK_MODULES(LUA, lua5.1 >= 5.1.0, LUA_VER=0x050100,
     [ PKG_CHECK_MODULES(LUA, lua >= 5.1.0, LUA_VER=0x050100,
       [ PKG_CHECK_MODULES(LUA, lua50 >= 5.0.0 lua50 < 5.1.0, LUA_VER=0x050000,
-	[ PKG_CHECK_MODULES(LUA, lua >= 5.0.0 lua < 5.1.0, LUA_VER=0x050000, ]
-      ]
-    ]
+	[ PKG_CHECK_MODULES(LUA, lua >= 5.0.0 lua < 5.1.0, LUA_VER=0x050000, )]
+      )]
+    )]
   )
 
   if test "$LUA_VER" = "0x050000"; then
     PKG_CHECK_MODULES(LUALIB, lualib50 >= 5.0.0 lualib50 < 5.1.0, ,
-      [ PKG_CHECK_MODULES(LUALIB, lualib > 5.0.0 lualib < 5.1.0, , ]
+      [ PKG_CHECK_MODULES(LUALIB, lualib > 5.0.0 lualib < 5.1.0, , ) ]
     )
   fi
 
@@ -27,9 +27,9 @@ AC_CACHE_CHECK([what version of Lua is available], LUA_VER, [
 ])
 
 if test "$LUA_VER" = "not found"; then
-  AC_MSG_WARN([lua_udf plug-in disabled due to lack of prerequisites])
-  mysql_plugin_lua_udf="no"
-  with_plugin_lua_udf="no"
+  AC_MSG_WARN([lua plug-in disabled due to lack of prerequisites])
+  mysql_plugin_lua="no"
+  with_plugin_lua="no"
 else
   LUA_CCOPTS="$LUA_CFLAGS $LUALIB_CFLAGS -DLUA_VER=$LUA_VER"
   LUA_LDOPTS="$LUA_LIBS $LUALIB_LIBS"
