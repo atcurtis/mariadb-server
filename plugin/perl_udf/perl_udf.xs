@@ -411,7 +411,7 @@ static int perl_udf_init(void *arg)
     return error;
   };
 
-#ifdef MYSQL_DYNAMIC_PLUGIN
+#if defined( MYSQL_DYNAMIC_PLUGIN ) && defined( __ELF__ )
   /*
     We need to load the libperl.so library with RTLD_GLOBAL scope
     otherwise Perl modules, such as DBI, will not be able to resolve
