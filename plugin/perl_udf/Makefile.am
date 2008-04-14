@@ -54,6 +54,10 @@ perl_udf.cc: typemap perl_udf.xs
 	cp $@.tmp $@
 	rm -f $@.tmp
 
+install-exec-local:
+	$(INSTALL) -c -d "$(pkglibdir)/perl"
+	$(INSTALL) -c MySQLUDF.pm "$(pkglibdir)/perl/MySQLUDF.pm"
+
 clean-local:
 	-rm $(BUILT_SOURCES)
 
