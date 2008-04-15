@@ -1,9 +1,9 @@
 package com.mysql.udf.test;
 
+import junit.framework.TestCase;
+
 import com.mysql.udf.FunctionDescriptor;
 import com.mysql.udf.UDFModule;
-
-import junit.framework.TestCase;
 
 public class UDFModuleTest extends TestCase {
 

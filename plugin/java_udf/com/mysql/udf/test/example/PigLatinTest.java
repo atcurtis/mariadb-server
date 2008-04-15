@@ -2,7 +2,7 @@ package com.mysql.udf.test.example;
 
 import junit.framework.TestCase;
 
-import com.mysql.udf.example.PigLatin;
+import org.example.mysql.udf.PigLatin;
 
 public class PigLatinTest extends TestCase {
 

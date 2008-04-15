@@ -8,7 +8,8 @@ import java.util.List;
 
 import junit.framework.TestCase;
 
-import com.mysql.udf.example.Primes;
+import org.example.mysql.udf.Primes;
+
 import com.mysql.udf.util.Misc;
 
 public class PrimesTest extends TestCase {

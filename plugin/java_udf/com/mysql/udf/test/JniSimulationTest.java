@@ -4,10 +4,11 @@ import java.util.Collections;
 
 import junit.framework.TestCase;
 
+import org.example.mysql.udf.PigLatin;
+
 import com.mysql.udf.FunctionDescriptor;
 import com.mysql.udf.Invoker;
 import com.mysql.udf.UDFModule;
-import com.mysql.udf.example.PigLatin;
 
 public class JniSimulationTest extends TestCase {
 

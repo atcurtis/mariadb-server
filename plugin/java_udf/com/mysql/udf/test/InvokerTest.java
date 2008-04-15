@@ -4,11 +4,11 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
+import junit.framework.TestCase;
+
 import com.mysql.udf.FunctionDescriptor;
 import com.mysql.udf.Invoker;
 import com.mysql.udf.ParsedFunction;
-
-import junit.framework.TestCase;
 
 public class InvokerTest extends TestCase {
 

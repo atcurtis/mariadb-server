@@ -1,4 +1,4 @@
-package com.mysql.udf.example;
+package org.example.mysql.udf;
 
 public class Reverse {
     public String go(String str) {

@@ -61,9 +61,9 @@ EXTRA_DIST =		plug.in jvm_options.cnf.in grokjni.pl
 BUILT_SOURCES=		jnilinkage.h jnicallback.h
 
 java_udf_example_jar_sources=	\
-	com/mysql/udf/example/Primes.java \
-	com/mysql/udf/example/PigLatin.java \
-	com/mysql/udf/example/Reverse.java
+	org/example/mysql/udf/Primes.java \
+	org/example/mysql/udf/PigLatin.java \
+	org/example/mysql/udf/Reverse.java
 
 java_udf_util_jar_sources=	\
 	com/mysql/udf/util/ThrowingResultSet.java \
@@ -111,7 +111,7 @@ java_udf_util.jar: $(java_udf_util_jar_classes)
 	$(JAR) cvf $@ com/mysql/udf/util/*.class
 
 java_udf_example.jar: $(java_udf_example_jar_classes)
-	$(JAR) cvf $@ com/mysql/udf/example/*.class
+	$(JAR) cvf $@ org/example/mysql/udf/*.class
 
 jnilinkage.h: jnicallback.h
 	$(PERL) $(srcdir)/grokjni.pl < $< > $@
