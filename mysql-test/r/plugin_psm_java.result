@@ -1,13 +1,13 @@
 CREATE FUNCTION test.JavaReverse(source TEXT) RETURNS TEXT
 LANGUAGE Java NO SQL
-EXTERNAL NAME 'com.mysql.udf.example.Reverse.go';
+EXTERNAL NAME 'org.example.mysql.udf.Reverse.go';
 SELECT test.JavaReverse("Hello World") FROM DUAL;
 test.JavaReverse("Hello World")
 dlroW olleH
 DROP FUNCTION test.JavaReverse;
 CREATE FUNCTION test.PigLatin(source TEXT) RETURNS TEXT
 LANGUAGE Java NO SQL
-EXTERNAL NAME 'com.mysql.udf.example.PigLatin.toPigLatin';
+EXTERNAL NAME 'org.example.mysql.udf.PigLatin.toPigLatin';
 SELECT test.PigLatin("Hello World") FROM DUAL;
 test.PigLatin("Hello World")
 Ellohay Orldway
