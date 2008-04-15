@@ -1,6 +1,3 @@
-/**
- * 
- */
 package com.mysql.udf.test;
 
 import java.math.BigDecimal;
