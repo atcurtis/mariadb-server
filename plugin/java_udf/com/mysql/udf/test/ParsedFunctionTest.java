@@ -6,8 +6,16 @@ import com.mysql.udf.ParsedFunction;
 
 public class ParsedFunctionTest extends TestCase {
 
+    private final static String[] methodFormats = new String[] {
+        "java.lang.Object.equals", //
+        "java.lang.Object.equals(java.lang.Object)", // 
+        "jarid:bogus.FakeCls.myMethod(int, java.lang.String)", // 
+        "jarid:bogus.FakeCls.myMethod", //
+        "jarid:bogus.FakeCls.myMethod()", // 
+    };
+
     public void testParseSimple() {
-        String methodName = "java.lang.Object.equals";
+        String methodName = methodFormats[0];
         ParsedFunction pf = new ParsedFunction(methodName);
         assertNull("Jar ID", pf.getJarid());
         assertEquals("ClassName", "java.lang.Object", pf.getClassName());
@@ -16,7 +24,7 @@ public class ParsedFunctionTest extends TestCase {
     }
 
     public void testParseObjectEquals() {
-        String methodName = "java.lang.Object.equals(java.lang.Object)";
+        String methodName = methodFormats[1];
         ParsedFunction pf = new ParsedFunction(methodName);
         assertNull("Jar ID", pf.getJarid());
         assertEquals("ClassName", "java.lang.Object", pf.getClassName());
@@ -27,7 +35,7 @@ public class ParsedFunctionTest extends TestCase {
     }
 
     public void testParseBogus() {
-        String methodName = "jarid:bogus.FakeCls.myMethod(int,java.lang.String)";
+        String methodName = methodFormats[2];
         ParsedFunction pf = new ParsedFunction(methodName);
         assertEquals("Jar ID", "jarid", pf.getJarid());
         assertEquals("ClassName", "bogus.FakeCls", pf.getClassName());
@@ -39,7 +47,7 @@ public class ParsedFunctionTest extends TestCase {
     }
 
     public void testParseJarClassMethodNoParens() {
-        String methodName = "jarid:bogus.FakeCls.myMethod";
+        String methodName = methodFormats[3];
         ParsedFunction pf = new ParsedFunction(methodName);
         assertEquals("Jar ID", "jarid", pf.getJarid());
         assertEquals("ClassName", "bogus.FakeCls", pf.getClassName());
@@ -48,7 +56,7 @@ public class ParsedFunctionTest extends TestCase {
     }
 
     public void testParseBogusEmpty() {
-        String methodName = "jarid:bogus.FakeCls.myMethod()";
+        String methodName = methodFormats[4];
         ParsedFunction pf = new ParsedFunction(methodName);
         assertEquals("Jar ID", "jarid", pf.getJarid());
         assertEquals("ClassName", "bogus.FakeCls", pf.getClassName());

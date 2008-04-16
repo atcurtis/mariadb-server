@@ -66,6 +66,10 @@ public class ParsedFunction {
         } else {
             arglist = new String[0];
         }
+        for (int i = 0; i < arglist.length; i++) {
+            arglist[i] = arglist[i].trim();
+        }
+        
         return remainder.substring(closeIndex + 1, remainder.length());
     }
 
