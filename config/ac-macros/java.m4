@@ -131,6 +131,16 @@ AC_DEFUN([AC_CHECK_JAVA_LDFLAGS], [
           ;;
         x86_64)
           ac_cv_java_ldflags="-L$JAVA_HOME/jre/lib/amd64 -ljava -lverify -ljsig"
+    	  if test -d "$JAVA_HOME/jre/lib/amd64/server"; then
+        	ac_cv_java_ldflags="$ac_cv_java_ldflags -L$JAVA_HOME/jre/lib/amd64/server -ljvm"
+    	  elif test -d "$JAVA_HOME/jre/lib/amd64/client"; then
+        	ac_cv_java_ldflags="$ac_cv_java_ldflags -L$JAVA_HOME/jre/lib/amd64/client -ljvm"
+    	  elif test -d "$JAVA_HOME/jre/lib/amd64/classic"; then
+        	ac_cv_java_ldflags="$ac_cv_java_ldflags -L$JAVA_HOME/jre/lib/amd64/classic -ljvm"
+    	  else
+            AC_MSG_RESULT([unknown x86_64])
+            AC_MSG_WARN([Failed to identify your x86_64 JVM])
+	  fi
           ;;
         *)
     	  if test -d "$JAVA_LIB/server"; then
