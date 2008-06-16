@@ -1,6 +1,7 @@
 package com.mysql.udf.test;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,4 +50,24 @@ public class InvokerTest extends TestCase {
                 .resultAsString());
 
     }
+
+    public void testResultSetSimulation() throws Exception {
+        TestCallback callback = new TestCallback();
+
+        String funcName = TestFunction.class.getName() + ".grayTones";
+        
+        ParsedFunction parsed = new ParsedFunction(funcName);
+        FunctionDescriptor fd = new FunctionDescriptor(parsed);
+
+        Invoker invoker = new Invoker(fd, callback);
+        invoker.init();
+        callback.setArgs(new ArrayList());
+        invoker.exec();
+        Object result = callback.result();
+
+        assertEquals(true, result instanceof ResultSet);
+        ResultSet expected = new TestFunction().grayTones();
+        assertEquals(expected.toString(), result.toString());
+    }
+
 }

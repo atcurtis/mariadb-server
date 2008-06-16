@@ -1,6 +1,7 @@
 package com.mysql.udf;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
 
 public class DataMarshal {
     private UDFCallback callback;
@@ -93,10 +94,15 @@ public class DataMarshal {
             callback.storeResultDouble(((Number) value).doubleValue());
         } else if (value instanceof BigDecimal) {
             callback.storeResultBigDecimal((BigDecimal) value);
+        } else if (value instanceof ResultSet) {
+            callback.storeResultResultSet((ResultSet) value);
         } else {
+            /* TODO - expose API for stricter checking of result types? */
+            if (false) {
+                String msg = value + " is of type " + value.getClass();
+                throw new IllegalArgumentException(msg);
+            }
             callback.storeResultString(value.toString());
-            // throw new IllegalArgumentException(value + "is of type"
-            // + value.getClass());
         }
     }
 
