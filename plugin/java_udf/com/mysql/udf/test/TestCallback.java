@@ -135,6 +135,10 @@ public class TestCallback implements UDFCallback {
         this.result = returnValue;
     }
 
+    Object result() {
+        return this.result;
+    }
+
     String resultAsString() {
         return "" + this.result;
     }
