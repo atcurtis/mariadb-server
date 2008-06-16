@@ -17,7 +17,7 @@ if test "$XMLRPC_C_CONFIG" != no; then
   ])
   
   AC_CACHE_CHECK([xmlrpc-c linker options], ac_cv_xmlrpc_c_ldopts, [
-    ac_cv_xmlrpc_c_ldopts="`$XMLRPC_C_CONFIG client --libs`"
+    ac_cv_xmlrpc_c_ldopts="`$XMLRPC_C_CONFIG client --ldadd`"
   ])
 
   AC_CACHE_CHECK([xmlrpc-c minimum functionality], ac_cv_xmlrpc_c_okay, [

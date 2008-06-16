@@ -28,7 +28,7 @@ if test -d "plugin/perl_udf"; then
   # --add-missing instructs automake to install missing auxiliary files
   # and --force to overwrite them if they already exist
   automake --add-missing --force  --copy || die "Can't execute automake"
-  autoconf || die "Can't execute autoconf" ;)
+  autoconf --force || die "Can't execute autoconf" ;)
 fi
 
 aclocal || die "Can't execute aclocal" 
@@ -39,4 +39,4 @@ $LIBTOOLIZE --automake --force --copy || die "Can't execute libtoolize"
 # --add-missing instructs automake to install missing auxiliary files
 # and --force to overwrite them if they already exist
 automake --add-missing --force  --copy || die "Can't execute automake"
-autoconf || die "Can't execute autoconf"
+autoconf --force || die "Can't execute autoconf"
