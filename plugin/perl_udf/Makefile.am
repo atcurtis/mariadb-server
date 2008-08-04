@@ -50,7 +50,7 @@ perlxsi.cc:
 	$(PERL) -MExtUtils::Embed -e xsinit -- -std -o $@ MySQLUDF
 
 perl_udf.cc: typemap perl_udf.xs
-	xsubpp -C++ -csuffix .cc -prototypes $(TYPEMAP) -typemap $+ >$@.tmp && \
+	xsubpp -C++ -prototypes $(TYPEMAP) -typemap $+ >$@.tmp && \
 	cp $@.tmp $@
 	rm -f $@.tmp
 
