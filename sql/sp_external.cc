@@ -257,9 +257,9 @@ sp_instr_external::sp_instr_external(uint ip, sp_pcontext *ctx,
                                      uint result_sets,
                                      enum enum_sp_data_access daccess,
                                      LEX *lex)
-  : sp_instr(ip, ctx), m_lex_keeper(lex, TRUE),
+  : sp_instr(ip, ctx),
     m_name(name), m_language(language), m_result_sets(result_sets),
-    m_daccess(daccess), m_routine(0)
+    m_daccess(daccess), m_routine(0), m_lex_keeper(lex, TRUE)
 {
 }
 
@@ -711,10 +711,10 @@ void sp_instr_external::stmt_parse(THD *thd, const char *inBuf, uint length,
   {
     LEX *lex= thd->lex;
 
-    Lex_input_stream lip(thd, inBuf, length);
+    Parser_state parser_state(thd, inBuf, length);
 
-    bool err= parse_sql(thd, &lip, NULL);
-    *found_semicolon= lip.found_semicolon;
+    bool err= parse_sql(thd, &parser_state, NULL);
+    *found_semicolon= parser_state.m_lip.found_semicolon;
 
     if (!err)
     {
@@ -1344,21 +1344,22 @@ err:
 sp_external_data::sp_external_data(THD *thd_arg, sp_instr_external *i_arg)
   : i(i_arg), result_sets(i->m_result_sets), data_access(i->m_daccess),
     is_readonly(thd_arg->is_readonly()), sent_eof(FALSE),
-    cur_db_changed(FALSE), saved_context(thd_arg->external_data),
+    cur_db_changed(FALSE), spcont(thd_arg->spcont),
+    column_id(-1), column_max(-1),
+
+    saved_context(thd_arg->external_data),
     saved_protocol(thd_arg->protocol), 
     saved_protocol_text(thd_arg->protocol_text),
     saved_protocol_binary(thd_arg->protocol_binary),
-    spcont(thd_arg->spcont),
-    save_net(thd_arg->net),
     save_proc_info(thd_arg->proc_info),
     save_readonly(thd_arg->opt_readonly_ptr),
     save_client_capabilities(thd_arg->client_capabilities),
+    save_net(thd_arg->net),
 
     mysql(0), client_stmt_id(0), client_param_count(0),
     client_params(0), extra_data(0), extra_length(0),
     cur_data(0), first_data(0), data_tail(&first_data),
     current_stmt(0),
-    column_id(-1), column_max(-1),
 
     protocol_text(thd_arg),
     protocol_binary(thd_arg)
