@@ -71,8 +71,8 @@ protected:
   THD	 *thd;
   String *packet;
   String *convert;
-  uint field_pos;
 #ifndef DBUG_OFF
+  uint field_pos;
   enum enum_field_types *field_types;
 #endif
   uint field_count;
@@ -98,9 +98,9 @@ protected:
   friend class Transport_spext_binary;
 public:
   Protocol(Transport *trans)
-    :thd(0), packet(0), convert(0), field_pos(0), 
+    :thd(0), packet(0), convert(0),
 #ifndef DBUG_OFF
-     field_types(0),
+     field_pos(0), field_types(0),
 #endif
      field_count(0), transport(trans) {}
   virtual ~Protocol() {}
@@ -212,6 +212,9 @@ public:
 class Protocol_binary :public Protocol
 {
 private:
+#ifdef DBUG_OFF
+  uint field_pos;
+#endif
   uint bit_fields;
 public:
   Protocol_binary(Transport *trans) :Protocol(trans) {}

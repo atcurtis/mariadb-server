@@ -1344,9 +1344,14 @@ public:
   Rows_log_event* binlog_get_pending_rows_event() const;
   void            binlog_set_pending_rows_event(Rows_log_event* ev);
   int binlog_flush_pending_rows_event(bool stmt_end);
+  int binlog_remove_pending_rows_event(bool clear_maps);
 
 private:
-  uint binlog_table_maps; // Number of table maps currently in the binlog
+  /*
+    Number of outstanding table maps, i.e., table maps in the
+    transaction cache.
+  */
+  uint binlog_table_maps;
 
   enum enum_binlog_flag {
     BINLOG_FLAG_UNSAFE_STMT_PRINTED,
@@ -1599,9 +1604,6 @@ public:
   uint	     warn_count[(uint) MYSQL_ERROR::WARN_LEVEL_END];
   uint	     total_warn_count;
   Diagnostics_area main_da;
-#if defined(ENABLED_PROFILING) && defined(COMMUNITY_SERVER)
-  PROFILING  profiling;
-#endif
 
   /*
     Id of current query. Statement can be reused to execute several queries
@@ -1757,10 +1759,6 @@ public:
     state here. This member is valid only when executing code during parsing.
   */
   Parser_state *m_parser_state;
-
-#ifdef WITH_PARTITION_STORAGE_ENGINE
-  partition_info *work_part_info;
-#endif
 
   THD();
   ~THD();
@@ -2183,6 +2181,10 @@ public:
 	structure to make it a little more resilient to environmental
 	changes.
   */
+
+#if defined(ENABLED_PROFILING) && defined(COMMUNITY_SERVER)
+  PROFILING  profiling;
+#endif
 
 #ifndef __WIN__
   sigset_t signals;

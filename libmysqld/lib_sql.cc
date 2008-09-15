@@ -1110,7 +1110,7 @@ void Protocol_emb_text::prepare_for_resend()
   trans->next_field= cur->data;
   trans->next_mysql_field= data->embedded_info->fields_list;
 #ifndef DBUG_OFF
-  trans->field_pos= 0;
+  field_pos= 0;
 #endif
 
   DBUG_VOID_RETURN;
