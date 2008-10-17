@@ -1,0 +1,4 @@
+MYSQL_PLUGIN(psmlang_example, [Simple PSM Language Example],
+        [External Language Stored Procedure Demonstration plugin])
+MYSQL_PLUGIN_DYNAMIC(psmlang_example, [psm_example.la])
+MYSQL_PLUGIN_STATIC(psmlang_example, [libpsmexample.la])

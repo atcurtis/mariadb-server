@@ -1,0 +1,37 @@
+
+MYSQL_PLUGIN(java_udf, [Java External Routines],
+        [A not-so-simple Java Language Demonstration plugin])
+MYSQL_PLUGIN_DYNAMIC(java_udf, [psm_java.la])
+
+AC_CHECK_JAVA_HOME
+if test -n "$JAVA_HOME"; then
+  AC_CHECK_JAVA_VENDOR
+  if test "$ac_cv_java_style" != unknown; then
+	AC_PROG_JAVA
+	AC_PROG_JAVAC
+
+	AC_PROG_JAVAC_WORKS
+	AC_PROG_JAVA_WORKS
+
+	AC_CHECK_JAVA_LDFLAGS
+	AC_CHECK_JAVA_CXXFLAGS
+	AC_CHECK_JNI_COMPILE
+	AC_PROG_JAVAH
+  fi
+fi
+
+if test -z "$JAVA_HOME" -o \
+        "$ac_cv_java_style" = unknown -o \
+		"$ac_cv_prog_javac_works" != yes -o \
+		"$ac_cv_prog_java_works" != yes -o \
+		"$ac_cv_jni_works" != yes -o \
+		"$ac_cv_prog_javah" = no; then
+  AC_MSG_WARN([java_udf plug-in disabled because one or more JDK components ]
+              [are missing, Perhaps only the Java Runtime is installed?])
+  mysql_plugin_java_udf="no"
+  with_plugin_java_udf="no"
+fi
+
+MYSQL_PLUGIN_ACTIONS(java_udf, [
+  AC_CONFIG_FILES([plugin/java_udf/jvm_options.cnf])
+])

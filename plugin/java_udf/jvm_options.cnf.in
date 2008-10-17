@@ -1,0 +1,2 @@
+-Djava.awt.headless=true
+-Djava.class.path=.:@abs_srcdir@/java_udf.jar:@abs_srcdir@/java_udf_util.jar:@abs_srcdir@/java_udf_example.jar

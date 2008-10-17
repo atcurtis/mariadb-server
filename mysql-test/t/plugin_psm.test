@@ -1,0 +1,16 @@
+--source include/have_psmexample_plugin.inc
+
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+
+CREATE PROCEDURE test.UltimateAnswer() 
+    DYNAMIC RESULT SETS 1
+	LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+
+# Let's do some advanced ops with the example engine :)
+CALL test.UltimateAnswer();
+
+DROP PROCEDURE test.UltimateAnswer;
+
+UNINSTALL PLUGIN Deep_Thought;
+--error 1305
+UNINSTALL PLUGIN Deep_Thought;

@@ -1,0 +1,19 @@
+CREATE TABLE test.t1 (seq INT NOT NULL AUTO_INCREMENT PRIMARY KEY, txt VARCHAR(128));
+CREATE PROCEDURE test.test1()
+LANGUAGE Perl MODIFIES SQL DATA
+EXTERNAL NAME 'MyDBIExample::test1';
+LOCK TABLE test.t1 WRITE;
+CALL test.test1();
+UNLOCK TABLES;
+SELECT * from test.t1;
+seq	txt
+1	hello world
+CALL test.test1();
+CALL test.test1();
+SELECT * from test.t1;
+seq	txt
+1	hello world
+2	hello world
+3	hello world
+DROP PROCEDURE test.test1;
+DROP TABLE test.t1;

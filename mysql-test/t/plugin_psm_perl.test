@@ -1,0 +1,88 @@
+--source include/have_psmperl_plugin.inc
+
+# Simple test of passing and returning a value
+#
+CREATE FUNCTION test.PerlReverse(source TEXT) RETURNS TEXT
+    LANGUAGE Perl NO SQL
+    EXTERNAL NAME 'MyUDFExample::my_reverse';
+
+SELECT test.PerlReverse("Hello World") FROM DUAL;
+
+DROP FUNCTION test.PerlReverse;
+
+
+# Simple test of passing values by reference
+#
+CREATE PROCEDURE test.PerlReverse2(INOUT source TEXT)
+    LANGUAGE Perl NO SQL
+    EXTERNAL NAME 'MyUDFExample::my_reverseproc';
+SET @testvar='Another test';
+CALL test.PerlReverse2(@testvar);
+SELECT @testvar;
+DROP PROCEDURE test.PerlReverse2;
+
+
+#CREATE FUNCTION test.PigLatin(source TEXT) RETURNS TEXT
+#    LANGUAGE Java NO SQL
+#    EXTERNAL NAME 'MyUDFExample::toPigLatin';
+#
+#SELECT test.PigLatin("Hello World") FROM DUAL;
+#SELECT test.PigLatin("A simple test of Perl user defined functions") AS foo;
+#
+#DROP FUNCTION test.PigLatin;
+
+
+# Simple test for routine which returns a small hash of scalars
+#
+CREATE PROCEDURE test.TestHashResults()
+    LANGUAGE Perl NO SQL
+	DYNAMIC RESULT SETS 1
+	EXTERNAL NAME 'MyUDFExample::testhashresults';
+CALL test.TestHashResults();
+DROP PROCEDURE test.TestHashResults;
+
+
+# Simple test for routine which returns a small array of hashes
+#
+CREATE PROCEDURE test.TestArrayHashResults()
+    LANGUAGE Perl NO SQL
+	DYNAMIC RESULT SETS 1
+	EXTERNAL NAME 'MyUDFExample::testarrayhashresults';
+CALL test.TestArrayHashResults();
+DROP PROCEDURE test.TestArrayHashResults;
+
+
+# Test a Perl routine which returns an Array of Scalars
+#
+CREATE PROCEDURE test.PerlPrimes1(top_limit INT)
+    LANGUAGE Perl NO SQL
+    DYNAMIC RESULT SETS 1
+    EXTERNAL NAME 'MyUDFExample::testprimes';
+
+CALL test.PerlPrimes1(100);
+
+DROP PROCEDURE test.PerlPrimes1;
+
+
+# Test a Perl routine which returns an Array of Hashes
+#
+CREATE PROCEDURE test.PerlPrimes2(top_limit INT)
+    LANGUAGE Perl NO SQL
+    DYNAMIC RESULT SETS 1
+    EXTERNAL NAME 'MyUDFExample::testprimes_vertical';
+
+CALL test.PerlPrimes2(100);
+
+DROP PROCEDURE test.PerlPrimes2;
+
+
+# Test a Perl routine which returns an Array within an Array
+#
+CREATE PROCEDURE test.matrix(top_limit INT)
+    LANGUAGE Perl NO SQL
+    DYNAMIC RESULT SETS 1
+    EXTERNAL NAME 'MyUDFExample::testmatrix';
+
+CALL test.matrix(10);
+
+DROP PROCEDURE test.matrix;

@@ -77,6 +77,7 @@ class sp_rcontext;
 class sp_cache;
 class Parser_state;
 class Rows_log_event;
+class sp_external_data;
 
 enum enum_enable_or_disable { LEAVE_AS_IS, ENABLE, DISABLE };
 enum enum_ha_read_modes { RFIRST, RNEXT, RPREV, RLAST, RKEY, RNEXT_SAME };
@@ -1222,30 +1223,11 @@ public:
   */
   static const char * const DEFAULT_WHERE;
 
-#ifdef EMBEDDED_LIBRARY
-  struct st_mysql  *mysql;
-  unsigned long	 client_stmt_id;
-  unsigned long  client_param_count;
-  struct st_mysql_bind *client_params;
-  char *extra_data;
-  ulong extra_length;
-  struct st_mysql_data *cur_data;
-  struct st_mysql_data *first_data;
-  struct st_mysql_data **data_tail;
-  void clear_data_list();
-  struct st_mysql_data *alloc_new_dataset();
-  /*
-    In embedded server it points to the statement that is processed
-    in the current query. We store some results directly in statement
-    fields then.
-  */
-  struct st_mysql_stmt *current_stmt;
-#endif
   NET	  net;				// client connection descriptor
   MEM_ROOT warn_root;			// For warnings and errors
   Protocol *protocol;			// Current protocol
-  Protocol_text   protocol_text;	// Normal protocol
-  Protocol_binary protocol_binary;	// Binary protocol
+  Protocol_text   *protocol_text;	// Normal protocol
+  Protocol_binary *protocol_binary;	// Binary protocol
   HASH    user_vars;			// hash for user variables
   String  packet;			// dynamic buffer for network I/O
   String  convert_buffer;               // buffer for charset conversions
@@ -1261,6 +1243,11 @@ public:
   pthread_mutex_t LOCK_delete;		// Locked before thd is deleted
   /* all prepared statements and cursors of this connection */
   Statement_map stmt_map;
+  /* inline support for external stored procedures */
+  sp_external_data *external_data;
+  my_bool *opt_readonly_ptr;
+  inline bool is_readonly() const
+  { return *opt_readonly_ptr; }
   /*
     A pointer to the stack frame of handle_one_connection(),
     which is called first in the thread for handling a client
@@ -1316,9 +1303,6 @@ public:
     chapter 'Miscellaneous functions', for functions GET_LOCK, RELEASE_LOCK. 
   */
   User_level_lock *ull;
-#ifndef DBUG_OFF
-  uint dbug_sentry; // watch out for memory corruption
-#endif
   struct st_my_thread_var *mysys_var;
   /*
     Type of current query: COM_STMT_PREPARE, COM_QUERY, etc. Set from
@@ -1438,12 +1422,6 @@ public:
     }
   } transaction;
   Field      *dup_field;
-#ifndef __WIN__
-  sigset_t signals;
-#endif
-#ifdef SIGNAL_WITH_VIO_CLOSE
-  Vio* active_vio;
-#endif
   /*
     This is to track items changed during execution of a prepared
     statement/stored procedure. It's created by
@@ -1645,9 +1623,6 @@ public:
   uint	     warn_count[(uint) MYSQL_ERROR::WARN_LEVEL_END];
   uint	     total_warn_count;
   Diagnostics_area main_da;
-#if defined(ENABLED_PROFILING) && defined(COMMUNITY_SERVER)
-  PROFILING  profiling;
-#endif
 
   /*
     Id of current query. Statement can be reused to execute several queries
@@ -1660,9 +1635,6 @@ public:
   query_id_t query_id, warn_id;
   ulong      col_access;
 
-#ifdef ERROR_INJECT_SUPPORT
-  ulong      error_inject_value;
-#endif
   /* Statement id is thread-wide. This counter is used to generate ids */
   ulong      statement_id_counter;
   ulong	     rand_saved_seed1, rand_saved_seed2;
@@ -1806,10 +1778,6 @@ public:
     state here. This member is valid only when executing code during parsing.
   */
   Parser_state *m_parser_state;
-
-#ifdef WITH_PARTITION_STORAGE_ENGINE
-  partition_info *work_part_info;
-#endif
 
   THD();
   ~THD();
@@ -2229,6 +2197,71 @@ private:
     tree itself is reused between executions and thus is stored elsewhere.
   */
   MEM_ROOT main_mem_root;
+
+public:
+  /*
+    Variant parts (conditional compilation) placed at end of this
+	structure to make it a little more resilient to environmental
+	changes.
+  */
+
+#if defined(ENABLED_PROFILING) && defined(COMMUNITY_SERVER)
+  PROFILING  profiling;
+#endif
+
+#ifndef __WIN__
+  sigset_t signals;
+#endif
+
+#ifdef SIGNAL_WITH_VIO_CLOSE
+  Vio* active_vio;
+#else
+  void *_reserved1_;
+#endif
+
+#ifdef WITH_PARTITION_STORAGE_ENGINE
+  partition_info *work_part_info;
+#else
+  void *_reserved2_;
+#endif
+
+#ifdef ERROR_INJECT_SUPPORT
+  ulong      error_inject_value;
+#else
+  ulong _reserved3_;
+#endif
+
+#ifdef EMBEDDED_LIBRARY
+  struct st_mysql  *mysql;
+  unsigned long	 client_stmt_id;
+  unsigned long  client_param_count;
+  struct st_mysql_bind *client_params;
+  char *extra_data;
+  ulong extra_length;
+  struct st_mysql_data *cur_data;
+  struct st_mysql_data *first_data;
+  struct st_mysql_data **data_tail;
+  void clear_data_list();
+  struct st_mysql_data *alloc_new_dataset();
+  /*
+    In embedded server it points to the statement that is processed
+    in the current query. We store some results directly in statement
+    fields then.
+  */
+  struct st_mysql_stmt *current_stmt;
+#endif
+
+#ifdef EMBEDDED_LIBRARY
+  Protocol_emb_text   protocol_text_impl;	// Normal protocol
+  Protocol_emb_binary protocol_binary_impl;	// Binary protocol
+#else
+  Protocol_net_text   protocol_text_impl;	// Normal protocol
+  Protocol_net_binary protocol_binary_impl;	// Binary protocol
+#endif
+
+#ifndef DBUG_OFF
+  uint dbug_sentry; // watch out for memory corruption
+#endif
 };
 
 

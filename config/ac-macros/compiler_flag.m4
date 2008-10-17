@@ -60,3 +60,38 @@ EOF
    CCASFLAGS="$CCASFLAGS -Wa,--noexecstack"
  fi
 ])
+
+AC_DEFUN([AC_CHECK_C_WEAK_SUPPORT],
+[
+  OLD_CFLAGS="[$]CFLAGS"
+  AC_CACHE_CHECK([for weak function attribute support], 
+                 mysql_cv_weak_attribute,[
+    mysql_cv_weak_attribute=no
+    AC_TRY_LINK([extern void foobaritus() __attribute__ ((weak));],
+	            [foobaritus();], [mysql_cv_weak_attribute=gcc],[
+      AC_TRY_LINK([extern void foobaritus();
+#pragma weak foobaritus],
+	              [foobaritus();], [mysql_cv_weak_attribute=pragma],[
+        CFLAGS="[$]CFLAGS -undefined dynamic_lookup"
+        AC_TRY_LINK([extern void foobaritus() __attribute__ ((weak_import));],
+	              [foobaritus();], [
+          mysql_cv_weak_attribute=darwin
+          LIB_EXTRA_LDFLAGS="[$]LIB_EXTRA_LDFLAGS -undefined dynamic_lookup"
+        ])
+      ])
+    ])
+  ])
+  case "$mysql_cv_weak_attribute" in
+  gcc)
+    AC_DEFINE([HAVE_CC_WEAK_ATTRIBUTE], [weak], [GCC style weak attribute support])
+    ;;
+  darwin)
+    AC_DEFINE([HAVE_CC_WEAK_ATTRIBUTE], [weak_import], [Darwin style weak attribute support])
+    ;;
+  pragma)
+    AC_DEFINE([HAVE_CC_WEAK_PRAGMA], [1], [Pragma style weak attribute support])
+    ;;
+  esac
+  CFLAGS="[$]OLD_CFLAGS"
+  AC_SUBST(LIB_EXTRA_LDFLAGS)
+])

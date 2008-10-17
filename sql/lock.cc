@@ -240,7 +240,7 @@ MYSQL_LOCK *mysql_lock_tables(THD *thd, TABLE **tables, uint count,
 
     if (!(flags & MYSQL_LOCK_IGNORE_GLOBAL_READ_ONLY) &&
         write_lock_used &&
-        opt_readonly &&
+        thd->is_readonly() &&
         !(thd->security_ctx->master_access & SUPER_ACL) &&
         !thd->slave_thread)
     {

@@ -1,0 +1,43 @@
+MYSQL_PLUGIN(perl_udf, [Perl External Routines],
+        [Perl External Stored Procedures Language plug-in])
+MYSQL_PLUGIN_DYNAMIC(perl_udf, [psm_perl.la])
+
+if test -n "$PERL"; then
+  AC_CACHE_CHECK([if Perl has multiplicity], ac_cv_perl_multiplicity, [
+    if eval `$PERL -V:usemultiplicity` 2>/dev/null && \
+	   test "x$usemultiplicity" = xdefine; then
+      ac_cv_perl_multiplicity="yes"
+	else
+      ac_cv_perl_multiplicity="no"
+	fi
+  ])
+
+  AC_CACHE_CHECK([for Perl ExtUtils::Embed], ac_cv_perl_embed, [
+    if $PERL -e 'require ExtUtils::Embed' 2>/dev/null; then
+	  ac_cv_perl_embed="yes"
+	else
+	  ac_cv_perl_embed="no"
+	fi
+  ])
+
+  AC_CACHE_CHECK([for Perl ExtUtils typemap], ac_cv_perl_typemap, [
+    eval "`$PERL -V:privlib -V:privlibexp`"
+	if test -f "$privlibexp/ExtUtils/typemap"; then
+      ac_cv_perl_typemap="$privlibexp/ExtUtils/typemap"
+	elif test -f "$privlib/ExtUtils/typemap"; then
+      ac_cv_perl_typemap="$privlib/ExtUtils/typemap"
+    else
+      ac_cv_perl_typemap="not found"
+	fi
+  ])
+fi
+
+# Disable this plugin if Perl doesn't support threads
+# or if ExtUtils typemap is not found
+if test "$ac_cv_perl_multiplicity" != yes -o \
+        "$ac_cv_perl_embed" != yes -o \
+        "$ac_cv_perl_typemap" = "not found"; then
+  AC_MSG_WARN([perl_udf plug-in disabled due to lack of prerequisites])
+  mysql_plugin_perl_udf="no"
+  with_plugin_perl_udf="no"
+fi
