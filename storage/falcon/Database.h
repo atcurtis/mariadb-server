@@ -291,7 +291,6 @@ public:
 	Thread				*tickerThread;
 	PageWriter			*pageWriter;
 	PreparedStatement	*updateCardinality;
-	MemMgr				*recordDataPool;
 	time_t				startTime;
 	
 	volatile int		deltaTime;

@@ -1,3 +1,11 @@
+#ifndef _MEM_FREE_BLOCK_H_
+#define _MEM_FREE_BLOCK_H_
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+#warning performance tree: standard system memory manager used.
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
+#warning performance tree: falcon memory manager large/small blocks used.
 /* Copyright (C) 2007 MySQL AB
 
    This program is free software; you can redistribute it and/or modify
@@ -13,9 +21,6 @@
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
-
-#ifndef _MEM_FREE_BLOCK_H_
-#define _MEM_FREE_BLOCK_H_
 
 class MemFreeBlock :
 	public MemBigObject
@@ -48,4 +53,9 @@ public:
 	int				count(void);
 };
 
-#endif
+#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#error performance tree: no memory manager chosen
+#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 1
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 0
+
+#endif // _MEM_FREE_BLOCK_H_

@@ -1,3 +1,11 @@
+#include "Engine.h"
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+#warning performance tree: standard system memory manager used.
+uint64 RecordMemoryMaxBytes=0;
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
+#warning performance tree: falcon memory manager large/small blocks used.
 /* Copyright (C) 2006 MySQL AB
 
    This program is free software; you can redistribute it and/or modify
@@ -26,7 +34,6 @@
 #include <malloc.h>
 #endif
 #include <memory.h>
-#include "Engine.h"
 #include "MemMgr.h"
 #include "Sync.h"
 #include "Mutex.h"
@@ -80,7 +87,7 @@ const int validateMinutia	= 16;
 bool memoryManagerAlive;
 
 static MemMgr		memoryManager(defaultRounding, FREE_OBJECTS_SIZE, HEAP_SIZE,&memoryManagerAlive);
-static MemMgr		recordManager(defaultRounding, 2, HEAP_SIZE);
+MemMgr		recordManager(defaultRounding, 2, HEAP_SIZE);
 //static MemMgr		recordObjectManager (defaultRounding, sizeof(RecordVersion) + 100, HEAP_SIZE);
 static MemControl	memControl;
 
@@ -1207,3 +1214,7 @@ void MemMgr::validateBlock(MemBlock *block)
 			corrupt ("guard bytes overwritten");
 #endif
 }
+#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#error performance tree: no memory manager chosen
+#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 1
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 0

@@ -918,7 +918,7 @@ char* Record::allocRecordData(int length)
 	for (int n = 0;; ++n)
 		try
 			{
-			return POOL_NEW(format->table->database->recordDataPool) char[length];
+			return RECORD_POOL_NEW char[length];
 			}
 		catch (SQLException& exception)
 			{

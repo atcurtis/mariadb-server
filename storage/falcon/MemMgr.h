@@ -1,3 +1,11 @@
+#ifndef _MEMMGR_H_
+#define _MEMMGR_H_
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+#warning performance tree: standard system memory manager used.
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
+#warning performance tree: falcon memory manager large/small blocks used.
 /* Copyright (C) 2006 MySQL AB
 
    This program is free software; you can redistribute it and/or modify
@@ -14,8 +22,6 @@
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
 
-#ifndef _MEMMGR_H_
-#define _MEMMGR_H_
 
 #include "Mutex.h"
 #include "SyncObject.h"
@@ -165,5 +171,9 @@ public:
 	
 };
 
-#endif
+#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#error performance tree: no memory manager chosen
+#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 1
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 0
 
+#endif // _MEMMGR_H_

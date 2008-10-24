@@ -73,6 +73,47 @@ DeferredIndex::~DeferredIndex(void)
 	freeHunks();
 }
 
+// 0 == get 1 large block from memory manager, split it into smaller chuncks here in the DI (ONLY FOR THIS DI) to satisfy DI memory requests
+// 1 == use standard malloc for each memory request instead of requesting a large block and spliltting it into smller pieces here in the DI code
+//#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 0
+#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 1
+#if PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI == 1
+#include <malloc.h>
+typedef struct _memptr_s {
+	void *allocedMem;
+	struct _memptr_s *NextMemPtr;
+} memptr_t;
+
+void DeferredIndex::freeHunks(void)
+{
+	memptr_t *MemHunk,*MemHunkNext;
+	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; ) {
+		free(MemHunk->allocedMem);
+		MemHunkNext = MemHunk->NextMemPtr;
+		free(MemHunk);
+		MemHunk = MemHunkNext;
+	}
+}
+
+void DeferredIndex::initializeSpace(void)
+{
+	hunks = NULL;
+}
+
+void* DeferredIndex::alloc(uint length)
+{
+	memptr_t *MemHunk;
+	void * vpMem;
+
+	MemHunk = (memptr_t *)malloc(sizeof(memptr_t));
+	MemHunk->allocedMem = malloc(length);
+	MemHunk->NextMemPtr = (memptr_t *)hunks;
+	hunks = (DIHunk *)MemHunk;
+
+   return(MemHunk->allocedMem);
+}
+#else // PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI
+
 void DeferredIndex::freeHunks(void)
 {
 	for (DIHunk *hunk; (hunk = hunks);)
@@ -107,6 +148,8 @@ void* DeferredIndex::alloc(uint length)
 	
 	return base + currentHunkOffset;
 }
+#endif // PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI
+
 
 void DeferredIndex::addNode(IndexKey* indexKey, int32 recordNumber)
 {

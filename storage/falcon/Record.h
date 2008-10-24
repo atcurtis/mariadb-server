@@ -24,9 +24,6 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
-#define ALLOCATE_RECORD(n)		(char*) MemMgrRecordAllocate (n, __FILE__, __LINE__)
-#define DELETE_RECORD(record)	MemMgrRecordDelete (record);
-
 #define CHECK_RECORD_ACTIVITY
 
 #include "SynchronizationObject.h"

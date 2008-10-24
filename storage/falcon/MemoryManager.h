@@ -1,3 +1,39 @@
+#ifndef _MEMORY_MANAGER_H
+#define _MEMORY_MANAGER_H
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+#warning performance tree: standard system memory manager used.
+#  include <new>
+#  include <stdlib.h>
+
+#  define RECORD_POOL_NEW new
+#  define NEW	new
+#  define ALLOCATE_RECORD(n)		(char *)malloc(n)
+#  define DELETE_RECORD(record)	free(record);
+
+#define MEM_BIG_HEADER_BYTES (0)
+#define MemMgrLogDump() {}
+#define MemMgrAnalyze(_a, _b) {}
+extern uint64 RecordMemoryMaxBytes;
+inline void MemMgrSetMaxRecordMember (long long size)
+{
+	RecordMemoryMaxBytes=size;
+}
+inline uint64 MemMgrGetRecordPoolSize(void)
+{
+	return(0);
+}
+
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
+#warning performance tree: falcon memory manager large/small blocks used.
+
+extern class MemMgr		recordManager;
+#define MemMgrGetRecordPoolSize() (recordManager.activeMemory)
+#  define MEM_BIG_HEADER_BYTES (sizeof(MemBigHeader))
+#  define ALLOCATE_RECORD(n)		(char*) MemMgrRecordAllocate (n, __FILE__, __LINE__)
+#  define DELETE_RECORD(record)	MemMgrRecordDelete (record);
+
 /* Copyright (C) 2006 MySQL AB
 
    This program is free software; you can redistribute it and/or modify
@@ -12,9 +48,6 @@
    You should have received a copy of the GNU General Public License
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
-
-#ifndef _MEMORY_MANAGER_H
-#define _MEMORY_MANAGER_H
 
 #ifdef _WIN32
 #define THROWS_NOTHING
@@ -37,8 +70,6 @@
 #define ALWAYS_INLINE extern inline
 #endif
 
-class Stream;
-class InfoTable;
 class MemMgr;
 struct MemObject;
 
@@ -73,14 +104,14 @@ struct MemObject;
 	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s, MemMgr *pool, const char *file, int line) 
 		{ return MemMgrPoolAllocateDebug (pool, (unsigned int) s, file, line); }
 
-#define POOL_NEW(arg) new(arg, THIS_FILE, __LINE__)
+#define RECORD_POOL_NEW new(&recordManager, THIS_FILE, __LINE__)
 #define NEW	new (THIS_FILE, __LINE__)
 
 #ifndef new
 #define new NEW
-#endif
+#endif // new
 
-#else
+#else //  _DEBUG
 	extern void* MemMgrAllocate (unsigned int s);
 	extern void* MemMgrPoolAllocate (MemMgr *pool, unsigned int s);
 	
@@ -99,9 +130,9 @@ struct MemObject;
 	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s) THROWS_BAD_ALLOC
 		{ return ::MemMgrAllocate (s); }
 		
-#define POOL_NEW(arg) new(arg)
+#define RECORD_POOL_NEW new(&recordManager)
 #define NEW new
-#endif
+#endif // _DEBUG
 
 enum MemMgrWhat {
 	MemMgrSystemSummary,
@@ -145,4 +176,9 @@ WINSTATIC ALWAYS_INLINE void operator delete(void *object, MemMgr *pool, const c
 
 extern void MemMgrValidate ();
 
-#endif
+#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#error performance tree: no memory manager chosen
+#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 1
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 0
+
+#endif // _MEMORY_MANAGER_H

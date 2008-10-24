@@ -3641,7 +3641,7 @@ RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transactio
 	for (int n = 0;; ++n)
 		try
 			{
-			return POOL_NEW(database->recordDataPool) RecordVersion(this, format, transaction, priorVersion);
+			return RECORD_POOL_NEW RecordVersion(this, format, transaction, priorVersion);
 			}
 		catch (SQLException& exception)
 			{
@@ -3659,7 +3659,7 @@ Record* Table::allocRecord(int recordNumber, Stream* stream)
 	for (int n = 0;; ++n)
 		try
 			{
-			return POOL_NEW(database->recordDataPool) Record (this, recordNumber, stream);
+			return RECORD_POOL_NEW Record (this, recordNumber, stream);
 			}
 		catch (SQLException& exception)
 			{

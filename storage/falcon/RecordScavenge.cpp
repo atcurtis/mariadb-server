@@ -54,10 +54,10 @@ void RecordScavenge::inventoryRecord(Record* record)
 		++numberRecords;
 		recordSpace += record->size;
 		uint64 age = baseGeneration - record->generation;
-		int size = record->size + sizeof(MemBigHeader);
+		int size = record->size + MEM_BIG_HEADER_BYTES;
 		
 		if (record->hasRecord() || (record->state == recChilled))
-			size += sizeof(MemBigHeader);
+			size += MEM_BIG_HEADER_BYTES;
 			
 		if (age != UNDEFINED && age < AGE_GROUPS)
 			ageGroups[age] += size;

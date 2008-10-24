@@ -469,8 +469,6 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	scavengeCycle = 0;
 	serialLogBlockSize = configuration->serialLogBlockSize;
 	longSync = false;
-	recordDataPool = MemMgrGetFixedPool(MemMgrPoolRecordData);
-	//recordObjectPool = MemMgrGetFixedPool(MemMgrPoolRecordObject);
 	syncObject.setName("Database::syncObject");
 	syncTables.setName("Database::syncTables");
 	syncStatements.setName("Database::syncStatements");
@@ -1782,7 +1780,7 @@ void Database::retireRecords(bool forced)
 	
 	transactionManager->purgeTransactions();
 	TransId oldestActiveTransaction = transactionManager->findOldestActive();
-	uint64 total = recordDataPool->activeMemory;
+	uint64 total = MemMgrGetRecordPoolSize();
 	RecordScavenge recordScavenge(this, oldestActiveTransaction, forced);
 	
 	// If we passed the upper limit, scavenge.  If we didn't pick up
@@ -1862,7 +1860,7 @@ void Database::retireRecords(bool forced)
 
 	++scavengeCycle;
 	
-	lastRecordMemory = recordDataPool->activeMemory;
+	lastRecordMemory = MemMgrGetRecordPoolSize();
 	INTERLOCKED_INCREMENT (currentGeneration);
 }
 
