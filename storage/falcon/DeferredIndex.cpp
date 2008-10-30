@@ -75,23 +75,27 @@ DeferredIndex::~DeferredIndex(void)
 
 // 0 == get 1 large block from memory manager, split it into smaller chuncks here in the DI (ONLY FOR THIS DI) to satisfy DI memory requests
 // 1 == use standard malloc for each memory request instead of requesting a large block and spliltting it into smller pieces here in the DI code
-//#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 0
-#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 1
+#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 0
+//#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 1
+
 #if PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI == 1
 #include <malloc.h>
+
+// 0 == list structure is the first part of each malloced block (header)
+// 1 == list structure is malloced separately from the hunk
+#define PERFORMANCE_TREE_INDEPENDANT_MALLOC 0
+
+#if PERFORMANCE_TREE_INDEPENDANT_MALLOC == 0
 typedef struct _memptr_s {
-	void *allocedMem;
 	struct _memptr_s *NextMemPtr;
 } memptr_t;
 
 void DeferredIndex::freeHunks(void)
 {
 	memptr_t *MemHunk,*MemHunkNext;
-	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; ) {
-		free(MemHunk->allocedMem);
+	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; MemHunk = MemHunkNext) {
 		MemHunkNext = MemHunk->NextMemPtr;
 		free(MemHunk);
-		MemHunk = MemHunkNext;
 	}
 }
 
@@ -103,7 +107,39 @@ void DeferredIndex::initializeSpace(void)
 void* DeferredIndex::alloc(uint length)
 {
 	memptr_t *MemHunk;
-	void * vpMem;
+	void  *returnMemAddr;
+
+	MemHunk = (memptr_t *)malloc(sizeof(memptr_t) + length);
+	returnMemAddr = (void *) &(((unsigned char *)MemHunk)[sizeof(memptr_t)]);
+	MemHunk->NextMemPtr = (memptr_t *)hunks;
+	hunks = (DIHunk *)MemHunk;
+
+   return(returnMemAddr);
+}
+#else // PERFORMANCE_TREE_INDEPENDANT_MALLOC
+typedef struct _memptr_s {
+	void *allocedMem;
+	struct _memptr_s *NextMemPtr;
+} memptr_t;
+
+void DeferredIndex::freeHunks(void)
+{
+	memptr_t *MemHunk,*MemHunkNext;
+	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; MemHunk = MemHunkNext) {
+		free(MemHunk->allocedMem);
+		MemHunkNext = MemHunk->NextMemPtr;
+		free(MemHunk);
+	}
+}
+
+void DeferredIndex::initializeSpace(void)
+{
+	hunks = NULL;
+}
+
+void* DeferredIndex::alloc(uint length)
+{
+	memptr_t *MemHunk;
 
 	MemHunk = (memptr_t *)malloc(sizeof(memptr_t));
 	MemHunk->allocedMem = malloc(length);
@@ -112,6 +148,8 @@ void* DeferredIndex::alloc(uint length)
 
    return(MemHunk->allocedMem);
 }
+#endif // PERFORMANCE_TREE_INDEPENDANT_MALLOC
+
 #else // PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI
 
 void DeferredIndex::freeHunks(void)
