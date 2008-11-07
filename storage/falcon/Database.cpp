@@ -1908,7 +1908,7 @@ void Database::scavengerThreadMain(void)
 		{
 		// forceRecordScavenge();
 		scavenge();
-		if (recordDataPool->activeMemory < recordScavengeThreshold)
+		if (recordManager.activeMemory < recordScavengeThreshold)
 			{
 			scavengerThreadSleeping = 1;
 			thread->sleep();
@@ -1931,7 +1931,7 @@ void Database::scavengerThreadWakeup(void)
 void Database::scavengerCheck(void)
 {
 	if  (scavengerThreadSleeping)
-		if (recordDataPool->activeMemory >= recordScavengeThreshold)
+		if (recordManager.activeMemory >= recordScavengeThreshold)
 			{
 			scavengerThreadWakeup();
 			}
