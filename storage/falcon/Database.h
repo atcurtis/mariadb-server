@@ -148,6 +148,10 @@ public:
 	int				createSequence(int64 initialValue);
 	void			ticker();
 	static void		ticker (void *database);
+	static void		scavengerThreadMain(void * database);
+	void			scavengerThreadMain(void);
+	void			scavengerThreadWakeup(void);
+	void			scavengerCheck(void);
 	void			scavenge();
 	void			validate (int optionMask);
 	Role*			findRole(const char *schemaName, const char * roleName);
@@ -290,6 +294,8 @@ public:
 	SyncHandler			*syncHandler;
 	SearchWords			*searchWords;
 	Thread				*tickerThread;
+	Thread				*scavengerThread;
+	int					scavengerThreadSleeping;
 	PageWriter			*pageWriter;
 	PreparedStatement	*updateCardinality;
 	time_t				startTime;

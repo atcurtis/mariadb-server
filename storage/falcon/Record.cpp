@@ -918,7 +918,10 @@ char* Record::allocRecordData(int length)
 	for (int n = 0;; ++n)
 		try
 			{
-			return RECORD_POOL_NEW char[length];
+			char *retMe;
+			retMe = RECORD_POOL_NEW char[length];
+			format->table->database->scavengerCheck();
+			return retMe;
 			}
 		catch (SQLException& exception)
 			{

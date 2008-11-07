@@ -460,6 +460,8 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	tableSpaceManager = NULL;
 	timestamp = time (NULL);
 	tickerThread = NULL;
+	scavengerThread = NULL;
+	scavengerThreadSleeping = 0;
 	serialLog = NULL;
 	pageWriter = NULL;
 	zombieTables = NULL;
@@ -519,6 +521,7 @@ void Database::start()
 	filterSetManager = new FilterSetManager(this);
 	timestamp = time(NULL);
 	tickerThread = threads->start("Database::Database", &Database::ticker, this);
+	scavengerThread = threads->start("Database::scavengerThreadMain", &Database::scavengerThreadMain, this);
 	internalScheduler->addEvent(scavenger);
 	internalScheduler->addEvent(garbageCollector);
 	internalScheduler->addEvent(serialLog);
@@ -1888,6 +1891,50 @@ void Database::ticker()
 			debugTrace();
 #endif
 		}
+}
+
+void Database::scavengerThreadMain(void * database)
+{
+	((Database*) database)->scavengerThreadMain();
+}
+
+void Database::scavengerThreadMain(void)
+{
+	Thread *thread = Thread::getThread("Database::scavengerThreadMain");
+
+	thread->sleep(1000);
+	scavengerThreadSleeping = 0;
+	while (!thread->shutdownInProgress)
+		{
+		// forceRecordScavenge();
+		scavenge();
+		if (recordDataPool->activeMemory < recordScavengeThreshold)
+			{
+			scavengerThreadSleeping = 1;
+			thread->sleep();
+			scavengerThreadSleeping = 0;
+			}
+		}
+}
+
+void Database::scavengerThreadWakeup(void)
+{
+	if (scavengerThread)
+		{
+		scavengerThread->wake();
+		}
+		else
+		{
+		}
+}
+
+void Database::scavengerCheck(void)
+{
+	if  (scavengerThreadSleeping)
+		if (recordDataPool->activeMemory >= recordScavengeThreshold)
+			{
+			scavengerThreadWakeup();
+			}
 }
 
 int Database::createSequence(int64 initialValue)
