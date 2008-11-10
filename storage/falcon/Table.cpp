@@ -602,7 +602,6 @@ Record* Table::fetchNext(int32 start)
 
 			sync.unlock();
 			record = allocRecord(recNumber, &stream);
-			database->scavengerCheck();
 			
 			if (insert(record, NULL, recNumber))
 				{
@@ -3664,7 +3663,7 @@ RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transactio
 			{
 			RecordVersion *retMe;
 			retMe = RECORD_POOL_NEW RecordVersion(this, format, transaction, priorVersion);
-			database->scavengerCheck();
+			RECORD_POOL_CHECK_SCAVENGE(database);
 			return retMe;
 			}
 		catch (SQLException& exception)
@@ -3685,7 +3684,7 @@ Record* Table::allocRecord(int recordNumber, Stream* stream)
 			{
 			Record * retMe;
 			retMe = RECORD_POOL_NEW Record (this, recordNumber, stream);
-			database->scavengerCheck();
+			RECORD_POOL_CHECK_SCAVENGE(database);
 			return retMe;
 			}
 		catch (SQLException& exception)

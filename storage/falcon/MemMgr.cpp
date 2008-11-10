@@ -88,6 +88,7 @@ bool memoryManagerAlive;
 
 static MemMgr		memoryManager(defaultRounding, FREE_OBJECTS_SIZE, HEAP_SIZE,&memoryManagerAlive);
 MemMgr		recordManager(defaultRounding, 2, HEAP_SIZE);
+uint64 recordPoolAllocCount=0;
 //static MemMgr		recordObjectManager (defaultRounding, sizeof(RecordVersion) + 100, HEAP_SIZE);
 static MemControl	memControl;
 

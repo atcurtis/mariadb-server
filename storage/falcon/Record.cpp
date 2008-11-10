@@ -920,7 +920,7 @@ char* Record::allocRecordData(int length)
 			{
 			char *retMe;
 			retMe = RECORD_POOL_NEW char[length];
-			format->table->database->scavengerCheck();
+			RECORD_POOL_CHECK_SCAVENGE(format->table->database);
 			return retMe;
 			}
 		catch (SQLException& exception)

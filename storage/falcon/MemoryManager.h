@@ -7,6 +7,7 @@
 #  include <stdlib.h>
 
 #  define RECORD_POOL_NEW new
+#  define RECORD_POOL_CHECK_SCAVENGE(_db) {}
 #  define NEW	new
 #  define ALLOCATE_RECORD(n)		(char *)malloc(n)
 #  define DELETE_RECORD(record)	free(record);
@@ -29,6 +30,7 @@ inline uint64 MemMgrGetRecordPoolSize(void)
 #warning performance tree: falcon memory manager large/small blocks used.
 
 extern class MemMgr		recordManager;
+extern uint64 recordPoolAllocCount;
 #define MemMgrGetRecordPoolSize() (recordManager.activeMemory)
 #  define MEM_BIG_HEADER_BYTES (sizeof(MemBigHeader))
 #  define ALLOCATE_RECORD(n)		(char*) MemMgrRecordAllocate (n, __FILE__, __LINE__)
@@ -105,6 +107,9 @@ struct MemObject;
 		{ return MemMgrPoolAllocateDebug (pool, (unsigned int) s, file, line); }
 
 #define RECORD_POOL_NEW new(&recordManager, THIS_FILE, __LINE__)
+#define RECORD_POOL_CHECK_SCAVENGE(_db) \
+			if (recordPoolAllocCount++ & 0xFF) \
+				_db->scavengerCheck();
 #define NEW	new (THIS_FILE, __LINE__)
 
 #ifndef new
@@ -131,6 +136,9 @@ struct MemObject;
 		{ return ::MemMgrAllocate (s); }
 		
 #define RECORD_POOL_NEW new(&recordManager)
+#define RECORD_POOL_CHECK_SCAVENGE(_db) \
+			if (recordPoolAllocCount++ & 0xFF) \
+				_db->scavengerCheck();
 #define NEW new
 #endif // _DEBUG
 
