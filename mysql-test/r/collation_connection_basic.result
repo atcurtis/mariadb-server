@@ -28,7 +28,7 @@ SELECT session collation_connection;
 ERROR 42S22: Unknown column 'session' in 'field list'
 SET global collation_connection=utf8_unicode_ci;
 SELECT global collation_connection;
-ERROR 42S22: Unknown column 'global' in 'field list'
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'global collation_connection' at line 1
 '#--------------------FN_DYNVARS_015_02-------------------------#'
 SET @@collation_connection = latin1_bin;
 SET @@collation_connection = DEFAULT;
