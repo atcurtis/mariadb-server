@@ -1908,12 +1908,18 @@ void Database::scavengerThreadMain(void)
 		{
 		// forceRecordScavenge();
 		scavenge();
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+			scavengerThreadSleeping = 1;
+			thread->sleep();
+			scavengerThreadSleeping = 0;
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
 		if (recordManager.activeMemory < recordScavengeThreshold)
 			{
 			scavengerThreadSleeping = 1;
 			thread->sleep();
 			scavengerThreadSleeping = 0;
 			}
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
 		}
 }
 
@@ -1931,10 +1937,14 @@ void Database::scavengerThreadWakeup(void)
 void Database::scavengerCheck(void)
 {
 	if  (scavengerThreadSleeping)
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+			scavengerThreadWakeup();
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
 		if (recordManager.activeMemory >= recordScavengeThreshold)
 			{
 			scavengerThreadWakeup();
 			}
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
 }
 
 int Database::createSequence(int64 initialValue)
