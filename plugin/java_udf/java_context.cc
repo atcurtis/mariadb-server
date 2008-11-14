@@ -77,9 +77,8 @@ jstring Java_context::to_jstring(const char *str)
       "Out of memory? Unable to allocate 'jstring' from chars: \"%s\"\n", str);
     JNI_DBUG_RETURN("Java_context::to_jstring", NULL);
   }
-  jstring jstr= (jstring)to_global_reference(ljstr);
   
-  JNI_DBUG_RETURN("Java_context::to_jstring", jstr);
+  JNI_DBUG_RETURN("Java_context::to_jstring", ljstr);
 }
 
 
@@ -94,12 +93,8 @@ jbyteArray Java_context::to_java_byte_array(const char *str)
       "Out of memory? Unable to allocate 'jbyteArray' of size: %d\n", size);
     JNI_DBUG_RETURN("Java_context::to_java_byte_array", NULL);
   }
-  jbyteArray ar= (jbyteArray) to_global_reference(lar);
-  if (ar == NULL)
-    fprintf(stderr, "The 'jbyteArray' is NULL");
-  else
-    env->SetByteArrayRegion(ar, 0, size, (jbyte*) str);
-  JNI_DBUG_RETURN("Java_context::to_java_byte_array", ar);
+  env->SetByteArrayRegion(lar, 0, size, (jbyte*) str);
+  JNI_DBUG_RETURN("Java_context::to_java_byte_array", lar);
 }
 
 
@@ -128,7 +123,6 @@ jobject Java_context::new_java_object(const char *class_name,
   JNI_DBUG_PRINT("calling new %s...", class_name);
   JNI_DBUG_PRINT(" with args %s", arg0);
   jobject rv= new_java_object(class_name, STRING_RETURN_VOID, args);
-  delete_global_reference(args[0].l);
   JNI_DBUG_PRINT("new java object %p\n ", rv);
   JNI_DBUG_RETURN("Java_context::new_java_object string arg", rv);
 }
@@ -169,8 +163,6 @@ jobject Java_context::new_java_object(const char *class_name,
   
   jobject rv= new_java_object(class_name, method_signature, args);
   
-  delete_global_reference(js2);
-  release_java_string_array(jsa, argc1);
   JNI_DBUG_RETURN("Java_context::new_java_object args: obj, string[] str", rv);
 }
 
@@ -210,8 +202,7 @@ jobject Java_context::new_java_object(const char *class_name,
   //fprintf(stderr, "method signature: %s\n", method_signature);
   
   jobject rv= new_java_object(class_name, method_signature, args);
-  delete_global_reference(js1);
-  delete_global_reference(js2);
+
   JNI_DBUG_RETURN("Java_context::new_java_object: obj, str, str", rv);
 }
 
@@ -236,10 +227,7 @@ jobject Java_context::new_java_object(const char *class_name,
   args[3].l= to_jstring(arg3);
 
   jobject rv= new_java_object(class_name, FOUR_STRINGS_RETURN_VOID, args);
-  delete_global_reference(args[0].l);
-  delete_global_reference(args[1].l);
-  delete_global_reference(args[2].l);
-  delete_global_reference(args[3].l);
+
   JNI_DBUG_RETURN("Java_context::new_java_object: str, str, str, str", rv);
 }
 
@@ -324,7 +312,7 @@ jobject Java_context::new_java_object(const char *class_name,
   //fprintf(stderr, "method signature: %s\n", method_signature);
   
   jobject rv= new_java_object(class_name, method_signature, args);
-  delete_global_reference(js2);
+
   JNI_DBUG_RETURN("Java_context::new_java_object args: obj, obj, str", rv);
 }
 
@@ -416,7 +404,6 @@ void Java_context::call_void_method(jobject jobj, const char *method,
   jvalue args[1];
   args[0].l= to_jstring(arg0);
   call_void_method_a(jobj, method, STRING_RETURN_VOID, args);
-  delete_global_reference(args[0].l);
   JNI_DBUG_VOID_RETURN("Java_context::call_void_method");
 }
     
@@ -439,7 +426,6 @@ int Java_context::call_int_method(jobject jobj, const char *method,
   jvalue args[1];
   args[0].l= to_jstring(arg0);
   int rv= call_int_method_a(jobj, method, STRING_RETURN_INT, args);
-  delete_global_reference(args[0].l);
   JNI_DBUG_RETURN("Java_context::call_int_method", rv);
 }
 
@@ -472,7 +458,6 @@ Jbyte_array *Java_context::call_byte_array_method(jobject jobj,
 
   Jbyte_array *rv= call_byte_array_method_a(
                      jobj, method, STRING_RETURN_BYTE_ARRAY, args);
-  delete_global_reference(args[0].l);
   JNI_DBUG_RETURN("Java_context::call_byte_array_method", rv);
 }
 
@@ -500,7 +485,6 @@ void Java_context::call_void_method_converting_string_to_bytes(jobject jobj,
   args[1].l= to_java_byte_array(arg1);
 
   call_void_method_a(jobj, method, INT_BYTE_ARRAY_RETURN_VOID, args);
-  delete_global_reference(args[1].l);
   JNI_DBUG_VOID_RETURN(
     "Java_context::call_void_method_converting_string_to_bytes");
 }
@@ -551,8 +535,6 @@ void Java_context::call_void_method(jobject jobj, const char *method,
   strcat(method_signature, JNI_VOID);
 
   call_void_method_a(jobj, method, method_signature, args);
-  delete_global_reference(args[1].l);
-  delete_global_reference(args[2].l);
   JNI_DBUG_VOID_RETURN("Java_context::call_void_method");
 }
 
@@ -573,8 +555,6 @@ void Java_context::call_void_method(jobject jobj, const char *method,
   strcat(method_signature, JNI_VOID);
  	
   call_void_method_a(jobj, method, method_signature, args);
-
-  release_java_string_array(jsa, argc);
 }
   
 
@@ -614,9 +594,7 @@ jobject Java_context::get_static_object_field(const char *class_name,
   }  
 
   jobject lobj= env->GetStaticObjectField(cls, fieldID);
-  env->DeleteLocalRef(cls);
-  jobject rv= to_global_reference(lobj);
-  JNI_DBUG_RETURN("Java_context::get_static_object_field", rv);
+  JNI_DBUG_RETURN("Java_context::get_static_object_field", lobj);
 }
 
 
@@ -667,7 +645,6 @@ jobject Java_context::call_object_method(jobject jobj,
 
   jobject rv= call_object_method_a(jobj, method, method_signature, args);
 
-  delete_global_reference(args[0].l);
   JNI_DBUG_RETURN("Java_context::call_object_method", rv);
 }
 
@@ -685,7 +662,6 @@ jobject Java_context::call_object_method_obj(jobject jobj,
 
   jobject rv= call_object_method_a(jobj, method, OBJECT_RETURN_OBJECT, args);
 
-  delete_global_reference(args[0].l);
   JNI_DBUG_RETURN("Java_context::call_object_method", rv);
 }
 
@@ -702,7 +678,6 @@ bool Java_context::call_boolean_method_obj(jobject jobj,
 
   bool rv= (bool) call_boolean_method_a(jobj, method, OBJECT_RETURN_BOOL, args);
 
-  delete_global_reference(args[0].l);
   JNI_DBUG_RETURN("Java_context::call_object_method", rv);
 }
 
@@ -765,7 +740,6 @@ void Java_context::call_string_method(jobject jobj, char *method_name,
   jclass cls= env->GetObjectClass(jobj);
    
   jmethodID methodId= get_method_id(cls, method_name, EMPTY_RETURN_STRING);
-  env->DeleteLocalRef(cls);
   jvalue args[0];
   if (methodId == NULL)
   {
@@ -837,14 +811,12 @@ jobject Java_context::new_java_object(const char *class_name,
   if (methodId == NULL)
   {
     fprintf(stderr, "jmethodID is NULL for constructor\n");
-    env->DeleteLocalRef(cls);
     JNI_DBUG_RETURN("Java_context::new_java_object", NULL);
   }
 
   JNI_DBUG_PRINT("creating new object ...%s", "");
   
   lobj= env->NewObjectA(cls, methodId, args);
-  env->DeleteLocalRef(cls);
   JNI_DBUG_PRINT("new object: %p", lobj);
   if (lobj == NULL) 
   {
@@ -857,9 +829,8 @@ err:
       "ERROR: Java_context::new_java_object class_name, signature, jargs", 
       NULL);
   }
-  jobject jobj= to_global_reference(lobj);
   JNI_DBUG_RETURN("Java_context::new_java_object class_name, signature, jargs", 
-    jobj);
+    lobj);
 }                               	
 
 
@@ -884,7 +855,6 @@ jint Java_context::call_int_method_a(jobject jobj,
   jclass cls= env->GetObjectClass(jobj);
    
   jmethodID methodId= get_method_id(cls, method_name, signature);
-  env->DeleteLocalRef(cls);
   if (methodId == NULL)
   {
     fprintf(stderr, "jmethodID is NULL for \"%s\"\n", method_name);
@@ -916,7 +886,6 @@ jobject Java_context::call_object_method_a(jobject jobj,
   jclass cls= env->GetObjectClass(jobj);
    
   jmethodID methodId= get_method_id(cls, method_name, signature);
-  env->DeleteLocalRef(cls);
 
   if (methodId == NULL)
   {
@@ -925,8 +894,7 @@ jobject Java_context::call_object_method_a(jobject jobj,
   }
 
   jobject lobj= env->CallObjectMethodA(jobj, methodId, args);
-  jobject rv= to_global_reference(lobj);
-  JNI_DBUG_RETURN("Java_context::call_object_method_a", rv);
+  JNI_DBUG_RETURN("Java_context::call_object_method_a", lobj);
 }
 
 
@@ -952,7 +920,6 @@ jboolean Java_context::call_boolean_method_a(jobject jobj,
     JNI_DBUG_RETURN("Java_context::call_boolean_method_a", false);
   }
 
-  env->DeleteLocalRef(cls);
   jboolean rv= env->CallBooleanMethodA(jobj, methodId, args);
   JNI_DBUG_RETURN("Java_context::call_boolean_method_a", rv);
 }
@@ -972,7 +939,6 @@ void Java_context::call_void_method_a(jobject jobj,
 
   jclass cls= env->GetObjectClass(jobj);
   jmethodID methodId= get_method_id(cls, method_name, signature);
-  env->DeleteLocalRef(cls);
 
   if (methodId == NULL)
   {
@@ -1007,8 +973,6 @@ Jbyte_array *Java_context::call_byte_array_method_a(jobject jobj,
   jbyteArray jbarr= (jbyteArray) env->CallObjectMethodA(jobj, methodId, args);
   Jbyte_array *rv= new Jbyte_array(get_array_length(jbarr), 
                                    get_byte_array_elements(jbarr));
-  env->DeleteLocalRef(cls);
-  env->DeleteLocalRef(jbarr);
   JNI_DBUG_RETURN("Java_context::call_byte_array_method_a", rv);
 }
 
@@ -1063,11 +1027,8 @@ jclass Java_context::get_java_class(const char *class_name)
     jvalue args[1];
     args[0].l= to_jstring("java.class.path");
     jobject jstr= env->CallStaticObjectMethodA(jsys, methodId, args);
-    env->DeleteLocalRef(jsys);
-    delete_global_reference(args[0].l);
     char buf[2048];
     to_string(jstr, buf, 2048);
-    env->DeleteLocalRef(jstr);
     fprintf(stderr, "Syste.getProperty(\"java.class.path\")=%s", buf);
     // throw(1);
   }
@@ -1153,10 +1114,14 @@ jobject Java_context::to_global_reference(jobject lref)
 {
   JNI_DBUG_ENTER("Java_context::to_global_reference");
   jobject gref= env->NewGlobalRef(lref);
-  env->DeleteLocalRef(lref);
   JNI_DBUG_RETURN("Java_context::to_global_reference", gref);
 }
 
+
+jobject Java_context::to_local_reference(jobject gref)
+{
+  return env->NewLocalRef(gref);
+}
 
 jobjectArray Java_context::to_string_array(char *argv[], int argc)
 {
@@ -1172,17 +1137,6 @@ jobjectArray Java_context::to_string_array(char *argv[], int argc)
   JNI_DBUG_RETURN("Java_context::to_string_array", jsa);
 }
 
-
-void Java_context::release_java_string_array(jobjectArray jsa, int argc)
-{
-  JNI_DBUG_ENTER("Java_context::release_java_string_array");
-  for(int i= 0; i< argc; i++)
-  {
-    delete_global_reference(env->GetObjectArrayElement(jsa, i));
-  }
-  env->DeleteLocalRef(jsa);
-  JNI_DBUG_VOID_RETURN("Java_context::release_java_string_array");
-}
 
 bool Java_context::register_natives(jclass cls, const JNINativeMethod *methods, int count)
 {

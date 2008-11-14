@@ -18,6 +18,10 @@ public class Invoker implements Context {
         }
     }
 
+    public void reset(UDFCallback callback) {
+        marshal.setCallback(callback);
+    }
+
     public void init() {
         // System.err.println("JAVA: invoker.init");
         if (instance instanceof LifeCycle) {

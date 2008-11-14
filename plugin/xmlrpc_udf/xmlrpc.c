@@ -311,7 +311,7 @@ cleanup:
 }
 
 
-static int xmlrpc_plugin_find(MYSQL_PSM_ROUTINE *handle,
+static int xmlrpc_plugin_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                               const char *name, int name_length)
 {
   xmlrpc_env env;
@@ -1263,7 +1263,7 @@ cleanup:
 }
 
 
-static int xmlrpc_plugin_release(MYSQL_PSM_ROUTINE handle)
+static int xmlrpc_plugin_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
   if (handle && handle->server)
     xmlrpc_server_info_free(handle->server);

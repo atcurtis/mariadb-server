@@ -758,8 +758,8 @@ public:
 struct st_mysql_psmlanguage
 {
   int interface_version;
-  int (*find)(MYSQL_PSM_ROUTINE *handle, const char *name, int name_length);
-  int (*release)(MYSQL_PSM_ROUTINE handle);
+  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, int name_length);
+  int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   
 };

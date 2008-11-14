@@ -32,18 +32,21 @@
 #define __attribute__(A)
 #endif
 
-struct psm_java_context /* one context per thread */
+class psm_java_context /* one context per thread */
 {
+public:
   int nesting_level;
   int ref_count;
-  MYSQL_THD thd;
-  Jvm *jvm;
-  Java_context *java_context;
+  MYSQL_THD const thd;
+  Jvm * const jvm;
+  Java_context * const java_context;
+
+  psm_java_context(MYSQL_THD thd);
+  ~psm_java_context();
 };
 
 struct st_mysql_psmroutine /* each function handle per thread*/
 {
-  psm_java_context *context;
   jobject jo_function_descriptor; /* java FunctionDescriptor */
   jobject invoker; /* java Invoker */
 };
@@ -87,13 +90,15 @@ static int java_udf_plugin_init(void *arg __attribute__((unused)))
   if (!jvm)
     return 1;
   Java_context *java_context= jvm->attach();
+  {
+    Java_local_frame frame(java_context, 64);
 
   jni_version= java_context->get_version();
   
-  udf_module= java_context->new_java_object("com/mysql/udf/UDFModule");
-  if (!udf_module) goto err;
+  jobject module= java_context->new_java_object("com/mysql/udf/UDFModule");
+  if (!module || !(udf_module= java_context->to_global_reference(module)))
+    goto err;
   
-  {
   jclass jc_udf_callback= java_context->get_java_class(
                                          "com/mysql/udf/NativeUDFCallback");
   if (!jc_udf_callback) goto err;
@@ -139,109 +144,142 @@ static int java_udf_plugin_deinit(void *arg __attribute__((unused)))
 }
 
 
-static int java_udf_find(MYSQL_PSM_ROUTINE *handle,
+static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                            const char *name, int name_length)
 {
-  *handle= (MYSQL_PSM_ROUTINE) malloc(sizeof(struct st_mysql_psmroutine));
-  bzero(*handle, sizeof(struct st_mysql_psmroutine));
- 
-  Jvm *jvm= Jvm_singleton::get();
-  Java_context *java_context= jvm->attach();
-  (*handle)->jo_function_descriptor= java_context->call_object_method(
-		  udf_module, "find", "com/mysql/udf/FunctionDescriptor", 
-		  name); /* make 'name' utf8 from system charset */
-  delete java_context;
-  
-  if ( !(*handle)->jo_function_descriptor ) goto err;
-  
-  return 0;
+  psm_java_context *context= THDVAR(thd, context);
+  Java_context *java_context= NULL;
+  int error= -1;
 
-err:
-  free (*handle);
-  (*handle)= NULL;
-  return -1;
+  if ((*handle= (MYSQL_PSM_ROUTINE) malloc(sizeof(struct st_mysql_psmroutine))))
+  {
+    bzero(*handle, sizeof(struct st_mysql_psmroutine));
+
+    Java_local_frame frame(context ? context->java_context : 
+                           (java_context= Jvm_singleton::get()->attach()), 64);
+
+    if (jobject descriptor= frame->call_object_method(
+		    udf_module, "find", "com/mysql/udf/FunctionDescriptor", 
+		    name)) /* make 'name' utf8 from system charset */
+    {
+      if (((*handle)->jo_function_descriptor= frame->to_global_reference(descriptor)))
+        error= 0;
+    }
+
+  }
+  delete java_context;
+
+  if (error && !context->ref_count)
+    delete context;
+  
+  if (error)
+  {
+    free (*handle);
+    (*handle)= NULL;
+  }
+  return error;
 }
 
 static int java_udf_execute(MYSQL_PSM_ROUTINE handle,
                               MYSQL_PSM_CONTEXT psm_context)
 {
   psm_java_context *context;
+  jobject jo_callback, invoker;
   int error= -1;
   
   if (!(context= THDVAR(psm_context->thd, context)))
-  {
-    context= new psm_java_context;
-	THDVAR(psm_context->thd, context)= context;
-    context->thd= psm_context->thd;
-    context->jvm= Jvm_singleton::get();
-    context->nesting_level= 1;
-    context->ref_count= 1;
-    context->java_context= context->jvm->attach();
-  }
-  else
-  {
-    context->nesting_level++;
-    context->ref_count++;
-  }
-  handle->context= context;
+    context= new psm_java_context(psm_context->thd);
+
+  context->ref_count++;
+  
+  Java_local_frame frame(context->java_context, 64);
+
+  if (!(jo_callback= frame->new_java_object(
+                        "com/mysql/udf/NativeUDFCallback", 
+			(unsigned long) psm_context)))
+	goto err;
   
   if (!handle->invoker)
   {
-    Jobject_wrapper jw_function_descriptor(context->java_context,
-                                           handle->jo_function_descriptor);
-    jobject jo_callback= context->java_context->new_java_object(
-                          "com/mysql/udf/NativeUDFCallback", 
-			  (unsigned long) psm_context);
-    if (!jo_callback)
-	  goto err;
+    jobject descriptor= frame->to_local_reference(handle->jo_function_descriptor);
+    Jobject_wrapper jw_function_descriptor(context->java_context, descriptor);
     Jobject_wrapper jw_callback(context->java_context, jo_callback);
     jw_callback.set_class_name("com/mysql/udf/UDFCallback");
     
-    handle->invoker= context->java_context->new_java_object(
+    if (!(invoker= frame->new_java_object(
                          "com/mysql/udf/Invoker",
                          &jw_function_descriptor, 
-                         &jw_callback);
-    if (!handle->invoker)
-	  goto err;
-    context->java_context->call_void_method(handle->invoker, "init");
-    context->java_context->delete_global_reference(jo_callback);  
+                         &jw_callback)))
+      goto err;
+
+    if (!(handle->invoker= frame->to_global_reference(invoker)))
+      goto err;
+    frame->call_void_method(invoker, "init");
+  }
+  else
+  {
+    Jobject_wrapper jw_callback(context->java_context, jo_callback);
+    jw_callback.set_class_name("com/mysql/udf/UDFCallback");
+    invoker= frame->to_local_reference(handle->invoker);
+    frame->call_void_method(invoker, "reset", &jw_callback);
   }
 
-  context->java_context->call_void_method(handle->invoker, "exec");
+  context->nesting_level++;
+  frame->call_void_method(invoker, "exec");
   context->nesting_level--; 
   error= 0;
 
-err:
-  if (context->ref_count != 1)
+  if (0)
   {
-    context->ref_count--;
-    handle->context= NULL;
+    frame->call_void_method(handle->invoker, "fini");
+    frame->delete_global_reference(handle->invoker);
+    handle->invoker= NULL;
   }
+  
+err:
+  if (context->ref_count > 1)
+    context->ref_count--;
   
   return error;
 }
 
-static int java_udf_release(MYSQL_PSM_ROUTINE handle)
+static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
-  Java_context *java_context= handle->context ?
-	  handle->context->java_context : Jvm_singleton::get()->attach();
+  psm_java_context *context= THDVAR(thd, context);
+  Java_context *java_context= context ?
+	  context->java_context : Jvm_singleton::get()->attach();
 
-  java_context->delete_global_reference(handle->invoker);
+  if (handle->invoker)
+  {
+    java_context->call_void_method(handle->invoker, "fini");
+    java_context->delete_global_reference(handle->invoker);
+  }
   java_context->delete_global_reference(handle->jo_function_descriptor);
  
-  if (!handle->context)
+  if (!context)
     delete java_context;
   else
-  if (!(--handle->context->ref_count))
-  {
-    delete java_context;
-    THDVAR(handle->context->thd, context)= NULL;
-    delete handle->context;
-  }
+  if (!--context->ref_count)
+    delete context;
   
   free(handle);
   return 0;
 };
+
+
+psm_java_context::psm_java_context(MYSQL_THD thd_arg)
+    : nesting_level(0), ref_count(0), thd(thd_arg),
+      jvm(Jvm_singleton::get()), java_context(jvm->attach())
+{
+  THDVAR(thd, context)= this;
+}
+
+
+psm_java_context::~psm_java_context()
+{
+  THDVAR(thd, context)= NULL;
+  delete java_context;
+}
 
 
 /*

@@ -89,7 +89,7 @@ static int simple_psm_plugin_deinit(void *arg __attribute__((unused)))
 }
 
 
-static int simple_psm_find(MYSQL_PSM_ROUTINE *handle,
+static int simple_psm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                            const char *name, int name_length)
 {
   dispatch_ptr dispatch= NULL;
@@ -124,7 +124,7 @@ static int simple_psm_execute(MYSQL_PSM_ROUTINE handle,
   return result;
 }
 
-static int simple_psm_release(MYSQL_PSM_ROUTINE handle)
+static int simple_psm_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
   free(handle);
   return 0;

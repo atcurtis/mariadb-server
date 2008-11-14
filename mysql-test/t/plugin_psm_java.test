@@ -15,13 +15,17 @@ CREATE FUNCTION test.PigLatin(source TEXT) RETURNS TEXT
 SELECT test.PigLatin("Hello World") FROM DUAL;
 SELECT test.PigLatin("A simple test of Java user defined functions") AS foo;
 
+SET @testvar="A big test. We make a big string to pass into Java!";
+SELECT benchmark(100, @testvar:= test.PigLatin(concat("Simple iterative test, ", @testvar)));
+SELECT LENGTH(@testvar);
+
 DROP FUNCTION test.PigLatin;
 
-#CREATE PROCEDURE test.JavaPrimes(top_limit INT)
-#    LANGUAGE Java NO SQL
-#    DYNAMIC RESULT SETS 1
-#    EXTERNAL NAME 'org.example.mysql.udf.Primes.upTo';
-#
-#CALL test.JavaPrimes(100);
-#
-#DROP PROCEDURE test.JavaPrimes;
+CREATE PROCEDURE test.JavaPrimes(top_limit INT)
+    LANGUAGE Java NO SQL
+    DYNAMIC RESULT SETS 1
+    EXTERNAL NAME 'org.example.mysql.udf.Primes.upTo';
+
+CALL test.JavaPrimes(100);
+
+DROP PROCEDURE test.JavaPrimes;

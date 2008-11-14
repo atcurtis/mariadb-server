@@ -7,6 +7,7 @@
 
 class Java_context 
 {
+  friend class Java_local_frame;
 
 public:
   Java_context(JNIEnv *jenv);
@@ -118,6 +119,8 @@ public:
   void to_string(jobject jobj, char *buf, int buf_size);
   void get_class_name(jobject jobj, char *buf, int buf_size);
   void delete_global_reference(jobject jobj);
+  jobject to_global_reference(jobject lref);
+  jobject to_local_reference(jobject gref);
 
   
   jclass get_java_class(const char *class_name);
@@ -162,9 +165,33 @@ private:
                                const char *class_name, 
                                const char *field_name, 
                                const char *field_signature);
-  jobject to_global_reference(jobject lref);
   jobjectArray to_string_array(char *argv[], int argc);
-  void release_java_string_array(jobjectArray jsa, int argc);  
+};
+
+
+class Java_local_frame
+{
+  Java_context * const context;
+  Java_local_frame(const Java_local_frame &);
+  Java_local_frame &operator=(const Java_local_frame &);
+public:
+  inline Java_local_frame(Java_context * context_arg, int local)
+    : context(context_arg), rv(NULL)
+  {
+    context->env->PushLocalFrame(local);
+  }
+  
+  inline ~Java_local_frame()
+  {
+    context->env->PopLocalFrame(rv);
+  }
+  
+  inline Java_context * operator -> () const
+  {
+    return context;
+  }
+  
+  jobject rv;
 };
 
 #endif //_JAVA_CONTEXT_H_

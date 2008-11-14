@@ -14,6 +14,11 @@ public class DataMarshal {
         fd.setArgumentCount(callback.getArgumentCount());
     }
 
+    public void setCallback(UDFCallback callback) {
+        this.callback = callback;
+        fd.setArgumentCount(callback.getArgumentCount());
+    }
+
     public Object newInstance() {
         return fd.newInstance();
     }

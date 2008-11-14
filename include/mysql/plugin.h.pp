@@ -144,8 +144,8 @@ struct st_mysql_psmcontext
 struct st_mysql_psmlanguage
 {
   int interface_version;
-  int (*find)(MYSQL_PSM_ROUTINE *handle, const char *name, int name_length);
-  int (*release)(MYSQL_PSM_ROUTINE handle);
+  int (*find)(void*, MYSQL_PSM_ROUTINE *handle, const char *name, int name_length);
+  int (*release)(void*, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 };
 struct st_mysql_value

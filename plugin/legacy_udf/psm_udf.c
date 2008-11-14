@@ -176,7 +176,7 @@ static int check_library_path(const char *path, uint length)
 }
 
 
-static int myudf_find(MYSQL_PSM_ROUTINE *handle,
+static int myudf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                       const char *name, int name_length)
 {
   struct myudf_function *func;
@@ -513,7 +513,7 @@ static void release_library(struct myudf_library *libr)
 }
 
 
-static int myudf_release(MYSQL_PSM_ROUTINE handle)
+static int myudf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
   struct myudf_function *func= handle->func;
   

@@ -279,7 +279,7 @@ int sp_instr_external::fixup_external()
 
   language= plugin_data(m_plugin, struct st_mysql_psmlanguage *);
 
-  if ((res= language->find(&m_routine, m_name.str, m_name.length)))
+  if ((res= language->find(current_thd, &m_routine, m_name.str, m_name.length)))
   {
     plugin_unlock(NULL, m_plugin);
     my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "EXTERNAL", m_name.str);
@@ -298,7 +298,7 @@ sp_instr_external::~sp_instr_external()
   {
     struct st_mysql_psmlanguage *language;
     language= plugin_data(m_plugin, struct st_mysql_psmlanguage *);
-    language->release(m_routine);
+    language->release(current_thd, m_routine);
     plugin_unlock(NULL, m_plugin);
     m_routine= NULL;
   }
