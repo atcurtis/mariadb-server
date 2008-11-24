@@ -114,6 +114,20 @@ StorageDatabase::~StorageDatabase(void)
 	
 	if (user)
 		user->release();
+
+	// KELLY - fix memory leak
+	if (configuration)
+	{
+		delete configuration;
+		configuration = NULL;
+	}
+
+	if (threads)
+	{
+		//threads->shutdownAll();
+		threads->release();
+		threads = NULL;
+	}
 }
 
 Connection* StorageDatabase::getConnection()

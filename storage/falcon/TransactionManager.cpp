@@ -66,6 +66,7 @@ TransactionManager::~TransactionManager(void)
 		transaction->inList = false;
 		transaction->state = Committed;
 		activeTransactions.first = transaction->next;
+		expungeTransaction(transaction);
 		transaction->release();
 		}
 }

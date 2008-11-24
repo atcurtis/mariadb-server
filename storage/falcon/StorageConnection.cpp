@@ -98,6 +98,8 @@ StorageTable* StorageConnection::getStorageTable(StorageTableShare* share)
 
 void StorageConnection::connect(void)
 {
+	if (connection)
+		connection->release(); // release before reassignment
 	connection = storageDatabase->getOpenConnection();
 	connection->mySqlThreadId = mySqlThreadId;
 	database = connection->database;
@@ -105,6 +107,8 @@ void StorageConnection::connect(void)
 
 void StorageConnection::create(void)
 {
+	if (connection)
+		connection->release(); // release before reassignment
 	connection = storageDatabase->createDatabase();
 	database = connection->database;
 }
