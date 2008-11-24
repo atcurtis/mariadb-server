@@ -33,7 +33,6 @@
 	#define REL_HISTORY          -1, __FILE__, __LINE__
 	#define BDB_HISTORY(_bdb_)   {if (_bdb_) (_bdb_)->addHistory(0, __FILE__, __LINE__);}
 	#define MAX_BDB_HISTORY 100
-	#define BDB_HISTORY_FILE_LEN 16
 	struct bdb_history
 	{
 		unsigned long	threadId;
@@ -41,7 +40,7 @@
 		short		useCount;
 		short		delta;
 		short		line;
-		char		file[BDB_HISTORY_FILE_LEN];
+		const char		*file;
 	};
 #else
 	#define HISTORY

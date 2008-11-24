@@ -67,8 +67,7 @@ Bdb::Bdb()
 	syncHistory.setName("Bdb::syncHistory");
 	lockType = None;
 	initCount = 0;
-	historyCount = 0;
-	memset(history, 0, sizeof(history));
+	addHistory(initCount, __FILE__, __LINE__);
 #endif
 }
 
@@ -228,7 +227,7 @@ void Bdb::addHistory(int delta, const char *file, int line)
 
 	history[historyOffset].useCount = useCount;
 	history[historyOffset].delta  = delta;
-	strncpy(history[historyOffset].file, file, BDB_HISTORY_FILE_LEN - 1);
+	history[historyOffset].file = file;
 	history[historyOffset].line = line;
 }
 #endif
