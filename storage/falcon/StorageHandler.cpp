@@ -145,18 +145,20 @@ StorageHandler::StorageHandler(int lockSize)
 
 StorageHandler::~StorageHandler(void)
 {
-	for (int n = 0; n < databaseHashSize; ++n)
-		for (StorageDatabase *storageDatabase; (storageDatabase = storageDatabases[n]);)
-			{
-			storageDatabases[n] = storageDatabase->collision;
-			delete storageDatabase;
-			}
-
+	// KELLY - fix memory use after delete by swapping order of for loops
 	for (int n = 0; n < tableHashSize; ++n)
 		for (StorageTableShare *table; (table = tables[n]);)
 			{
 			tables[n] = table->collision;
 			delete table;
+			}
+
+	// KELLY - fix memory use after delete by swapping order of for loops
+	for (int n = 0; n < databaseHashSize; ++n)
+		for (StorageDatabase *storageDatabase; (storageDatabase = storageDatabases[n]);)
+			{
+			storageDatabases[n] = storageDatabase->collision;
+			delete storageDatabase;
 			}
 }
 
