@@ -119,7 +119,15 @@ void SerialLogWindow::write(SerialLogBlock *block)
 	uint32 length = ROUNDUP(block->length, sectorSize);
 	int64 offset = origin + ((UCHAR*) block - buffer);
 	ASSERT(length <= bufferLength);
-	
+
+	// KELLY - fix valgrind Conditional jump or move depends on uninitialised value
+	{
+		char *rawData;
+		rawData = (char *)block;
+		rawData += block->length;
+		memset(rawData, 0x00, length - block->length);
+	}
+
 	try
 		{
 		file->write(offset, length, block);
