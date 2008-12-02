@@ -57,7 +57,7 @@ void RecordScavenge::inventoryRecord(Record* record)
 		int size = record->size + MEM_BIG_HEADER_BYTES;
 		
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
-		if (record->hasRecord() || record->state == recChilled)
+		if (record->hasRecord(false) || (record->state == recChilled))
 			size += sizeof(MemBigHeader);
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
 			
