@@ -102,7 +102,7 @@ jnicallback.h: com/mysql/udf/NativeUDFCallback.class
 	$(JAVAH) $(CLASSPATH) -jni -o $@ com.mysql.udf.NativeUDFCallback
 
 .java.class:
-	$(JAVAC) $(CLASSPATH) $(SOURCEPATH) $<
+	$(JAVAC) $(CLASSPATH) $(SOURCEPATH) -d $(builddir) $<
 
 java_udf.jar: $(java_udf_jar_classes)
 	$(JAR) cvf $@ com/mysql/udf/*.class

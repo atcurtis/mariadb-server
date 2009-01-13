@@ -238,10 +238,9 @@ static int udf_find_routine(st_perl_thread *thread,
 }
 
 
-static int perl_udf_find(MYSQL_PSM_ROUTINE *phandle,
+static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
                          const char *name, int name_length)
 {
-  MYSQL_THD thd= thd_current();
   st_perl_thread *thread= THDVAR(thd, thread);
   int alloc_size= sizeof(**phandle) + name_length;
   int error= 0;
@@ -283,7 +282,7 @@ static int perl_udf_find(MYSQL_PSM_ROUTINE *phandle,
 }
 
 
-static int perl_udf_release(MYSQL_PSM_ROUTINE handle)
+static int perl_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
   if (handle->thread != &init_thread)
   {
