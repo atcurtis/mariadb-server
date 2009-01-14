@@ -4229,7 +4229,7 @@ create_sp_error:
              about writing into binlog.
           So just execute the statement.
         */
-	res= sp->execute_procedure(thd, &lex->value_list);
+	res= sp->execute_procedure(thd, &lex->value_list, lex->result);
 	/*
           If warnings have been cleared, we have to clear total_warn_count
           too, otherwise the clients get confused.

@@ -1138,7 +1138,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
         sp_c_external_name sp_language_ident
 
 %type <lex_str_ptr>
-        opt_table_alias
+        opt_table_alias table_alias
 
 %type <table>
         table_ident table_ident_nodb references xid
@@ -1151,7 +1151,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
         text_string opt_gconcat_separator
 
 %type <num>
-        type int_type real_type order_dir lock_option
+        type sf_type int_type real_type order_dir lock_option
         udf_type if_exists opt_local opt_table_options table_options
         table_option opt_if_not_exists opt_no_write_to_binlog
         delete_option opt_temporary all_or_any opt_distinct
@@ -1324,7 +1324,7 @@ END_OF_INPUT
 %type <spcondtype> sp_cond sp_hcond
 %type <spblock> sp_decls sp_decl
 %type <lex> sp_cursor_stmt
-%type <spname> sp_name
+%type <spname> sp_name table_function
 %type <index_hint> index_hint_type
 %type <num> index_hint_clause
 
@@ -4777,6 +4777,12 @@ field_spec:
                                   lex->uint_geom_type))
               MYSQL_YYABORT;
           }
+        ;
+
+
+sf_type:
+          type
+        | TABLE_SYM '(' field_list ')' { $$= -1; }
         ;
 
 type:
@@ -8526,6 +8532,26 @@ table_factor:
             else
               $$= $3;
           }
+        | TABLE_SYM '(' table_function table_function_args ')' table_alias
+          {
+            LEX *lex=Lex;
+            SELECT_LEX *sel= lex->current_select;
+            SELECT_LEX_UNIT *unit= sel->master_unit();
+            lex->current_select= sel= unit->outer_select();
+            Table_ident *ti= new Table_ident(unit);
+            if (ti == NULL)
+              MYSQL_YYABORT;
+            unit->spname= $3;
+            unit->sparg_list= unit->item_list;
+            unit->item_list.empty();
+            if (!($$= sel->add_table_to_list(lex->thd,
+                                             ti, $6, 0,
+                                             TL_READ)) ||
+               unit->add_fake_select_lex(lex->thd))
+              MYSQL_YYABORT;
+            sel->add_joined_table($$);
+            lex->pop_context();
+          }
         ;
 
 /* handle contents of parentheses in join expression */
@@ -8574,6 +8600,47 @@ select_derived2:
             Select->parsing_place= NO_MATTER;
           }
           opt_select_from
+        ;
+
+table_function:
+          sp_name
+          {
+            LEX *lex= Lex;
+            lex->derived_tables|= DERIVED_SUBQUERY;
+            if (!lex->expr_allows_subselect ||
+                lex->sql_command == (int)SQLCOM_PURGE)
+            {
+              my_parse_error(ER(ER_SYNTAX_ERROR));
+              MYSQL_YYABORT;
+            }
+            if (lex->current_select->linkage == GLOBAL_OPTIONS_TYPE ||
+                mysql_new_select(lex, 1))
+              MYSQL_YYABORT;
+            mysql_init_select(lex);
+            lex->current_select->linkage= TABLE_FUNCTION_TYPE;
+            lex->current_select->parsing_place= NO_MATTER;
+            sp_head *sp;
+		    if (!(sp= sp_find_routine(YYTHD, TYPE_ENUM_FUNCTION, $1,
+		                              &YYTHD->sp_func_cache, FALSE)) ||
+		        sp->m_table_cols.is_empty())
+		    {
+		      my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "TABLE FUNCTION",
+		               $1->m_qname.str);
+		      MYSQL_YYABORT;
+		    }
+            $$= $1;
+          }
+        ;
+
+table_function_args:
+          /* empty */
+        | '(' ')'
+        | '(' table_function_arg_items ')'
+        ;
+
+table_function_arg_items:
+          table_function_arg_items ',' select_item
+        | select_item
         ;
 
 get_select_lex:
@@ -8750,7 +8817,7 @@ date_time_type:
         | TIMESTAMP {$$=MYSQL_TIMESTAMP_DATETIME;}
         ;
 
-table_alias:
+opt_as_or_eq:
           /* empty */
         | AS
         | EQ
@@ -8758,7 +8825,11 @@ table_alias:
 
 opt_table_alias:
           /* empty */ { $$=0; }
-        | table_alias ident
+        | table_alias
+        ;
+
+table_alias:
+          opt_as_or_eq ident
           {
             $$= (LEX_STRING*) sql_memdup(&$2,sizeof(LEX_STRING));
             if ($$ == NULL)
@@ -13295,8 +13366,9 @@ sf_tail:
             lex->length= lex->dec= NULL;
             lex->interval_list.empty();
             lex->type= 0;
+            lex->alter_info.create_list.empty();
           }
-          type /* $11 */
+          sf_type /* $11 */
           { /* $12 */
             LEX *lex= Lex;
             sp_head *sp= lex->sphead;
@@ -13311,7 +13383,19 @@ sf_tail:
               my_error(ER_NOT_SUPPORTED_YET, MYF(0), "return value collation");
               MYSQL_YYABORT;
             }
-
+            if ($11 == -1)
+            {
+              // table functions, we need to store the return types
+              sp->m_type= TYPE_ENUM_TABLE;
+              if (sp->fill_resultset_definition(YYTHD, &lex->alter_info.create_list))
+                MYSQL_YYABORT;
+              if (sp->m_table_cols.is_empty())
+              {
+                my_parse_error(ER(ER_SYNTAX_ERROR));
+                MYSQL_YYABORT;
+              }
+            }
+            else
             if (sp->fill_field_definition(YYTHD, lex,
                                           (enum enum_field_types) $11,
                                           &sp->m_return_field_def))
@@ -13325,6 +13409,18 @@ sf_tail:
             LEX *lex= thd->lex;
             Lex_input_stream *lip= YYLIP;
 
+            if (lex->sphead->m_type == TYPE_ENUM_TABLE)
+            {
+              /* table functions can only have 1 result set */
+              if (lex->sp_chistics.result_sets &&
+                  (lex->sp_chistics.result_sets != 1))
+              {
+                my_parse_error(ER(ER_SYNTAX_ERROR));
+                MYSQL_YYABORT;
+              }
+              lex->sp_chistics.result_sets= 1;
+            }
+            else
             /* functions cannot have result sets */
             if (lex->sp_chistics.result_sets)
             {
@@ -13351,7 +13447,8 @@ sf_tail:
               my_error(ER_SP_NORETURN, MYF(0), sp->m_qname.str);
               MYSQL_YYABORT;
             }
-            if (is_native_function(thd, & sp->m_name))
+            if ((lex->sphead->m_type == TYPE_ENUM_FUNCTION) &&
+                is_native_function(thd, & sp->m_name))
             {
               /*
                 This warning will be printed when

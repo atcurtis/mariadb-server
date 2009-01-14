@@ -2195,7 +2195,7 @@ JOIN::exec()
     Otherwise we would not be able to print the query correctly.
   */ 
   if (items0 && (thd->lex->describe & DESCRIBE_EXTENDED) &&
-      (select_lex->linkage == DERIVED_TABLE_TYPE ||
+      (select_lex->is_derived_table() ||
        exec_tmp_table1 || exec_tmp_table2))
     set_items_ref_array(items0);
 
@@ -2306,7 +2306,7 @@ mysql_select(THD *thd, Item ***rref_pointer_array,
       is it single SELECT in derived table, called in derived table
       creation
     */
-    if (select_lex->linkage != DERIVED_TABLE_TYPE ||
+    if (!select_lex->is_derived_table() ||
 	(select_options & SELECT_DESCRIBE))
     {
       if (select_lex->linkage != GLOBAL_OPTIONS_TYPE)
@@ -16286,6 +16286,8 @@ bool mysql_explain_union(THD *thd, SELECT_LEX_UNIT *unit, select_result *result)
 	       ((sl == first)?
 		((sl->linkage == DERIVED_TABLE_TYPE) ?
 		 "DERIVED":
+                 (sl->linkage == TABLE_FUNCTION_TYPE) ?
+                 "TABLE FUNCTION":
 		 ((uncacheable & UNCACHEABLE_DEPENDENT) ?
 		  "DEPENDENT SUBQUERY":
 		  (uncacheable?"UNCACHEABLE SUBQUERY":

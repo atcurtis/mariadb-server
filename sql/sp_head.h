@@ -33,6 +33,7 @@
 #define TYPE_ENUM_FUNCTION  1
 #define TYPE_ENUM_PROCEDURE 2
 #define TYPE_ENUM_TRIGGER   3
+#define TYPE_ENUM_TABLE     4
 
 Item_result
 sp_map_result_type(enum enum_field_types type);
@@ -175,6 +176,7 @@ public:
   uint m_flags;                 // Boolean attributes of a stored routine
 
   Create_field m_return_field_def; /**< This is used for FUNCTIONs only. */
+  List<Create_field> m_table_cols; /**< Used for TABLE FUNCTIONs only. */
 
   const char *m_tmp_query;	///< Temporary pointer to sub query string
   st_sp_chistics *m_chistics;
@@ -303,7 +305,7 @@ public:
   execute_function(THD *thd, Item **args, uint argcount, Field *return_fld);
 
   bool
-  execute_procedure(THD *thd, List<Item> *args);
+  execute_procedure(THD *thd, List<Item> *args, select_result *result);
 
   bool
   show_create_routine(THD *thd, int type);
@@ -379,6 +381,7 @@ public:
   bool fill_field_definition(THD *thd, LEX *lex,
                              enum enum_field_types field_type,
                              Create_field *field_def);
+  bool fill_resultset_definition(THD *thd, List<Create_field> *create_list);
 
   void set_info(longlong created, longlong modified,
 		st_sp_chistics *chistics, ulong sql_mode);
@@ -428,11 +431,13 @@ public:
     in a stored function or trigger, and set an appropriate error message
     if this is the case.
   */
-  bool is_not_allowed_in_function(const char *where)
+  bool is_not_allowed_in_function(const char *where) const
   {
-    if (m_flags & CONTAINS_DYNAMIC_SQL)
+    if (m_type == TYPE_ENUM_FUNCTION &&
+        (m_flags & CONTAINS_DYNAMIC_SQL))
       my_error(ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG, MYF(0), "Dynamic SQL");
-    else if (m_flags & MULTI_RESULTS)
+    else if (m_type == TYPE_ENUM_FUNCTION &&
+             (m_flags & MULTI_RESULTS))
       my_error(ER_SP_NO_RETSET, MYF(0), where);
     else if (m_flags & HAS_SET_AUTOCOMMIT_STMT)
       my_error(ER_SP_CANT_SET_AUTOCOMMIT, MYF(0));
@@ -442,6 +447,8 @@ public:
       my_error(ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG, MYF(0), "RESET");
     else if (m_flags & HAS_SQLCOM_FLUSH)
       my_error(ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG, MYF(0), "FLUSH");
+    else
+      return 0;
 
     return test(m_flags &
 		(CONTAINS_DYNAMIC_SQL|MULTI_RESULTS|HAS_SET_AUTOCOMMIT_STMT|
@@ -508,7 +515,7 @@ private:
   HASH m_sptabs;
 
   bool
-  execute(THD *thd);
+  execute(THD *thd, select_result *result= NULL);
 
   /**
     Perform a forward flow analysis in the generated code.
@@ -563,7 +570,7 @@ public:
     @retval other  if some error occured
   */
 
-  virtual int execute(THD *thd, uint *nextp) = 0;
+  virtual int execute(THD *thd, select_result *result, uint *nextp) = 0;
 
   /**
     Execute <code>open_and_lock_tables()</code> for this statement.
@@ -591,7 +598,7 @@ public:
     statements (thus having to have own LEX). Used in concert with
     sp_lex_keeper class and its descendants (there are none currently).
   */
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str) = 0;
 
@@ -677,7 +684,7 @@ public:
     @todo Conflicting comment in sp_head.cc
   */
   int reset_lex_and_exec_core(THD *thd, uint *nextp, bool open_tables,
-                              sp_instr* instr);
+                              select_result *result, sp_instr* instr);
 
   inline uint sql_command() const
   {
@@ -746,9 +753,9 @@ public:
   virtual ~sp_instr_stmt()
   {};
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -776,9 +783,9 @@ public:
   virtual ~sp_instr_set()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -813,9 +820,9 @@ public:
   virtual ~sp_instr_set_trigger_field()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -883,7 +890,7 @@ public:
   virtual ~sp_instr_jump()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -932,9 +939,9 @@ public:
   virtual ~sp_instr_jump_if_not()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -979,9 +986,9 @@ public:
   virtual ~sp_instr_freturn()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1018,7 +1025,7 @@ public:
     m_cond.empty();
   }
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1058,7 +1065,7 @@ public:
   virtual ~sp_instr_hpop()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1083,7 +1090,7 @@ public:
   virtual ~sp_instr_hreturn()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1117,7 +1124,7 @@ public:
   virtual ~sp_instr_cpush()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1149,7 +1156,7 @@ public:
   virtual ~sp_instr_cpop()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1174,9 +1181,9 @@ public:
   virtual ~sp_instr_copen()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1201,7 +1208,7 @@ public:
   virtual ~sp_instr_cclose()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1228,7 +1235,7 @@ public:
   virtual ~sp_instr_cfetch()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1259,7 +1266,7 @@ public:
   virtual ~sp_instr_error()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 
@@ -1290,9 +1297,9 @@ public:
   virtual ~sp_instr_set_case_expr()
   {}
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
 

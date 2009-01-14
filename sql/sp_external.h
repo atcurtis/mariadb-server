@@ -42,16 +42,17 @@ public:
   
   int fixup_external();
 
-  virtual int execute(THD *thd, uint *nextp);
+  virtual int execute(THD *thd, select_result *result, uint *nextp);
 
-  virtual int exec_core(THD *thd, uint *nextp);
+  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
 
   virtual void print(String *str);
   
-  int exec_external(THD *thd, uint *nextp);
+  int exec_external(THD *thd, select_result *result, uint *nextp);
 
   int dispatch_command(enum enum_server_command command,
-                       THD *thd, char* packet, uint packet_length);
+                       THD *thd, select_result *result,
+                       char* packet, uint packet_length);
   void stmt_parse(THD *thd, const char *inBuf, uint length,
                   const char ** found_semicolon);
 
@@ -93,6 +94,21 @@ public:
                         		int *max_length, char *maybe_null,
 								char *const_item, char *arg_type,
 								const char **attributes, int *attribute_length);
+  static int psm_rsstore_null(MYSQL_PSM_CONTEXT, int idx);
+  static int psm_rsstore_string(MYSQL_PSM_CONTEXT, int idx, 
+                                const char *str, int length, 
+                                struct charset_info_st *cs);
+  static int psm_rsstore_double(MYSQL_PSM_CONTEXT, int idx, 
+                                double nr, int precision);
+  static int psm_rsstore_integer(MYSQL_PSM_CONTEXT, int idx, 
+                                 long long nr, char unsigned_val);
+  static int psm_rsstore_time(MYSQL_PSM_CONTEXT, int idx, 
+                              struct st_mysql_time *ltime);
+  static int psm_rsrow_field(MYSQL_PSM_CONTEXT, const char *title,
+                           int field_type, int size, int precision);
+  static int psm_rsrow_prepare(MYSQL_PSM_CONTEXT);
+  static int psm_rsrow_send(MYSQL_PSM_CONTEXT);
+  static int psm_rsrow_send_eof(MYSQL_PSM_CONTEXT);
 }; // class sp_instr_external : public sp_instr
 
 

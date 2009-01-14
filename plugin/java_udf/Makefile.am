@@ -19,6 +19,7 @@ MYSQLDATAdir =          $(localstatedir)
 MYSQLSHAREdir =         $(pkgdatadir)
 MYSQLBASEdir=           $(prefix)
 MYSQLLIBdir=            $(pkglibdir)
+pkgplugindir=           $(pkglibdir)/plugin
 INCLUDES =              -I$(top_srcdir)/include -I$(top_builddir)/include \
 			-I$(top_srcdir)/regex \
 			-I$(top_srcdir)/sql \
@@ -50,7 +51,7 @@ java_udf_source=	java_udf.cc java_context.cc jbyte_array.cc \
 			jniutils.cc
 
 EXTRA_LTLIBRARIES=	psm_java.la
-pkglib_LTLIBRARIES=	@plugin_java_udf_shared_target@
+pkgplugin_LTLIBRARIES=	@plugin_java_udf_shared_target@
 psm_java_la_LDFLAGS=	-module -rpath $(MYSQLLIBdir) $(JAVA_LDFLAGS)
 psm_java_la_CXXFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) -DMYSQL_DYNAMIC_PLUGIN
 psm_java_la_CFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) -DMYSQL_DYNAMIC_PLUGIN

@@ -19,6 +19,7 @@ MYSQLDATAdir =          $(localstatedir)
 MYSQLSHAREdir =         $(pkgdatadir)
 MYSQLBASEdir=           $(prefix)
 MYSQLLIBdir=            $(pkglibdir)
+pkgplugindir=           $(pkglibdir)/plugin
 INCLUDES =              -I$(top_srcdir)/include -I$(top_builddir)/include \
 			-I$(top_srcdir)/regex \
 			-I$(top_srcdir)/sql \
@@ -32,7 +33,7 @@ DEFS =                  @DEFS@
 noinst_HEADERS =	
 
 EXTRA_LTLIBRARIES =	psm_lua.la
-pkglib_LTLIBRARIES =	@plugin_lua_shared_target@
+pkgplugin_LTLIBRARIES =	@plugin_lua_shared_target@
 psm_lua_la_LDFLAGS =	-module -rpath $(MYSQLLIBdir) $(LUA_LDOPTS)
 psm_lua_la_CFLAGS =	$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN $(LUA_CCOPTS)
 psm_lua_la_SOURCES =	xmlrpc.c

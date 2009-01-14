@@ -104,6 +104,7 @@ class sp_external_data : public st_mysql_psmcontext
 {
 public:
   sp_instr_external * const i;
+  select_result * const result;
   uint result_sets;
   enum_sp_data_access data_access;
   my_bool is_readonly;
@@ -147,10 +148,14 @@ public:
   Protocol_ext_text   protocol_text;    // Normal protocol
   Protocol_ext_binary protocol_binary;  // Binary protocol
   
-  sp_external_data(THD *thd_arg, sp_instr_external *i_arg);
+  List<Item> rs_items;
+  MEM_ROOT rs_mem_root;
+  
+  sp_external_data(THD *thd_arg, select_result *result_arg, sp_instr_external *i_arg);
   ~sp_external_data();
 
   bool send_fields();
+  bool rssend_fields();
 };
 
 
@@ -170,6 +175,19 @@ public:
   ~RestoreProtocol();
 };
 
+class sp_Item_time: public Item_func_now
+{
+public:
+  sp_Item_time(const MYSQL_TIME &initial)
+    : Item_func_now(), stored_time(initial)
+  { }
+  void store_now_in_TIME(MYSQL_TIME *now_time)
+  { *now_time= stored_time; }
+  const char *func_name() const { return ""; }
+private:
+  MYSQL_TIME stored_time;
+};
+
 
 static const struct st_mysql_psmcallbacks psm_callbacks=
 {
@@ -187,6 +205,27 @@ static const struct st_mysql_psmcallbacks psm_callbacks=
   sp_instr_external::psm_row_prepare,
   sp_instr_external::psm_row_send,
   sp_instr_external::psm_row_send_eof,
+  sp_instr_external::psm_field_metadata
+};
+
+
+
+static const struct st_mysql_psmcallbacks psm_rs_callbacks=
+{
+  sp_instr_external::psm_rsstore_null,
+  sp_instr_external::psm_rsstore_string,
+  sp_instr_external::psm_rsstore_double,
+  sp_instr_external::psm_rsstore_integer,
+  sp_instr_external::psm_rsstore_time,
+  sp_instr_external::psm_val_null,
+  sp_instr_external::psm_val_string,
+  sp_instr_external::psm_val_integer,
+  sp_instr_external::psm_val_double,
+  sp_instr_external::psm_field_ptr,
+  sp_instr_external::psm_row_field,
+  sp_instr_external::psm_rsrow_prepare,
+  sp_instr_external::psm_rsrow_send,
+  sp_instr_external::psm_rsrow_send_eof,
   sp_instr_external::psm_field_metadata
 };
 
@@ -305,7 +344,7 @@ sp_instr_external::~sp_instr_external()
 }
 
 
-int sp_instr_external::execute(THD *thd, uint *nextp)
+int sp_instr_external::execute(THD *thd, select_result *result, uint *nextp)
 {
   int res;
   char *query= thd->query;
@@ -322,7 +361,7 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
 
   if (!(res= alloc_query(thd, "", 1)))
   {
-    res= exec_external(thd, nextp) || thd->is_error();
+    res= exec_external(thd, result, nextp) || thd->is_error();
 
     if (thd->main_da.is_eof())
       net_end_statement(thd);
@@ -339,7 +378,7 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
 
 
 int sp_instr_external::dispatch_command(enum enum_server_command command,
-                                        THD *thd,
+                                        THD *thd, select_result *result,
                                         char* packet, uint packet_length)
 {
   uint dummy;
@@ -353,14 +392,14 @@ int sp_instr_external::dispatch_command(enum enum_server_command command,
   
   char *query= thd->query;
   uint32 query_length= thd->query_length;
-  int res= m_lex_keeper.reset_lex_and_exec_core(thd, &dummy, FALSE, this);
+  int res= m_lex_keeper.reset_lex_and_exec_core(thd, &dummy, FALSE, result, this);
   thd->query= query;
   thd->query_length= query_length;
   DBUG_RETURN(res);
 }
   
 
-int sp_instr_external::exec_core(THD *thd, uint *nextp)
+int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
 {
   enum enum_server_command command= m_command;
   char* packet= m_packet;
@@ -778,7 +817,7 @@ void sp_instr_external::stmt_parse(THD *thd, const char *inBuf, uint length,
 }
 
 
-int sp_instr_external::exec_external(THD *thd, uint *nextp)
+int sp_instr_external::exec_external(THD *thd, select_result *result, uint *nextp)
 {
   struct st_mysql_psmlanguage *language;
   int res= -1;
@@ -786,7 +825,7 @@ int sp_instr_external::exec_external(THD *thd, uint *nextp)
   
   if ((language= plugin_data(m_plugin, struct st_mysql_psmlanguage *)))
   {
-    sp_external_data context(thd, this);
+    sp_external_data context(thd, result, this);
 
     switch (m_daccess) {
     case SP_NO_SQL:
@@ -928,6 +967,27 @@ sp_instr_external::psm_store_null(MYSQL_PSM_CONTEXT context, int idx)
 }
 
 int 
+sp_instr_external::psm_rsstore_null(MYSQL_PSM_CONTEXT context, int idx)
+{
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsstore_null");
+  if (idx != -1 || ctx->spcont->m_return_value_fld)
+    DBUG_RETURN(psm_store_null(context, idx));
+
+  int rc= -1;
+  if (idx == -1 && ctx->result_sets &&
+      ctx->column_id >= 0 && ctx->column_id < ctx->column_max)
+  {
+    Item *save_free_list= ctx->thd->free_list;
+    rc= ctx->rs_items.push_back(new (&ctx->rs_mem_root) Item_null, 
+                                &ctx->rs_mem_root) ? -1 : 0;
+    ctx->thd->free_list= save_free_list;
+    ctx->column_id++;
+  }
+  DBUG_RETURN(rc);
+}
+
+int 
 sp_instr_external::psm_store_string(MYSQL_PSM_CONTEXT context, int idx,
                                     const char *str, int length,
                                     struct charset_info_st *cs)
@@ -967,6 +1027,34 @@ sp_instr_external::psm_store_string(MYSQL_PSM_CONTEXT context, int idx,
 }
 
 int 
+sp_instr_external::psm_rsstore_string(MYSQL_PSM_CONTEXT context, int idx,
+                                    const char *str, int length,
+                                    struct charset_info_st *cs)
+{
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsstore_string");
+
+  if (idx != -1 || ctx->spcont->m_return_value_fld)
+    DBUG_RETURN(psm_store_string(context, idx, str, length, cs));
+
+  if (cs == NULL)
+    cs= system_charset_info;
+    
+  int rc= -1;
+  if (idx == -1 && ctx->result_sets &&
+      ctx->column_id >= 0 && ctx->column_id < ctx->column_max)
+  {
+    Item *save_free_list= ctx->thd->free_list;
+    const char *s= (char*) memdup_root(&ctx->rs_mem_root, str, length);
+    rc= ctx->rs_items.push_back(new (&ctx->rs_mem_root) Item_string(s, length, cs),
+                                &ctx->rs_mem_root) ? -1 : 0;
+    ctx->thd->free_list= save_free_list;
+    ctx->column_id++;
+  }
+  DBUG_RETURN(rc);
+}
+
+int 
 sp_instr_external::psm_store_double(MYSQL_PSM_CONTEXT context, int idx,
                                     double value, int precision)
 {
@@ -1000,6 +1088,33 @@ sp_instr_external::psm_store_double(MYSQL_PSM_CONTEXT context, int idx,
   field->store(value);
 
   DBUG_RETURN(0);
+}
+
+int 
+sp_instr_external::psm_rsstore_double(MYSQL_PSM_CONTEXT context, int idx,
+                                    double value, int precision)
+{
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsstore_double");
+    
+  if (idx != -1 || ctx->spcont->m_return_value_fld)
+    DBUG_RETURN(psm_store_double(context, idx, value, precision));
+    
+  int rc= -1;
+  if (idx == -1 && ctx->result_sets &&
+      ctx->column_id >= 0 && ctx->column_id < ctx->column_max)
+  {
+    char buff[128];
+    int length = snprintf(buff, sizeof(buff), "%-.*f", precision, value);
+    Item *save_free_list= ctx->thd->free_list;
+    const char *s= (char*) strmake_root(&ctx->rs_mem_root, buff, length);
+    rc= ctx->rs_items.push_back(new (&ctx->rs_mem_root) Item_float(s, value, precision, 
+                                                                   length),
+                                &ctx->rs_mem_root) ? -1 : 0;
+    ctx->thd->free_list= save_free_list;
+    ctx->column_id++;
+  }
+  DBUG_RETURN(rc);
 }
 
 
@@ -1038,6 +1153,32 @@ sp_instr_external::psm_store_integer(MYSQL_PSM_CONTEXT context, int idx,
   DBUG_RETURN(0);
 }
 
+
+int 
+sp_instr_external::psm_rsstore_integer(MYSQL_PSM_CONTEXT context, int idx,
+                                    long long value, char unsigned_flag)
+{
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsstore_integer");
+  
+  if (idx != -1 || ctx->spcont->m_return_value_fld)
+    DBUG_RETURN(psm_store_integer(context, idx, value, unsigned_flag));
+
+  int rc= -1;
+  if (idx == -1 && ctx->result_sets &&
+      ctx->column_id >= 0 && ctx->column_id < ctx->column_max)
+  {
+    Item *save_free_list= ctx->thd->free_list;
+    rc= ctx->rs_items.push_back(unsigned_flag ?
+                                new (&ctx->rs_mem_root) Item_uint((ulonglong) value) :
+                                new (&ctx->rs_mem_root) Item_int(value),
+                                &ctx->rs_mem_root) ? -1 : 0;
+    ctx->thd->free_list= save_free_list;
+    ctx->column_id++;
+  }
+  DBUG_RETURN(rc);
+}
+
 int 
 sp_instr_external::psm_store_time(MYSQL_PSM_CONTEXT context, int idx,
                                   struct st_mysql_time *ltime)
@@ -1073,6 +1214,29 @@ sp_instr_external::psm_store_time(MYSQL_PSM_CONTEXT context, int idx,
   DBUG_RETURN(0);
 }
 
+int 
+sp_instr_external::psm_rsstore_time(MYSQL_PSM_CONTEXT context, int idx,
+                                  struct st_mysql_time *ltime)
+{
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsstore_time");
+    
+  if (idx != -1 || ctx->spcont->m_return_value_fld)
+    DBUG_RETURN(psm_store_time(context, idx, ltime));
+
+  int rc= -1;
+  if (idx == -1 && ctx->result_sets && 
+    ctx->column_id >= 0 && ctx->column_id < ctx->column_max)
+  {
+    Item *save_free_list= ctx->thd->free_list;
+    rc= ctx->rs_items.push_back(new (&ctx->rs_mem_root) sp_Item_time(*ltime),
+                                &ctx->rs_mem_root) ? -1 : 0;
+    ctx->thd->free_list= save_free_list;
+    ctx->column_id++;
+  }
+  DBUG_RETURN(-1);
+}
+    
 int 
 sp_instr_external::psm_val_null(MYSQL_PSM_CONTEXT context, int idx)
 {
@@ -1181,6 +1345,23 @@ bool sp_external_data::send_fields()
 }
 
 
+bool sp_external_data::rssend_fields()
+{
+  DBUG_ASSERT(field_list.elements);
+
+  if (sent_eof || column_max != -1 ||
+      result->send_fields(field_list,
+                          Protocol::SEND_NUM_ROWS | 
+                          Protocol::SEND_EOF))
+    return TRUE;
+
+  column_max= field_list.elements;
+  column_id= -1;
+  field_list.empty();
+  return FALSE;
+}
+
+
 int
 sp_instr_external::psm_row_prepare(MYSQL_PSM_CONTEXT context)
 {
@@ -1262,6 +1443,81 @@ err:
   DBUG_RETURN(result);
 }
 
+int
+sp_instr_external::psm_rsrow_prepare(MYSQL_PSM_CONTEXT context)
+{
+  int result= -1;
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsrow_prepare");
+
+  if (ctx->spcont->m_return_value_fld || !ctx->result_sets)
+    goto err;
+  else
+  {
+    if (!ctx->field_list.elements || !ctx->rssend_fields())
+    {
+      if (!alloc_root_inited(&ctx->rs_mem_root))
+        init_alloc_root(&ctx->rs_mem_root, 4096, 4096);
+      ctx->rs_items.empty();
+      free_root(&ctx->rs_mem_root, MYF(MY_MARK_BLOCKS_FREE));
+      result= 0;
+      ctx->column_id= 0;
+    }
+  }
+  DBUG_RETURN(0);
+err:
+  DBUG_RETURN(result);
+}
+
+int
+sp_instr_external::psm_rsrow_send(MYSQL_PSM_CONTEXT context)
+{
+  int result= -1;
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsrow_send");
+  
+  if (ctx->spcont->m_return_value_fld || !ctx->result_sets ||
+      ctx->column_max < 1 || ctx->column_id != ctx->column_max)
+    goto err;
+  else
+  {
+    if (!ctx->result->send_data(ctx->rs_items))
+    {
+      result= 0;
+      ctx->column_id= -1;
+      ctx->rs_items.empty();
+      free_root(&ctx->rs_mem_root, MYF(MY_MARK_BLOCKS_FREE));      
+    }
+  }
+  
+err:
+  DBUG_RETURN(result);
+}
+
+int
+sp_instr_external::psm_rsrow_send_eof(MYSQL_PSM_CONTEXT context)
+{
+  int result= -1;
+  sp_external_data *ctx = (sp_external_data *) context;
+  DBUG_ENTER("sp_instr_external::psm_rsrow_send_eof");
+
+  if (ctx->spcont->m_return_value_fld || !ctx->result_sets)
+    goto err;
+  else
+  {
+    if (!ctx->field_list.elements || !ctx->rssend_fields())
+    {
+      result= 0;
+      --(ctx->result_sets);
+      ctx->result->send_eof();
+      ctx->sent_eof= TRUE;
+      ctx->column_max= -1;
+    }
+  }
+  
+err:
+  DBUG_RETURN(result);
+}
 
 int
 sp_instr_external::psm_row_field(MYSQL_PSM_CONTEXT context, const char *title,
@@ -1341,8 +1597,10 @@ err:
 }    
 
 
-sp_external_data::sp_external_data(THD *thd_arg, sp_instr_external *i_arg)
-  : i(i_arg), result_sets(i->m_result_sets), data_access(i->m_daccess),
+sp_external_data::sp_external_data(THD *thd_arg, select_result *result_arg,
+                                   sp_instr_external *i_arg)
+  : i(i_arg), result(result_arg),
+    result_sets(i->m_result_sets), data_access(i->m_daccess),
     is_readonly(thd_arg->is_readonly()), sent_eof(FALSE),
     cur_db_changed(FALSE), spcont(thd_arg->spcont),
     column_id(-1), column_max(-1),
@@ -1364,7 +1622,7 @@ sp_external_data::sp_external_data(THD *thd_arg, sp_instr_external *i_arg)
     protocol_text(thd_arg),
     protocol_binary(thd_arg)
 {
-  cb= &psm_callbacks;
+  cb= result ? &psm_rs_callbacks : &psm_callbacks;
   thd= thd_arg;
   psm_phase= 0;
   arg_count= i->m_ctx->max_var_index();
@@ -1378,6 +1636,7 @@ sp_external_data::sp_external_data(THD *thd_arg, sp_instr_external *i_arg)
   thd->protocol_binary= &protocol_binary;
   thd->protocol= thd->protocol_text= &protocol_text;
   thd->client_capabilities= 0;
+  clear_alloc_root(&rs_mem_root);
 }
 
 
@@ -1399,6 +1658,8 @@ sp_external_data::~sp_external_data()
   }           
   thd->net= save_net;
   save_packet.swap(thd->packet);
+  if (alloc_root_inited(&rs_mem_root))
+    free_root(&rs_mem_root, MYF(0));
 }
 
 
@@ -1543,7 +1804,7 @@ ext_advanced_command(MYSQL *mysql, enum enum_server_command command,
   }
 
   thd->main_da.reset_diagnostics_area();
-  result= emb->i->dispatch_command(command, thd, (char *) arg, arg_length + 1);
+  result= emb->i->dispatch_command(command, thd, NULL, (char *) arg, arg_length + 1);
   emb->cur_data= 0;
 
   if (!skip_check)

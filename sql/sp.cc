@@ -21,6 +21,12 @@
 
 #include <my_user.h>
 
+extern
+bool get_field_default_value(THD *thd, TABLE *table,
+                             Field *field, String *def_value,
+                             bool quoted);
+
+
 static bool
 create_string(THD *thd, String *buf,
 	      int sp_type,
@@ -682,23 +688,124 @@ end:
 static void
 sp_returns_type(THD *thd, String &result, sp_head *sp)
 {
-  TABLE table;
-  TABLE_SHARE share;
-  Field *field;
-  bzero((char*) &table, sizeof(table));
-  bzero((char*) &share, sizeof(share));
-  table.in_use= thd;
-  table.s = &share;
-  field= sp->create_result_field(0, 0, &table);
-  field->sql_type(result);
+  switch (sp->m_type) {
+    case TYPE_ENUM_FUNCTION:
+    {
+      TABLE table;
+      TABLE_SHARE share;
+      Field *field;
+      bzero((char*) &table, sizeof(table));
+      bzero((char*) &share, sizeof(share));
+      table.in_use= thd;
+      table.s = &share;
+      field= sp->create_result_field(0, 0, &table);
+      field->sql_type(result);
 
-  if (field->has_charset())
-  {
-    result.append(STRING_WITH_LEN(" CHARSET "));
-    result.append(field->charset()->csname);
+      if (field->has_charset())
+      {
+        result.append(STRING_WITH_LEN(" CHARSET "));
+        result.append(field->charset()->csname);
+      }
+
+      delete field;
+      break;
+    }
+    case TYPE_ENUM_TABLE:
+    {
+      char tmp[MAX_FIELD_WIDTH], def_value_buf[MAX_FIELD_WIDTH];
+      String type(tmp, sizeof(tmp), system_charset_info);
+      String def_value(def_value_buf, sizeof(def_value_buf), system_charset_info);
+      TABLE *vtable= create_virtual_tmp_table(thd, sp->m_table_cols);
+      Field **ptr,*field;
+      bool limited_mysql_mode= (thd->variables.sql_mode & (MODE_NO_FIELD_OPTIONS |
+                                                           MODE_MYSQL323 |
+                                                           MODE_MYSQL40)) != 0;
+      my_bitmap_map *old_map;
+      
+      result.set_ascii(STRING_WITH_LEN("TABLE(\n"));
+      /*
+        We need this to get default values from the table
+        We have to restore the read_set if we are called from insert in case
+        of row based replication.
+        Code copied from store_create_info() in sql_show.cc - refactoring required!
+      */
+      old_map= tmp_use_all_columns(vtable, vtable->read_set);
+
+      for (ptr= vtable->field ; (field= *ptr); ptr++)
+      {
+        uint flags = field->flags;
+
+        if (ptr != vtable->field)
+          result.append(STRING_WITH_LEN(",\n"));
+
+        result.append(STRING_WITH_LEN("  "));
+        append_identifier(thd,&result,field->field_name, strlen(field->field_name));
+        result.append(' ');
+        // check for surprises from the previous call to Field::sql_type()
+        if (type.ptr() != tmp)
+          type.set(tmp, sizeof(tmp), system_charset_info);
+        else
+          type.set_charset(system_charset_info);
+
+        field->sql_type(type);
+        result.append(type.ptr(), type.length(), system_charset_info);
+
+        if (field->has_charset() && 
+            !(thd->variables.sql_mode & (MODE_MYSQL323 | MODE_MYSQL40)))
+        {
+          if (field->charset() != default_charset_info)
+          {
+            result.append(STRING_WITH_LEN(" CHARACTER SET "));
+            result.append(field->charset()->csname);
+          }
+          /*
+            For string types dump collation name only if
+            collation is not primary for the given charset
+          */
+          if (!(field->charset()->state & MY_CS_PRIMARY))
+          {
+            result.append(STRING_WITH_LEN(" COLLATE "));
+            result.append(field->charset()->name);
+          }
+        }
+
+        if (flags & NOT_NULL_FLAG)
+          result.append(STRING_WITH_LEN(" NOT NULL"));
+        else if (field->type() == MYSQL_TYPE_TIMESTAMP)
+        {
+          /*
+            TIMESTAMP field require explicit NULL flag, because unlike
+            all other fields they are treated as NOT NULL by default.
+          */
+          result.append(STRING_WITH_LEN(" NULL"));
+        }
+
+        if (get_field_default_value(thd, vtable, field, &def_value, 1))
+        {
+          result.append(STRING_WITH_LEN(" DEFAULT "));
+          result.append(def_value.ptr(), def_value.length(), system_charset_info);
+        }
+
+        if (!limited_mysql_mode && vtable->timestamp_field == field && 
+            field->unireg_check != Field::TIMESTAMP_DN_FIELD)
+          result.append(STRING_WITH_LEN(" ON UPDATE CURRENT_TIMESTAMP"));
+
+        if (field->unireg_check == Field::NEXT_NUMBER && 
+            !(thd->variables.sql_mode & MODE_NO_FIELD_OPTIONS))
+          result.append(STRING_WITH_LEN(" AUTO_INCREMENT"));
+
+        if (field->comment.length)
+        {
+          result.append(STRING_WITH_LEN(" COMMENT "));
+          append_unescaped(&result, field->comment.str, field->comment.length);
+        }
+      }
+      result.append(STRING_WITH_LEN("\n)"));
+      break;
+    }
+    default:
+      DBUG_ASSERT(0);
   }
-
-  delete field;
 }
 
 
@@ -745,7 +852,8 @@ sp_create_routine(THD *thd, int type, sp_head *sp)
   String retstr(64);
 
   DBUG_ASSERT(type == TYPE_ENUM_PROCEDURE ||
-              type == TYPE_ENUM_FUNCTION);
+              type == TYPE_ENUM_FUNCTION ||
+              type == TYPE_ENUM_TABLE);
 
   /* Reset sql_mode during data dictionary operations. */
   thd->variables.sql_mode= 0;
@@ -798,9 +906,12 @@ sp_create_routine(THD *thd, int type, sp_head *sp)
       table->field[MYSQL_PROC_FIELD_NAME]->
         store(sp->m_name.str, sp->m_name.length, system_charset_info);
 
+    longlong stored_type= (longlong) type;
+    if (type == TYPE_ENUM_TABLE)
+      stored_type= TYPE_ENUM_FUNCTION;
     store_failed= store_failed ||
       table->field[MYSQL_PROC_MYSQL_TYPE]->
-        store((longlong)type, TRUE);
+        store(stored_type, TRUE);
 
     store_failed= store_failed ||
       table->field[MYSQL_PROC_FIELD_SPECIFIC_NAME]->
@@ -828,7 +939,8 @@ sp_create_routine(THD *thd, int type, sp_head *sp)
       table->field[MYSQL_PROC_FIELD_PARAM_LIST]->
         store(sp->m_params.str, sp->m_params.length, system_charset_info);
 
-    if (sp->m_type == TYPE_ENUM_FUNCTION)
+    if (sp->m_type == TYPE_ENUM_FUNCTION ||
+        sp->m_type == TYPE_ENUM_TABLE)
     {
       sp_returns_type(thd, retstr, sp);
 

@@ -267,7 +267,8 @@ bool mysql_derived_filling(THD *thd, LEX *lex, TABLE_LIST *orig_table_list)
     SELECT_LEX *first_select= unit->first_select();
     select_union *derived_result= orig_table_list->derived_result;
     SELECT_LEX *save_current_select= lex->current_select;
-    if (unit->is_union())
+    /* should be using object orientation instead of these IF statements */
+    if (unit->is_union() || unit->is_table_function())
     {
       // execute union without clean up
       res= unit->exec();

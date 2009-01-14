@@ -1518,6 +1518,9 @@ void st_select_lex_unit::init_query()
   item_list.empty();
   describe= 0;
   found_rows_for_union= 0;
+  sp= 0;
+  spname= 0;
+  sparg_list.empty();
 }
 
 void st_select_lex::init_query()

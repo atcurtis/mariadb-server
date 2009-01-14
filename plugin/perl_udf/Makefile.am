@@ -20,6 +20,7 @@ AUTOMAKE_OPTIONS= no-dependencies
 pkglibdir=              $(libdir)/mysql
 my_srcdir=              $(top_srcdir)/../..
 my_builddir=            $(top_builddir)/../..
+pkgplugindir=		$(pkglibdir)/plugin
 INCLUDES =              -I$(my_srcdir)/include -I$(my_builddir)/include \
 			-I$(my_srcdir)/regex \
 			-I$(my_srcdir)/sql \
@@ -39,7 +40,7 @@ noinst_HEADERS =
 BUILT_SOURCES=		perlxsi.cc perl_udf.cc
 
 
-pkglib_LTLIBRARIES=	psm_perl.la
+pkgplugin_LTLIBRARIES=	psm_perl.la
 psm_perl_la_LDFLAGS=	-module $(PERL_LDFLAGS)
 psm_perl_la_CXXFLAGS=	$(AM_CFLAGS) $(PERL_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN
 psm_perl_la_CFLAGS=	$(AM_CFLAGS) $(PERL_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN
@@ -56,7 +57,7 @@ perl_udf.cc: typemap perl_udf.xs
 
 install-exec-local:
 	$(INSTALL) -c -d "$(pkglibdir)/perl"
-	$(INSTALL) -c MySQLUDF.pm "$(pkglibdir)/perl/MySQLUDF.pm"
+	$(INSTALL) -c "$(srcdir)/MySQLUDF.pm" "$(pkglibdir)/perl/MySQLUDF.pm"
 
 clean-local:
 	-rm $(BUILT_SOURCES)

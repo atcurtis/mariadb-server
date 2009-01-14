@@ -113,6 +113,7 @@ our $glob_basedir;
 our $path_charsetsdir;
 our $path_client_bindir;
 our $path_client_libdir;
+our $path_plugin_libdir;
 our $path_share;
 our $path_language;
 our $path_timefile;
@@ -663,6 +664,7 @@ sub command_line_setup () {
              'mem'                      => \$opt_mem,
              'client-bindir=s'          => \$path_client_bindir,
              'client-libdir=s'          => \$path_client_libdir,
+             'plugin-libdir=s'          => \$path_plugin_libdir,
 
              # Misc
              'report-features'          => \$opt_report_features,
@@ -801,6 +803,16 @@ sub command_line_setup () {
 					 vs_config_dirs('client', ''),
 					 "$glob_basedir/client",
 					 "$glob_basedir/bin");
+  }
+  
+  if ($path_plugin_libdir)
+  {
+    $path_plugin_libdir= mtr_path_exists($path_plugin_libdir);
+  }
+  else
+  {
+    $path_plugin_libdir= mtr_path_exists("$glob_basedir/lib/mysql/plugin",
+      					 "$glob_basedir/lib/mysql");
   }
   
   # Look for language files and charsetsdir, use same share
@@ -1718,22 +1730,26 @@ sub executable_setup () {
     # Look for the ha_example library
     $lib_example_plugin=
       mtr_file_exists(vs_config_dirs('storage/example', 'ha_example.dll'),
-                      "$glob_basedir/storage/example/.libs/ha_example.so",);
+                      "$glob_basedir/storage/example/.libs/ha_example.so",
+                      "$path_plugin_libdir/ha_example.so");
 
     # Look for the psm_example library
     $lib_psmexample_plugin=
       mtr_file_exists(vs_config_dirs('plugin/example_udf', 'psm_example.dll'),
-                      "$glob_basedir/plugin/example_udf/.libs/psm_example.so",);
+                      "$glob_basedir/plugin/example_udf/.libs/psm_example.so",
+                      "$path_plugin_libdir/psm_example.so");
 
     # Look for the psm_java library
     $lib_psmjava_plugin=
       mtr_file_exists(vs_config_dirs('plugin/java_udf', 'psm_java.dll'),
-                      "$glob_basedir/plugin/java_udf/.libs/psm_java.so",);
+                      "$glob_basedir/plugin/java_udf/.libs/psm_java.so",
+                      "$path_plugin_libdir/psm_java.so");
 
     # Look for the psm_perl library
     $lib_psmperl_plugin=
       mtr_file_exists(vs_config_dirs('plugin/perl_udf', 'psm_perl.dll'),
-                      "$glob_basedir/plugin/perl_udf/.libs/psm_perl.so",);
+                      "$glob_basedir/plugin/perl_udf/.libs/psm_perl.so",
+                      "$path_plugin_libdir/psm_perl.so");
   }
 
   # Look for mysqltest executable
@@ -5425,6 +5441,7 @@ Misc options
   sleep=SECONDS         Passed to mysqltest, will be used as fixed sleep time
   client-bindir=PATH    Path to the directory where client binaries are located
   client-libdir=PATH    Path to the directory where client libraries are located
+  plugin-libdir=PATH    Path to the directory where plugin libraries are located
 
 Deprecated options
   with-openssl          Deprecated option for ssl

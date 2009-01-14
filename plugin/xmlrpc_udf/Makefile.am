@@ -19,6 +19,7 @@ MYSQLDATAdir =          $(localstatedir)
 MYSQLSHAREdir =         $(pkgdatadir)
 MYSQLBASEdir=           $(prefix)
 MYSQLLIBdir=            $(pkglibdir)
+pkgplugindir=           $(pkglibdir)/plugin
 INCLUDES =              -I$(top_srcdir)/include -I$(top_builddir)/include \
 			-I$(top_srcdir)/regex \
 			-I$(top_srcdir)/sql \
@@ -32,7 +33,7 @@ DEFS =                  @DEFS@
 noinst_HEADERS =	
 
 EXTRA_LTLIBRARIES =	psm_xmlrpc.la
-pkglib_LTLIBRARIES =	@plugin_xmlrpc_shared_target@
+pkgplugin_LTLIBRARIES =	@plugin_xmlrpc_shared_target@
 psm_xmlrpc_la_LDFLAGS =-module -rpath $(MYSQLLIBdir) $(XMLRPC_LDOPTS)
 psm_xmlrpc_la_CFLAGS =	$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN $(XMLRPC_CCOPTS)
 psm_xmlrpc_la_SOURCES =xmlrpc.c
