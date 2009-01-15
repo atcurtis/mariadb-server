@@ -22,6 +22,8 @@
 
 #include "mysql_priv.h"
 #include "sql_select.h"
+#include "sp_head.h"
+#include "sp.h"
 
 
 
@@ -268,10 +270,20 @@ bool mysql_derived_filling(THD *thd, LEX *lex, TABLE_LIST *orig_table_list)
     select_union *derived_result= orig_table_list->derived_result;
     SELECT_LEX *save_current_select= lex->current_select;
     /* should be using object orientation instead of these IF statements */
-    if (unit->is_union() || unit->is_table_function())
+    if (unit->is_union())
     {
       // execute union without clean up
       res= unit->exec();
+    }
+    else
+    if (unit->is_table_function())
+    {
+      unit->set_limit(first_select);
+      if (unit->select_limit_cnt == HA_POS_ERROR)
+        first_select->options&= ~OPTION_FOUND_ROWS;
+      
+      res= derived_result->prepare(unit->types, unit) ||
+           unit->sp->execute_procedure(thd, &unit->sparg_list, derived_result);
     }
     else
     {

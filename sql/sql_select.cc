@@ -31,6 +31,7 @@
 #include "mysql_priv.h"
 #include "sql_select.h"
 #include "sql_cursor.h"
+#include "sp_head.h"
 
 #include <m_ctype.h>
 #include <my_bit.h>
@@ -15836,7 +15837,13 @@ static void select_describe(JOIN *join, bool need_tmp_table, bool need_order,
 				     join->select_lex->select_number));
     item_list.push_back(new Item_string(join->select_lex->type,
 					strlen(join->select_lex->type), cs));
-    for (uint i=0 ; i < 7; i++)
+    if (join->select_lex->linkage == TABLE_FUNCTION_TYPE)
+    {
+      sp_name *spname= join->unit->spname;
+      item_list.push_back(new Item_string(spname->m_qname.str,
+                                          spname->m_qname.length, cs));
+    }
+    while (item_list.elements < 9)
       item_list.push_back(item_null);
     if (join->thd->lex->describe & DESCRIBE_PARTITIONS)
       item_list.push_back(item_null);
@@ -16445,6 +16452,32 @@ void TABLE_LIST::print(THD *thd, String *str, enum_query_type query_type)
       }
       append_identifier(thd, str, view_name.str, view_name.length);
       cmp_name= view_name.str;
+    }
+    else if (derived && derived->spname)
+    {
+      // A derived table function table
+      sp_name *spname= derived->spname;
+      str->append(C_STRING_WITH_LEN("table("));
+      if (spname->m_db.length)
+      {
+        append_identifier(thd, str, spname->m_db.str, spname->m_db.length);
+        str->append('.');
+      }
+      append_identifier(thd, str, spname->m_name.str, spname->m_name.length);
+      if (derived->sparg_list.elements)
+      {
+        str->append('(');
+        List_iterator_fast<Item> it(derived->sparg_list);
+        while (Item *item= it++)
+        {
+          item->print(str, query_type);
+          str->append(',');
+        }
+        // remove trailing comma
+        str->length(str->length() - 1);
+        str->append(')');
+      }
+      str->append(')');
     }
     else if (derived)
     {

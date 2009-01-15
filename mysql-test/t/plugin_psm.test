@@ -11,6 +11,27 @@ CALL test.UltimateAnswer();
 
 DROP PROCEDURE test.UltimateAnswer;
 
+# Test TABLE FUNCTION feature
+CREATE FUNCTION test.FooAnswer()
+    RETURNS TABLE(answer TEXT)
+    NO SQL
+	LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+
+SHOW CREATE FUNCTION test.FooAnswer;
+
+EXPLAIN SELECT * FROM TABLE(test.FooAnswer) AS wibble;
+
+SELECT * FROM TABLE(test.FooAnswer) AS wibble;
+
+CREATE VIEW FooCursor AS SELECT * FROM TABLE(test.FooAnswer) AS foo;
+
+SELECT * FROM FooCursor;
+
+DROP VIEW FooCursor;
+
+DROP FUNCTION test.FooAnswer;
+
+
 UNINSTALL PLUGIN Deep_Thought;
 --error 1305
 UNINSTALL PLUGIN Deep_Thought;

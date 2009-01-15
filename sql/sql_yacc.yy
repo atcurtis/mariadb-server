@@ -8546,8 +8546,7 @@ table_factor:
             unit->item_list.empty();
             if (!($$= sel->add_table_to_list(lex->thd,
                                              ti, $6, 0,
-                                             TL_READ)) ||
-               unit->add_fake_select_lex(lex->thd))
+                                             TL_READ)))
               MYSQL_YYABORT;
             sel->add_joined_table($$);
             lex->pop_context();
@@ -8620,14 +8619,7 @@ table_function:
             lex->current_select->linkage= TABLE_FUNCTION_TYPE;
             lex->current_select->parsing_place= NO_MATTER;
             sp_head *sp;
-		    if (!(sp= sp_find_routine(YYTHD, TYPE_ENUM_FUNCTION, $1,
-		                              &YYTHD->sp_func_cache, FALSE)) ||
-		        sp->m_table_cols.is_empty())
-		    {
-		      my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "TABLE FUNCTION",
-		               $1->m_qname.str);
-		      MYSQL_YYABORT;
-		    }
+            sp_add_used_routine(lex, YYTHD, $1, TYPE_ENUM_FUNCTION);
             $$= $1;
           }
         ;

@@ -130,33 +130,6 @@ select_union::create_result_table(THD *thd_arg, List<Item> *column_types,
   return FALSE;
 }
 
-bool
-select_union::create_result_table(THD *thd_arg, List<Create_field> *column_types,
-                                  List<Item> *types,
-                                  bool is_union_distinct, ulonglong options,
-                                  const char *alias)
-{
-  DBUG_ASSERT(table == 0);
-  tmp_table_param.init();
-  tmp_table_param.field_count= column_types->elements;
-  uint field_index;
-  
-  TABLE *vtable= create_virtual_tmp_table(thd_arg, *column_types);
-  for (field_index= 0; field_index < tmp_table_param.field_count; field_index++)
-  {
-    Field *field= vtable->field[field_index];
-    types->push_back(new Item_field(field));
-  }
-  
-  if (! (table= create_tmp_table(thd_arg, &tmp_table_param, *types,
-                                 (ORDER*) 0, is_union_distinct, 1,
-                                 options, HA_POS_ERROR, (char*) alias)))
-    return TRUE;
-  table->file->extra(HA_EXTRA_WRITE_CACHE);
-  table->file->extra(HA_EXTRA_IGNORE_DUP_KEY);
-  return FALSE;
-}
-
 /*
   initialization procedures before fake_select_lex preparation()
 
@@ -243,7 +216,7 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
 
   /* Global option */
 
-  if (is_union_select || is_table_function())
+  if (is_union_select)
   {
     if (!(tmp_result= union_result= new select_union))
       goto err;
@@ -269,7 +242,12 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
     if (check_routine_access(thd_arg, EXECUTE_ACL,
                              sp->m_db.str, sp->m_name.str, TRUE, FALSE))
       goto err;
-    // store the result row types into member 'types';
+
+    TABLE *vtable= create_virtual_tmp_table(thd_arg, sp->m_table_cols);
+    for (Field **field_ptr= vtable->field; *field_ptr; field_ptr++)
+    {
+      types.push_back(new Item_field(*field_ptr));
+    }
   }
   else
   for (;sl; sl= sl->next_select())
@@ -368,6 +346,7 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
     */
     List_iterator_fast<Item> tp(types);
     Item *type;
+    ulonglong create_options;
 
     while ((type= tp++))
     {
@@ -378,14 +357,9 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
         goto err;
       }
     }
-  }
     
-  ulonglong create_options= (thd_arg->options | TMP_TABLE_ALL_COLUMNS);
+    create_options= (first_sl->options | thd_arg->options | TMP_TABLE_ALL_COLUMNS);
   
-  if (is_union_select)
-    create_options|= first_sl->options;
-  if (is_union_select || is_table_function())
-  {
     /*
       Force the temporary table to be a MyISAM table if we're going to use
       fullext functions (MATCH ... AGAINST .. IN BOOLEAN MODE) when reading
@@ -395,11 +369,7 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
     if (global_parameters->ftfunc_list->elements)
       create_options= create_options | TMP_TABLE_FORCE_MYISAM;
 
-    if (is_table_function() ?
-        union_result->create_result_table(thd, &sp->m_table_cols, &types,
-                                          test(union_distinct),
-                                          create_options, "") :
-        union_result->create_result_table(thd, &types, test(union_distinct),
+    if (union_result->create_result_table(thd, &types, test(union_distinct),
                                           create_options, ""))
       goto err;
 
@@ -503,26 +473,7 @@ bool st_select_lex_unit::exec()
     }
     if (is_table_function())
     {
-      int error;
-      if ((error= union_result->prepare(types, this)))
-        DBUG_RETURN(1);
-      // call the table function and populate the resultset... 'union_result'
-      ha_rows save_select_limit= thd->variables.select_limit;
-      longlong save_row_count_func= thd->row_count_func;
-      thd->variables.select_limit= HA_POS_ERROR;
-      thd->row_count_func= 0;
-      bool res= sp->execute_procedure(thd, &sparg_list, union_result);
-      add_rows+= (thd->row_count_func < 0 ? 0 : thd->row_count_func);
-      thd->variables.select_limit= save_select_limit;
-      thd->row_count_func= save_row_count_func;
-      if (res)
-        DBUG_RETURN(1);
-      
-      if ((error= table->file->info(HA_STATUS_VARIABLE)))
-      {
-        table->file->print_error(error, MYF(0));
-        DBUG_RETURN(1);
-      }
+      DBUG_ASSERT(0);
     }
     else
     for (SELECT_LEX *sl= select_cursor; sl; sl= sl->next_select())

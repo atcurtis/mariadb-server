@@ -2633,10 +2633,6 @@ public:
   bool create_result_table(THD *thd, List<Item> *column_types,
                            bool is_distinct, ulonglong options,
                            const char *alias);
-  bool create_result_table(THD *thd, List<Create_field> *column_types,
-                           List<Item> *types,
-                           bool is_distinct, ulonglong options,
-                           const char *alias);
 };
 
 /* Base subselect interface class */
