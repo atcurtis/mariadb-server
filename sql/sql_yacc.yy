@@ -8618,7 +8618,6 @@ table_function:
             mysql_init_select(lex);
             lex->current_select->linkage= TABLE_FUNCTION_TYPE;
             lex->current_select->parsing_place= NO_MATTER;
-            sp_head *sp;
             sp_add_used_routine(lex, YYTHD, $1, TYPE_ENUM_FUNCTION);
             $$= $1;
           }

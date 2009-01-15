@@ -281,9 +281,19 @@ bool mysql_derived_filling(THD *thd, LEX *lex, TABLE_LIST *orig_table_list)
       unit->set_limit(first_select);
       if (unit->select_limit_cnt == HA_POS_ERROR)
         first_select->options&= ~OPTION_FOUND_ROWS;
+      lex->current_select= first_select;
+      
+      List<Item> args;
+      List_iterator_fast<Item> it(unit->sparg_list);
+      while (Item *item= it++)
+      {
+        Item *new_item= (it++)->copy_andor_structure(thd);
+        new_item->cleanup();
+        args.push_back(new_item);
+      }
       
       res= derived_result->prepare(unit->types, unit) ||
-           unit->sp->execute_procedure(thd, &unit->sparg_list, derived_result);
+           unit->sp->execute_procedure(thd, &args, derived_result);
     }
     else
     {

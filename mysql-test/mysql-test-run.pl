@@ -812,7 +812,7 @@ sub command_line_setup () {
   else
   {
     $path_plugin_libdir= mtr_path_exists("$glob_basedir/lib/mysql/plugin",
-      					 "$glob_basedir/lib/mysql");
+      					 "$glob_basedir/lib/mysql",".");
   }
   
   # Look for language files and charsetsdir, use same share

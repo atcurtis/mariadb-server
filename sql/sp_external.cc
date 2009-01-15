@@ -1105,11 +1105,12 @@ sp_instr_external::psm_rsstore_double(MYSQL_PSM_CONTEXT context, int idx,
       ctx->column_id >= 0 && ctx->column_id < ctx->column_max)
   {
     char buff[128];
-    int length = snprintf(buff, sizeof(buff), "%-.*f", precision, value);
+    String tmp(buff, sizeof(buff), &my_charset_bin);
+    tmp.set_real(value, precision, &my_charset_bin);
     Item *save_free_list= ctx->thd->free_list;
-    const char *s= (char*) strmake_root(&ctx->rs_mem_root, buff, length);
+    const char *s= (char*) strmake_root(&ctx->rs_mem_root, tmp.ptr(), tmp.length());
     rc= ctx->rs_items.push_back(new (&ctx->rs_mem_root) Item_float(s, value, precision, 
-                                                                   length),
+                                                                   tmp.length()),
                                 &ctx->rs_mem_root) ? -1 : 0;
     ctx->thd->free_list= save_free_list;
     ctx->column_id++;
