@@ -14,7 +14,7 @@ SELECT @@global.init_connect;
 SET autocomit=0
 SET global init_connect='SET autocomit=0';
 SELECT global init_connect;
-ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'global init_connect' at line 1
+ERROR 42S22: Unknown column 'global' in 'field list'
 SELECT @@global init_connect;
 ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'init_connect' at line 1
 '#--------------------FN_DYNVARS_036_02-------------------------#'
