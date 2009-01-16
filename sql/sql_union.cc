@@ -130,6 +130,7 @@ select_union::create_result_table(THD *thd_arg, List<Item> *column_types,
   return FALSE;
 }
 
+
 /*
   initialization procedures before fake_select_lex preparation()
 
@@ -358,8 +359,8 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
       }
     }
     
-    create_options= (first_sl->options | thd_arg->options | TMP_TABLE_ALL_COLUMNS);
-  
+    create_options= (first_sl->options | thd_arg->options |
+                     TMP_TABLE_ALL_COLUMNS);
     /*
       Force the temporary table to be a MyISAM table if we're going to use
       fullext functions (MATCH ... AGAINST .. IN BOOLEAN MODE) when reading
@@ -372,7 +373,6 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
     if (union_result->create_result_table(thd, &types, test(union_distinct),
                                           create_options, ""))
       goto err;
-
     bzero((char*) &result_table_list, sizeof(result_table_list));
     result_table_list.db= (char*) "";
     result_table_list.table_name= result_table_list.alias= (char*) "union";
