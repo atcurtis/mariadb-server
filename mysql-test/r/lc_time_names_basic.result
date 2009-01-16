@@ -28,7 +28,7 @@ SELECT session lc_time_names;
 ERROR 42S22: Unknown column 'session' in 'field list'
 SET global lc_time_names=ar_AE;
 SELECT global lc_time_names;
-ERROR 42S22: Unknown column 'global' in 'field list'
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'global lc_time_names' at line 1
 '#--------------------FN_DYNVARS_060_02-------------------------#'
 SET @@lc_time_names = en_ZA;
 SET @@lc_time_names = DEFAULT;

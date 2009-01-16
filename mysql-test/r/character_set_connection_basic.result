@@ -28,7 +28,7 @@ SELECT session character_set_connection;
 ERROR 42S22: Unknown column 'session' in 'field list'
 SET global character_set_connection=utf8;
 SELECT global character_set_connection;
-ERROR 42S22: Unknown column 'global' in 'field list'
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'global character_set_connection' at line 1
 '#--------------------FN_DYNVARS_011_02-------------------------#'
 SET @@character_set_connection = latin5;
 SET @@character_set_connection = DEFAULT;

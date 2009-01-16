@@ -427,17 +427,15 @@ public:
                                      TABLE_LIST *belong_to_view);
 
   /**
-    Check if this stored routine contains statements disallowed
+    Check if this stored routine contains statements disable_query_cacheed
     in a stored function or trigger, and set an appropriate error message
     if this is the case.
   */
   bool is_not_allowed_in_function(const char *where) const
   {
-    if (m_type == TYPE_ENUM_FUNCTION &&
-        (m_flags & CONTAINS_DYNAMIC_SQL))
+    if ((m_type != TYPE_ENUM_TABLE) && (m_flags & CONTAINS_DYNAMIC_SQL))
       my_error(ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG, MYF(0), "Dynamic SQL");
-    else if (m_type == TYPE_ENUM_FUNCTION &&
-             (m_flags & MULTI_RESULTS))
+    else if ((m_type != TYPE_ENUM_TABLE) && (m_flags & MULTI_RESULTS))
       my_error(ER_SP_NO_RETSET, MYF(0), where);
     else if (m_flags & HAS_SET_AUTOCOMMIT_STMT)
       my_error(ER_SP_CANT_SET_AUTOCOMMIT, MYF(0));
