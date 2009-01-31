@@ -536,7 +536,6 @@ Database::~Database()
 		{
 		systemConnection->rollback();
 		systemConnection->close();
-		systemConnection->release();
 		}
 
 	for (Table *table; (table = tableList);)
