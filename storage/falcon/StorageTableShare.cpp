@@ -257,8 +257,13 @@ int StorageTableShare::deleteTable(StorageConnection *storageConnection)
 
 int StorageTableShare::truncateTable(StorageConnection *storageConnection)
 {
+	// release the cached pointer to the sequence as truncateTable is about
+	//  to invalidate the memory
+	sequence = NULL;
 	int res = storageDatabase->truncateTable(storageConnection, this);
-	
+	// re-cache the pointer
+	sequence = storageDatabase->findSequence(name, schemaName);
+
 	return res;
 }
 
