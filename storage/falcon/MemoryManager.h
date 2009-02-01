@@ -108,7 +108,7 @@ struct MemObject;
 
 #define RECORD_POOL_NEW new(&recordManager, THIS_FILE, __LINE__)
 #define RECORD_POOL_CHECK_SCAVENGE(_db) \
-			if (recordPoolAllocCount++ & 0xFF) \
+			if ((recordPoolAllocCount++ & 0xFF) == 0x00) \
 				_db->scavengerCheck();
 #define NEW	new (THIS_FILE, __LINE__)
 
@@ -137,7 +137,7 @@ struct MemObject;
 		
 #define RECORD_POOL_NEW new(&recordManager)
 #define RECORD_POOL_CHECK_SCAVENGE(_db) \
-			if (recordPoolAllocCount++ & 0xFF) \
+			if ((recordPoolAllocCount++ & 0xFF) == 0x00) \
 				_db->scavengerCheck();
 #define NEW new
 #endif // _DEBUG
