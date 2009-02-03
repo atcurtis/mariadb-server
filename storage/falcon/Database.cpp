@@ -1871,6 +1871,11 @@ void Database::retireRecords(bool forced)
 	INTERLOCKED_INCREMENT (currentGeneration);
 }
 
+void Database::increaseGeneration(void)
+{
+	INTERLOCKED_INCREMENT (currentGeneration);
+}
+
 void Database::ticker(void * database)
 {
 	((Database*) database)->ticker();
@@ -1902,24 +1907,32 @@ void Database::scavengerThreadMain(void)
 {
 	Thread *thread = Thread::getThread("Database::scavengerThreadMain");
 
+	scavengerThreadSleeping = 1;
 	thread->sleep(1000);
 	scavengerThreadSleeping = 0;
 	while (!thread->shutdownInProgress)
 		{
 		// forceRecordScavenge();
 		scavenge();
-#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+		if (MemMgrGetRecordPoolSize() < recordScavengeThreshold)
+			{
 			scavengerThreadSleeping = 1;
 			thread->sleep();
 			scavengerThreadSleeping = 0;
-#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+			}
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
+#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 		if (recordManager.activeMemory < recordScavengeThreshold)
 			{
 			scavengerThreadSleeping = 1;
 			thread->sleep();
 			scavengerThreadSleeping = 0;
 			}
-#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+#    warning Need to code a scavenge method
+#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
 		}
 }
 
@@ -1937,14 +1950,21 @@ void Database::scavengerThreadWakeup(void)
 void Database::scavengerCheck(void)
 {
 	if  (scavengerThreadSleeping)
-#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+		if (MemMgrGetRecordPoolSize() >= recordScavengeThreshold)
+			{
 			scavengerThreadWakeup();
-#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+			}
+#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
+#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 		if (recordManager.activeMemory >= recordScavengeThreshold)
 			{
 			scavengerThreadWakeup();
 			}
-#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+#    warning Need to code a scavenge method
+#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
 }
 
 int Database::createSequence(int64 initialValue)
@@ -2069,8 +2089,10 @@ JString Database::analyze(int mask)
 	stream.setMalloc (true);
 	Sync syncDDL(&syncSysDDL, "Database::analyze(1)");
 
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 	if (mask & analyzeMemory)
 		MemMgrAnalyze (mask, &stream);
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 
 #ifndef STORAGE_ENGINE
 	if (mask & analyzeMemory)

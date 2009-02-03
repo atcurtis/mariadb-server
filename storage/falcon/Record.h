@@ -133,8 +133,8 @@ public:
 		return data.record;
 	}
 		
-protected:
 	virtual ~Record();
+protected:
 	
 	struct
 		{

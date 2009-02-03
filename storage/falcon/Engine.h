@@ -135,9 +135,7 @@ typedef int64				RecordId;
 #define INTERLOCK_TYPE	int
 #endif
 
-// 0 == standard system malloc/free new/delete
-// 1 == version 1 of falcon memory manager (large/small blocks)
-#define PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION 1
+#include "PerfTreeOptions.h"
 
 #ifdef MEMORY_MANAGER
 #include "MemoryManager.h"

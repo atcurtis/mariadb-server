@@ -73,35 +73,26 @@ DeferredIndex::~DeferredIndex(void)
 	freeHunks();
 }
 
-// 0 == get 1 large block from memory manager, split it into smaller chuncks here in the DI (ONLY FOR THIS DI) to satisfy DI memory requests
-// 1 == use standard malloc for each memory request instead of requesting a large block and spliltting it into smller pieces here in the DI code
-#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 0
-//#define PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI 1
-
-#if PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI == 1
-#include <malloc.h>
-
-// 0 == list structure is the first part of each malloced block (header)
-// 1 == list structure is malloced separately from the hunk
-#define PERFORMANCE_TREE_INDEPENDANT_MALLOC 0
-
-#if PERFORMANCE_TREE_INDEPENDANT_MALLOC == 0
+#if PERFORMANCE_TREE_USE_SPECIALIZED_MEMORY_MANAGER_FOR_DI == 0
+// unfortunately we still need to keep track of each alloc call so
+// we can release the sub-memory in the destructor
 typedef struct _memptr_s {
 	struct _memptr_s *NextMemPtr;
 } memptr_t;
 
-void DeferredIndex::freeHunks(void)
-{
-	memptr_t *MemHunk,*MemHunkNext;
-	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; MemHunk = MemHunkNext) {
-		MemHunkNext = MemHunk->NextMemPtr;
-		free(MemHunk);
-	}
-}
-
 void DeferredIndex::initializeSpace(void)
 {
 	hunks = NULL;
+}
+
+void DeferredIndex::freeHunks(void)
+{
+	memptr_t *MemHunk,*MemHunkNext;
+
+	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; MemHunk = MemHunkNext) {
+		MemHunkNext = MemHunk->NextMemPtr;
+		delete MemHunk;
+	}
 }
 
 void* DeferredIndex::alloc(uint length)
@@ -109,48 +100,20 @@ void* DeferredIndex::alloc(uint length)
 	memptr_t *MemHunk;
 	void  *returnMemAddr;
 
-	MemHunk = (memptr_t *)malloc(sizeof(memptr_t) + length);
+	MemHunk = (memptr_t *) new unsigned char[sizeof(memptr_t) + length];
 	returnMemAddr = (void *) &(((unsigned char *)MemHunk)[sizeof(memptr_t)]);
 	MemHunk->NextMemPtr = (memptr_t *)hunks;
 	hunks = (DIHunk *)MemHunk;
 
-   return(returnMemAddr);
+	return(returnMemAddr);
 }
-#else // PERFORMANCE_TREE_INDEPENDANT_MALLOC
-typedef struct _memptr_s {
-	void *allocedMem;
-	struct _memptr_s *NextMemPtr;
-} memptr_t;
-
-void DeferredIndex::freeHunks(void)
-{
-	memptr_t *MemHunk,*MemHunkNext;
-	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; MemHunk = MemHunkNext) {
-		free(MemHunk->allocedMem);
-		MemHunkNext = MemHunk->NextMemPtr;
-		free(MemHunk);
-	}
-}
-
+#else // PERFORMANCE_TREE_USE_SPECIALIZED_MEMORY_MANAGER_FOR_DI
 void DeferredIndex::initializeSpace(void)
 {
 	hunks = NULL;
+	base = initialSpace;
+	currentHunkOffset = sizeof(initialSpace);
 }
-
-void* DeferredIndex::alloc(uint length)
-{
-	memptr_t *MemHunk;
-
-	MemHunk = (memptr_t *)malloc(sizeof(memptr_t));
-	MemHunk->allocedMem = malloc(length);
-	MemHunk->NextMemPtr = (memptr_t *)hunks;
-	hunks = (DIHunk *)MemHunk;
-
-   return(MemHunk->allocedMem);
-}
-#endif // PERFORMANCE_TREE_INDEPENDANT_MALLOC
-
-#else // PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI
 
 void DeferredIndex::freeHunks(void)
 {
@@ -159,13 +122,6 @@ void DeferredIndex::freeHunks(void)
 		hunks = hunk->next;
 		delete hunk;
 		}
-}
-
-void DeferredIndex::initializeSpace(void)
-{
-	hunks = NULL;
-	base = initialSpace;
-	currentHunkOffset = sizeof(initialSpace);
 }
 
 void* DeferredIndex::alloc(uint length)
@@ -186,8 +142,7 @@ void* DeferredIndex::alloc(uint length)
 	
 	return base + currentHunkOffset;
 }
-#endif // PERFORMANCE_TREE_USE_STDMALLOC_FOR_DI
-
+#endif // PERFORMANCE_TREE_USE_SPECIALIZED_MEMORY_MANAGER_FOR_DI
 
 void DeferredIndex::addNode(IndexKey* indexKey, int32 recordNumber)
 {
@@ -268,7 +223,7 @@ void DeferredIndex::addNode(IndexKey* indexKey, int32 recordNumber)
 	
 	DILeaf *leaf = (DILeaf*) bucket;
 	
-	// If node fix in bucket, find the spot and stick it in.  Good enough.
+	// If node fits in bucket, find the spot and stick it in.  Good enough.
 	
 	if (leaf->count < DEFERRED_INDEX_FANOUT)
 		{
@@ -534,15 +489,13 @@ int DeferredIndex::compare(DINode* node1, DINode* node2)
 	if (!node2)
 		return 1;
 
-	const UCHAR *p1 = node1->key;
-	const UCHAR *p2 = node2->key;
 	uint len = MIN(node1->keyLength, node2->keyLength);
-	const UCHAR *end = p1 + len;
-	
-	while (p1 < end)
-		if (*p1++ != *p2++)
-			return p1[-1] - p2[-1];
-	
+	int cmpResult;
+	cmpResult = memcmp(node1->key, node2->key, len);
+	if (cmpResult != 0) {
+		return(cmpResult);
+	}
+
 	/***		
 	for (uint l = len; l; --l)
 		{
@@ -584,14 +537,12 @@ int DeferredIndex::compare(IndexKey *node1, DINode *node2, bool partial)
 		return 1;
 		}
 
-	const UCHAR *p1 = node1->key;
-	const UCHAR *p2 = node2->key;
 	uint len = MIN(node1->keyLength, node2->keyLength);
-	const UCHAR *end = p1 + len;
-	
-	while (p1 < end)
-		if (*p1++ != *p2++)
-			return p1[-1] - p2[-1];
+	int cmpResult;
+	cmpResult = memcmp(node1->key, node2->key, len);
+	if (cmpResult != 0) {
+		return(cmpResult);
+	}
 
 	/***	
 	for (uint l = len; l; --l)

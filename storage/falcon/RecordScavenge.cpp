@@ -54,12 +54,13 @@ void RecordScavenge::inventoryRecord(Record* record)
 		++numberRecords;
 		recordSpace += record->size;
 		uint64 age = baseGeneration - record->generation;
-		int size = record->size + MEM_BIG_HEADER_BYTES;
+		int size = record->size;
 		
-#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+		size += MEM_BIG_HEADER_BYTES;
 		if (record->hasRecord(false) || (record->state == recChilled))
 			size += sizeof(MemBigHeader);
-#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION
 			
 		if (age != UNDEFINED && age < AGE_GROUPS)
 			ageGroups[age] += size;

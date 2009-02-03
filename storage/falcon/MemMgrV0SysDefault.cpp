@@ -1,0 +1,289 @@
+/* Copyright (C) 2000-2008 MySQL AB
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
+
+#include "Engine.h"
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+#warning performance tree: standard system memory manager used.
+
+/******* system includes *******/
+#include <stdio.h>
+#include <memory.h>
+#include <pthread.h>
+// 0: compiled out
+// 1: print on shutdown
+#define DEBUG_STDSYS_CACHE_FINALFILEIO 0
+
+#if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+#  include <stdlib.h>
+#endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+
+/******* project includes *******/
+#include "atomic64.h"
+#include "MemMgr.h"
+#include "InfoTable.h"
+#include "SQLError.h"
+
+/******* global defines *******/
+#define SYSTEM_CACHE_STATIC static
+
+/* ******* ******* ******* */
+#if PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
+#  define ALLOCATOR_STATS_SET(_atomic, _val) atomic64_set(_atomic,_val);
+#  define ALLOCATOR_STATS_INC(_atomic) atomic64_inc(_atomic)
+#  define ALLOCATOR_STATS_INC_RET(_atomic) atomic64_inc_return(_atomic)
+#  define ALLOCATOR_STATS_READ(_atomic) atomic64_read(_atomic)
+#  define ALLOCATOR_STATS_CALL_ARG(_arg) , _arg
+#  define ALLOCATOR_STATS_DEF_ARG(_arg) , atomic64_t *_arg
+#else // PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
+#  define ALLOCATOR_STATS_SET(_atomic, _val) {}
+#  define ALLOCATOR_STATS_INC(_atomic) {}
+#  define ALLOCATOR_STATS_INC_RET(_atomic) (0)
+#  define ALLOCATOR_STATS_READ(_atomic) (0)
+#  define ALLOCATOR_STATS_CALL_ARG(_arg)
+#  define ALLOCATOR_STATS_DEF_ARG(_arg)
+#endif // PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
+
+#define STDSYS_CACHE_AGE_CHANGE_BYTES ((128 * 1024 * 1024))
+
+/******* global variables *******/
+MemMgr		generalMemoryPool;
+MemMgr		recordMemoryPool;
+#if PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
+int			recordMemoryPoolAgeShift=0;
+static int	recordMemoryCurAgeGroup=0;
+static int	recordMemoryLastAgeGroup=0;
+#endif // PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
+static atomic64_t	recordMemoryPoolAllocCount;
+int			recordMemoryPoolCheck=0;
+
+#if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+static uint64 recordMemoryPoolAllocMax=0; // only used if LIMIT is NOT used
+#endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+
+MemMgr::MemMgr(void)
+{
+	atomic64_set(&(activeBytes),0);
+}
+
+MemMgr::MemMgr(void* arg1, void* arg2)
+{
+	MemMgr();
+}
+
+MemMgr::~MemMgr(void)
+{
+#if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+#define MEMMGR_FINAL_FILE  "/tmp/MemMgrV0.Final"
+	SYSTEM_CACHE_STATIC FILE         *finalMemMgrFile=NULL;
+	finalMemMgrFile = fopen(MEMMGR_FINAL_FILE, "a");
+	setlinebuf(finalMemMgrFile);
+	{
+		uint64 ActMem=atomic64_read(&(activeBytes));
+		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu activeBytes=%llu\n",
+				recordMemoryPool.memoryLimit, ActMem);
+		fprintf(finalMemMgrFile, "RecordMemoryPool: RecPoolMax=%llu\n",
+				recordMemoryPoolAllocMax);
+		fclose(finalMemMgrFile);
+	}
+#endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+}
+
+/* ******* ******* ******* */
+void MemMgr::analyze(InfoTable *summaryTable, InfoTable *detailTable)
+{
+	if (summaryTable)
+		{
+		int n = 0;
+uint64 ActMem=atomic64_read(&(activeBytes));
+uint64 TotMem=atomic64_read(&(totalAllocBytes));
+uint64 MaxMem=ALLOCATOR_STATS_READ(&(maxActiveBytes));
+
+uint64 AllocCnt=ALLOCATOR_STATS_READ(&(allocCount));
+uint64 DeAllocCnt=ALLOCATOR_STATS_READ(&(deAllocCount));
+uint64 MissedAllocCnt=ALLOCATOR_STATS_READ(&(missedAllocCount));
+uint64 MissedDeAllocCnt=ALLOCATOR_STATS_READ(&(missedDeAllocCount));
+uint64 LargeBypassCnt=ALLOCATOR_STATS_READ(&(largeBypassAllocCount));
+
+		summaryTable->putInt64(n++, ActMem);
+		summaryTable->putInt64(n++, ActMem);
+		summaryTable->putInt64(n++, MaxMem);
+		summaryTable->putInt64(n++, 0);
+		summaryTable->putInt64(n++, TotMem);
+		summaryTable->putInt64(n++, AllocCnt);
+		summaryTable->putInt64(n++, DeAllocCnt);
+		summaryTable->putInt64(n++, MissedAllocCnt);
+		summaryTable->putInt64(n++, MissedDeAllocCnt);
+		summaryTable->putInt64(n++, LargeBypassCnt);
+		summaryTable->putRecord();
+		}
+
+}
+
+/* ******* ******* ******* */
+void* MemMgr::allocate(size_t Size)
+{
+	void *returnMemAddr;
+	size_t Received;
+
+	// see if it is time to trigger a scavenger run
+	if (this == &recordMemoryPool) {
+		uint64 Count;
+		Count = atomic64_inc_return(&(recordMemoryPoolAllocCount));
+		if ((Count & 0xFF) == 0) {
+			recordMemoryPoolCheck ++;
+		}
+#if PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
+			recordMemoryCurAgeGroup = atomic64_read(&(recordMemoryPool.totalAllocBytes)) / STDSYS_CACHE_AGE_CHANGE_BYTES;
+			if (recordMemoryCurAgeGroup != recordMemoryLastAgeGroup) {
+				recordMemoryPoolAgeShift ++;
+			}
+#endif // PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
+	}
+
+	// see if we are limiting memory
+	if (memoryLimit != 0) {
+		uint64 ActMem=atomic64_read(&(activeBytes));
+
+#if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+		if (ActMem > recordMemoryPoolAllocMax) {
+			recordMemoryPoolAllocMax = ActMem;
+		}
+#endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
+
+		if ( ActMem + Size > memoryLimit) {
+			static char MsgBuf[100];
+			snprintf(MsgBuf,90, "record memory is exhausted %llu (%llu + %zu) > %llu",
+						ActMem + Size,
+						ActMem, Size, memoryLimit);
+			throw SQLError(OUT_OF_RECORD_MEMORY_ERROR, MsgBuf);
+		}
+	}
+
+	// get the memory
+	returnMemAddr = MemMgrV0Allocate(Size, &Received);
+
+	// update status of manager for the new allocate
+	if (returnMemAddr != NULL) {
+		atomic64_add(Received, &(activeBytes));
+	}
+
+	return(returnMemAddr);
+}
+
+/* ******* ******* ******* */
+void MemMgr::release(void* releaseMemAddr)
+{
+	size_t Bytes;
+	Bytes = MemMgrV0Release(releaseMemAddr);
+	if (Bytes != 0) {
+		atomic64_sub(Bytes, &(activeBytes));
+	}
+}
+
+/* ******* ******* ******* */
+void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted)
+{
+	return (pool->allocate(Wanted));
+}
+
+/* ******* ******* ******* */
+void MemMgrPoolRelease(MemMgr *pool, void *releaseMemAddr)
+{
+	pool->release(releaseMemAddr);
+}
+
+
+/* ******* ******* ******* */
+void MemMgrSetMaxRecordMember (long long Size)
+{
+	recordMemoryPool.memoryLimit = Size;
+	atomic64_set(&(recordMemoryPoolAllocCount),0);
+}
+
+/* ******* ******* ******* */
+uint64 MemMgrGetRecordPoolSize(void)
+{
+	return(atomic64_read(&(recordMemoryPool.activeBytes)));
+}
+
+/* ******* ******* ******* */
+void MemMgrAnalyze(MemMgrWhat what, InfoTable *infoTable)
+{
+	switch (what)
+		{
+		case MemMgrSystemSummary:
+			generalMemoryPool.analyze(infoTable, NULL);
+			break;
+
+		case MemMgrSystemDetail:
+			generalMemoryPool.analyze(NULL, infoTable);
+			break;
+
+
+		case MemMgrRecordSummary:
+			recordMemoryPool.analyze(infoTable, NULL);
+			break;
+
+		case MemMgrRecordDetail:
+			recordMemoryPool.analyze(NULL, infoTable);
+			break;
+		}
+}
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+#include <stdlib.h>
+typedef struct _mem_header_s {
+    size_t BytesUsed;
+} mem_header_t;
+
+void *MemMgrV0Allocate(size_t Size, size_t *Received)
+{
+	void *returnMemAddr;
+	size_t Bytes;
+	mem_header_t *memHeader;
+
+	// adjust size to include meta data
+	Bytes = sizeof(mem_header_t) + Size;
+
+	memHeader = (mem_header_t *)malloc(Bytes);
+	if (memHeader != NULL) {
+		*Received = Bytes;
+		memHeader->BytesUsed = Bytes;
+		returnMemAddr = (void *) &(((unsigned char *)memHeader)[sizeof(mem_header_t)]);
+	} else {
+		*Received = 0;
+		returnMemAddr = NULL;
+	}
+	return(returnMemAddr);
+}
+
+size_t MemMgrV0Release(void const* releaseMemAddr)
+{
+	size_t Bytes;
+
+	if (releaseMemAddr != NULL) {
+		mem_header_t *memHeader;
+
+		memHeader = (mem_header_t *) &(((unsigned char *)releaseMemAddr)[-sizeof(mem_header_t)]);
+		Bytes = memHeader->BytesUsed;
+		free(memHeader);
+	} else {
+		Bytes = 0;
+	}
+	return(Bytes);
+}
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+
