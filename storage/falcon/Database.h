@@ -232,6 +232,7 @@ public:
 	void			clearIOError(void);
 	void			flushWait(void);
 	void			setLowMemory(void);
+	void			increaseGeneration(void);
 
 
 	Dbb					*dbb;

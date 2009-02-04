@@ -232,6 +232,14 @@ public:
 	static int getSystemMemoryDetailInfo(THD *thd, TABLE_LIST *tables, COND *cond);
 	static int initSystemMemoryDetailInfo(void *p);
 	static int deinitSystemMemoryDetailInfo(void *p);
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+	static int getPerfSystemMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond);
+	static int initPerfSystemMemorySummaryInfo(void *p);
+	static int deinitPerfSystemMemorySummaryInfo(void *p);
+	static int getPerfRecordMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond);
+	static int initPerfRecordMemorySummaryInfo(void *p);
+	static int deinitPerfRecordMemorySummaryInfo(void *p);
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
 	
 	static int getSystemMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond);
 	static int initSystemMemorySummaryInfo(void *p);

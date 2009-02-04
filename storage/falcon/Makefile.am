@@ -267,6 +267,7 @@ falcon_sources= Agent.cpp Alias.cpp \
 		MemControl.cpp \
 		MemFreeBlock.cpp \
 		MemMgr.cpp \
+		MemMgrV0SysDefault.cpp \
 		MemoryResultSetColumn.cpp \
 		MemoryResultSet.cpp MemoryResultSetMetaData.cpp \
 		MetaDataResultSet.cpp Module.cpp \

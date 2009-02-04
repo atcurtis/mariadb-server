@@ -177,6 +177,9 @@ void Record::setValue(Transaction * transaction, int id, Value * value, bool clo
 			if (data.record != NULL)
 				DELETE_RECORD (data.record);
 
+			// this is NOT counted against the record cache because we don't
+			// implement a "placement delete" see MemoryManger.h for
+			// AN implementation
 			data.record = (char*) NEW Value[format->count];
 			encoding = valueVector;
 		case valueVector:
@@ -531,7 +534,7 @@ void Record::release()
 		Table *t = table;
 		const char *tableName = table->name;
 		***/
-		delete this;
+		RECORD_POOL_DELETE(this);
 		}
 }
 
@@ -694,6 +697,9 @@ int Record::setEncodedRecord(Stream *stream, bool interlocked)
 	if (data.record)
 		{
 		if (encoding == valueVector)
+			// this is NOT counted against the record cache because we don't
+			// implement a "placement delete" see MemoryManger.h for
+			// AN implementation
 			delete [] (Value*) data.record;
 		else
 			DELETE_RECORD (data.record);
@@ -885,6 +891,9 @@ void Record::deleteData(void)
 		switch (encoding)
 			{
 			case valueVector:
+				// this is NOT counted against the record cache because we don't
+				// implement a "placement delete" see MemoryManger.h for
+				// AN implementation
 				delete [] (Value*) data.record;
 				break;
 
@@ -919,7 +928,7 @@ char* Record::allocRecordData(int length)
 		try
 			{
 			char *retMe;
-			retMe = RECORD_POOL_NEW char[length];
+			retMe = (char *)ALLOCATE_RECORD(length);
 			RECORD_POOL_CHECK_SCAVENGE(format->table->database);
 			return retMe;
 			}

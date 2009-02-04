@@ -1,11 +1,3 @@
-#include "Engine.h"
-
-#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
-#warning performance tree: standard system memory manager used.
-uint64 RecordMemoryMaxBytes=0;
-#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
-#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
-#warning performance tree: falcon memory manager large/small blocks used.
 /* Copyright (C) 2006 MySQL AB
 
    This program is free software; you can redistribute it and/or modify
@@ -21,18 +13,22 @@ uint64 RecordMemoryMaxBytes=0;
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
+#include "Engine.h"
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+#warning performance tree: falcon memory manager large/small blocks used.
 
 #ifndef NO_MEM_INLINE
 #define NO_MEM_INLINE
-#endif
+#endif // NO_MEM_INLINE
 
 #include <stdio.h>
 #include <string.h>
 #if defined(__APPLE__) || defined(__FreeBSD__)
 #include <stdlib.h>
-#else
+#else // __APPLE__ || __FreeBSD__
 #include <malloc.h>
-#endif
+#endif // __APPLE__ || __FreeBSD__
 #include <memory.h>
 #include "MemMgr.h"
 #include "Sync.h"
@@ -46,27 +42,27 @@ uint64 RecordMemoryMaxBytes=0;
 #ifdef HAVE_purify
 #ifdef HAVE_CONFIG
 #include <config.h> 
-#endif
+#endif // HAVE_CONFIG
 #ifdef HAVE_VALGRIND_MEMCHECK_H
 #include <valgrind/memcheck.h>
-#endif
-#endif
+#endif // HAVE_VALGRIND_MEMCHECK_H
+#endif // HAVE_purify
 
 #ifndef VALGRIND_MAKE_MEM_UNDEFINED
 #define VALGRIND_MAKE_MEM_DEFINED(address, length)
 #define VALGRIND_MAKE_MEM_UNDEFINED(address, length)
-#endif
+#endif // VALGRIND_MAKE_MEM_UNDEFINED
 
 #ifdef FALCONDB
 #include "Log.h"
 #include "LogStream.h"
-#endif
+#endif // FALCONDB
 
 static const size_t guardBytes = sizeof(long); // * 2048;
 
 #ifndef ASSERT
 #define ASSERT
-#endif
+#endif // ASSERT
 
 #define INIT_BYTE			0xCC
 #define GUARD_BYTE			0xDD
@@ -86,19 +82,19 @@ const int validateMinutia	= 16;
 // Nominal memory limits at startup--final values set during initialization
 bool memoryManagerAlive;
 
-static MemMgr		memoryManager(defaultRounding, FREE_OBJECTS_SIZE, HEAP_SIZE,&memoryManagerAlive);
+MemMgr		memoryManager(defaultRounding, FREE_OBJECTS_SIZE, HEAP_SIZE,&memoryManagerAlive);
 MemMgr		recordManager(defaultRounding, 2, HEAP_SIZE);
 uint64 recordPoolAllocCount=0;
 //static MemMgr		recordObjectManager (defaultRounding, sizeof(RecordVersion) + 100, HEAP_SIZE);
 static MemControl	memControl;
 
-#ifdef _DEBUG
+#ifdef MEM_DEBUG
 static void		*stopAddress;
 static FILE		*traceFile;
 
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
-#endif
+#endif // MEM_DEBUG
 
 #define LEAK_VECTOR		100
 
@@ -119,96 +115,59 @@ struct Client {
 	long		spaceDeleted;
 	};
 
-#ifdef _DEBUG
-	void* MemMgrPoolAllocateDebug (MemMgr *pool, size_t s, const char *file, int line)
-	{
-		void *object = pool->allocateDebug(s, file, line);
+#ifdef MEM_DEBUG
+void* MemMgrPoolAllocate(MemMgr *pool, size_t s, const char *file, int line)
+#else // MEM_DEBUG
+void* MemMgrPoolAllocate(MemMgr *pool, size_t s)
+#endif // MEM_DEBUG
+{
+	if(!memoryManagerAlive)
+		return malloc(s);
 
-		if (object == stopAddress)
-			printf("MemMgrAllocateDebug at %p\n", stopAddress);
+#ifdef MEM_DEBUG
+	void *object = pool->allocate(s, file, line);
+#else // MEM_DEBUG
+	void *object = pool->allocate(s);
+#endif // MEM_DEBUG
 
-		if (traceFile)
-			fprintf(traceFile, "a " I64FORMAT " %p\n", (int64)s, object);
+#ifdef MEM_DEBUG
+	if (object == stopAddress)
+		printf("MemMgrPoolAllocate at %p\n", stopAddress);
 
-		return object;
-	}
+	if (traceFile)
+		fprintf(traceFile, "a " I64FORMAT " %p\n", (int64)s, object);
+#endif // MEM_DEBUG
 
-	void* MemMgrAllocateDebug (size_t s, const char *file, int line)
-	{
-		if(!memoryManagerAlive)
-			return malloc(s);
+	return object;
+}
 
-		void *object = memoryManager.allocateDebug(s, file, line);
+#ifdef MEM_DEBUG
+void MemMgrPoolRelease (MemMgr *pool, void *object, const char *file, int line)
+#else // MEM_DEBUG
+void MemMgrPoolRelease (MemMgr *pool, void *object)
+#endif // MEM_DEBUG
+{
+	if (!memoryManagerAlive)
+		{
+		free(object);
+		return;
+		}
+	/***
+	if (object == stopAddress)
+		printf ("MemMgrPoolRelease at %p\n", stopAddress);
+	***/
 
-		if (object == stopAddress)
-			printf("MemMgrAllocateDebug at %p\n", stopAddress);
+#ifdef MEM_DEBUG
+	if (traceFile)
+		fprintf (traceFile, "r %p\n", object);
+#endif // MEM_DEBUG
 
-		if (traceFile)
-			fprintf(traceFile, "a " I64FORMAT " %p\n", (int64)s, object);
-
-		return object;
-	}
-
-	void MemMgrRelease (void *object)
-	{
-		if (!memoryManagerAlive)
-			{
-			free(object);
-			return;
-			}
-		/***
-		if (object == stopAddress)
-			printf ("MemMgrRelease at %p\n", stopAddress);
-		***/
-
-		if (traceFile)
-			fprintf (traceFile, "r %p\n", object);
-
-		memoryManager.releaseDebug (object);
-	}
-
-	void* MemMgrRecordAllocate (size_t size, const char *file, int line)
-	{
-		return recordManager.allocateDebug (size, file, line);
-	}
-
-	void MemMgrRecordDelete (char *record)
-	{
-		recordManager.releaseDebug (record);
-	}
-#else
-	void* MemMgrPoolAllocate (MemMgr *pool, size_t s)
-	{
-		return pool->allocate (s);
-	}
-
-	void* MemMgrAllocate (size_t s)
-	{
-		if(!memoryManagerAlive)
-			return malloc(s);
-		else
-			return memoryManager.allocate (s);
-	}
-
-	void MemMgrRelease (void *object)
-	{
-		if(!memoryManagerAlive)
-			free(object);
-		else
-			memoryManager.release (object);
-	}
-
-	void* MemMgrRecordAllocate (size_t size, const char *file, int line)
-	{
-		return recordManager.allocate (size);
-	}
-
-	void MemMgrRecordDelete (char *record)
-	{
-		recordManager.release (record);
-	}
-
-#endif
+#ifdef MEM_DEBUG
+	pool->release (object, file, line);
+#else // MEM_DEBUG
+	pool->release (object);
+#endif // MEM_DEBUG
+}
 
 void MemMgrValidate ()
 {
@@ -267,6 +226,11 @@ void MemMgrSetMaxRecordMember (long long size)
 	memControl.setMaxSize(size);
 }
 
+uint64 MemMgrGetRecordPoolSize(void)
+{
+	return(recordManager.activeMemory);
+}
+
 MemMgr*	MemMgrGetFixedPool (int id)
 {
 	switch (id)
@@ -293,11 +257,11 @@ void MemMgrLogDump()
 #ifdef FALCONDB
 	LogStream stream;
 	MemMgrAnalyze (0, &stream);
-#endif
+#endif // FALCONDB
 }
 
 
-MemMgr::MemMgr(int rounding, int cutoff, int minAlloc, bool *alive)
+MemMgr::MemMgr(size_t rounding, size_t cutoff, size_t minAlloc, bool *alive)
 {
 	signature = defaultSignature;
 	roundingSize = rounding;
@@ -354,12 +318,10 @@ MemMgr::~MemMgr(void)
 		*isAlive = false;
 }
 
-MemBlock* MemMgr::alloc(size_t s)
+MemBlock* MemMgr::alloc(size_t length)
 {
-	if (s > INT_MAX)
-		throw SQLError (RUNTIME_ERROR, "illegal memory allocate for " I64FORMAT " bytes", (int64)s);
-
-	int length = (int) s;
+	if (length > INT_MAX)
+		throw SQLError (RUNTIME_ERROR, "illegal memory allocate for " I64FORMAT " bytes", (int64)length);
 
 	Sync sync (&mutex, "MemMgr::alloc");
 	sync.lock(Exclusive);
@@ -433,8 +395,8 @@ MemBlock* MemMgr::alloc(size_t s)
 		 <--------------- MemFreeBlock ---------->
 	 */
 
-	if (length < (int) (OFFSET(MemBlock*, body) + sizeof (MemFreeBlock) - sizeof (MemBigObject)))
-		length = (int) (OFFSET(MemBlock*, body) + sizeof (MemFreeBlock) - sizeof (MemBigObject));
+	if (length < (OFFSET(MemBlock*, body) + sizeof (MemFreeBlock) - sizeof (MemBigObject)))
+		length = (OFFSET(MemBlock*, body) + sizeof (MemFreeBlock) - sizeof (MemBigObject));
 
 	MemFreeBlock *freeBlock = freeBlockTree.findNextLargest(length);
 
@@ -532,7 +494,11 @@ MemBlock* MemMgr::alloc(size_t s)
 	return block;
 }
 
+#ifdef MEM_DEBUG
+void* MemMgr::allocate(size_t size, const char *file, int line)
+#else // MEM_DEBUG
 void* MemMgr::allocate(size_t size)
+#endif // MEM_DEBUG
 {
 	size_t length = ROUNDUP(size, roundingSize) + OFFSET(MemBlock*, body) + guardBytes;
 	MemBlock *memory;
@@ -543,49 +509,30 @@ void* MemMgr::allocate(size_t size)
 	memory->pool = this;
 	
 
-#ifdef MEM_DEBUG
-	memset (&memory->body, INIT_BYTE, size);
-	memset (&memory->body + size, GUARD_BYTE, ABS(memory->length) - size - OFFSET(MemBlock*,body));
-	memory->fileName = NULL;
-	memory->lineNumber = 0;
-#endif
-
-	++blocksAllocated;
-	++blocksActive;
-	VALGRIND_MAKE_MEM_UNDEFINED(&memory->body, size);
-
-	return &memory->body;
-}
-
-void* MemMgr::allocateDebug(size_t size, const char* fileName, int line)
-{
-	size_t length = ROUNDUP(size, roundingSize) + OFFSET(MemBlock*, body) + guardBytes;
-	MemBlock *memory;
-
-	ASSERT(signature == defaultSignature);
-	length = ROUNDUP(length, sizeof (double));
-	memory = alloc (length);
-	memory->pool = this;
-
-#ifdef MEM_DEBUG
-	memory->fileName = fileName;
-	memory->lineNumber = line;
-#endif
-
+#if defined(MEM_DEBUG)
 	memset (&memory->body, INIT_BYTE, size);
 	size_t l = ABS(memory->length) - size - OFFSET(MemBlock*,body);
 	ASSERT(l >= guardBytes && l < length - size + guardBytes + (int) sizeof (MemFreeBlock));
 	memset (&memory->body + size, GUARD_BYTE, l);
+#endif // MEM_DEBUG
+
+#ifdef MEM_DEBUG
+	memory->fileName = file;
+	memory->lineNumber = line;
+#endif // MEM_DEBUG
+
 	++blocksAllocated;
 	++blocksActive;
-	//validateBlock(&memory->body);
 	VALGRIND_MAKE_MEM_UNDEFINED(&memory->body, size);
 
 	return &memory->body;
 }
 
-
+#ifdef MEM_DEBUG
+void MemMgr::release(void* object, const char *file, int line)
+#else // MEM_DEBUG
 void MemMgr::release(void* object)
+#endif // MEM_DEBUG
 {
 	if (object)
 		{
@@ -614,7 +561,7 @@ void MemMgr::releaseBlock(MemBlock *block)
 	for (const UCHAR *end = (UCHAR*) block + ABS(block->length), *p = end - guardBytes; p < end;)
 		if (*p++ != GUARD_BYTE)
 			corrupt ("guard bytes overwritten");
-#endif
+#endif // MEM_DEBUG
 
 	--blocksActive;
 	int length = block->length;
@@ -627,7 +574,7 @@ void MemMgr::releaseBlock(MemBlock *block)
 #ifdef MEM_DEBUG
 		block->lineNumber = -block->lineNumber;
 		memset (&block->body, DELETE_BYTE, -length - OFFSET(MemBlock*, body));
-#endif
+#endif // MEM_DEBUG
 
 		for (int slot = -length / roundingSize;;)
 			{
@@ -645,7 +592,7 @@ void MemMgr::releaseBlock(MemBlock *block)
 
 #ifdef MEM_DEBUG
 	memset (&block->body, DELETE_BYTE, length - OFFSET(MemBlock*, body));
-#endif
+#endif // MEM_DEBUG
 
 	MemFreeBlock *freeBlock = (MemFreeBlock*) ((UCHAR*) block - sizeof (MemBigHeader));
 	Sync sync (&mutex, "MemMgr::release");
@@ -701,7 +648,7 @@ void MemMgr::corrupt(const char* text)
 {
 #ifdef FALCONDB
 	Log::logBreak ("Memory pool corrupted: %s\n", text);
-#endif
+#endif // FALCONDB
 
 	MemMgrLogDump();
 	FATAL("memory is corrupt: %s", text);
@@ -711,7 +658,7 @@ void* MemMgr::memoryIsExhausted(void)
 {
 #ifdef FALCONDB
 	Log::logBreak ("Memory is exhausted\n");
-#endif
+#endif // FALCONDB
 
 	MemMgrLogDump();
 	throw SQLError (OUT_OF_MEMORY_ERROR, "memory is exhausted");
@@ -826,7 +773,7 @@ void MemMgr::insert(MemFreeBlock* freeBlock)
 	***/
 }
 
-void* MemMgr::allocRaw(int length)
+void* MemMgr::allocRaw(size_t length)
 {
 	if (memControl && !memControl->poolExtensionCheck(length))
 		throw SQLError(OUT_OF_RECORD_MEMORY_ERROR, "record memory is exhausted");
@@ -931,11 +878,6 @@ void MemMgr::releaseRaw(MemBigHunk *block)
 		}
 }
 
-void MemMgr::releaseDebug(void *object)
-{
-	release (object);
-}
-
 void MemMgr::validate()
 {
 
@@ -992,7 +934,7 @@ void MemMgr::analyze(int mask, Stream *stream, InfoTable *summaryTable, InfoTabl
 					{
 #ifdef FALCONDB
 					Log::debugBreak ("MemMgr::analyze: analysis space exhausted");
-#endif
+#endif // FALCONDB
 					free (memory);
 					return;
 					}
@@ -1027,7 +969,7 @@ void MemMgr::analyze(int mask, Stream *stream, InfoTable *summaryTable, InfoTabl
 	for (MemBigHunk *bigHunk = bigHunks; bigHunk; bigHunk = bigHunk->nextHunk)
 		for (MemBigObject *bigObject = (MemBigObject*) &bigHunk->blocks; bigObject; bigObject = bigObject->next)
 			{
-			int length = bigObject->memHeader.length;
+			size_t length = bigObject->memHeader.length;
 			if (bigObject->memHeader.pool)
 				{
 				const char *file = bigObject->memHeader.fileName;
@@ -1051,7 +993,7 @@ void MemMgr::analyze(int mask, Stream *stream, InfoTable *summaryTable, InfoTabl
 						{
 #ifdef FALCONDB
 						Log::debugBreak ("MemMgr::analyze: analysis space exhausted");
-#endif
+#endif // FALCONDB
 						free (memory);
 						return;
 						}
@@ -1183,7 +1125,7 @@ void MemMgr::analyze(int mask, Stream *stream, InfoTable *summaryTable, InfoTabl
 		}
 
 	free (memory);
-#endif
+#endif // MEM_DEBUG
 }
 
 void MemMgr::validateBlock(void *object)
@@ -1194,7 +1136,7 @@ void MemMgr::validateBlock(void *object)
 	for (const UCHAR *end = (UCHAR*) block + ABS(block->length), *p = end - guardBytes; p < end;)
 		if (*p++ != GUARD_BYTE)
 			corrupt ("guard bytes overwritten");
-#endif
+#endif // MEM_DEBUG
 }
 
 void MemMgr::validate(void *object)
@@ -1215,9 +1157,6 @@ void MemMgr::validateBlock(MemBlock *block)
 	for (const UCHAR *end = (UCHAR*) block + ABS(block->length), *p = end - guardBytes; p < end;)
 		if (*p++ != GUARD_BYTE)
 			corrupt ("guard bytes overwritten");
-#endif
+#endif // MEM_DEBUG
 }
-#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
-#error performance tree: no memory manager chosen
-#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 1
-#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 0
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1

@@ -1,11 +1,6 @@
 #ifndef _MEMCONTROL_H_
 #define _MEMCONTROL_H_
 
-#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 0
-#warning performance tree: standard system memory manager used.
-#else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
-#  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION == 1
-#warning performance tree: falcon memory manager large/small blocks used.
 /* Copyright (C) 2007 MySQL AB
 
    This program is free software; you can redistribute it and/or modify
@@ -37,10 +32,4 @@ public:
 	void addPool(MemMgr* pool);
 	void setMaxSize(uint64 size);
 };
-
-#  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION
-#error performance tree: no memory manager chosen
-#  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 1
-#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATER_VERSION --- version 0
-
 #endif
