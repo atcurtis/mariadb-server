@@ -141,12 +141,22 @@ void Bdb::release()
 
 }
 
-void Bdb::setPageHeader(short type)
+void Bdb::setPageHeader(int16 type)
 {
 	buffer->pageType = type;
 
 #ifdef HAVE_PAGE_NUMBER
 	buffer->pageNumber = pageNumber;
+#endif
+}
+
+void Bdb::setPageHeader(int16 pg_type, int32 pg_num)
+{
+	buffer->pageType = pg_type;
+
+	pageNumber = pg_num;
+#ifdef HAVE_PAGE_NUMBER
+	buffer->pageNumber = pg_num;
 #endif
 }
 

@@ -65,7 +65,8 @@ public:
 	void	addRef(LockType lType);
 	void	release();
 	void	mark(TransId transId);
-	void	setPageHeader(short type);
+	void	setPageHeader(int16 type);
+	void	setPageHeader(int16 pg_type, int32 pg_num);
 	Bdb();
 	~Bdb();
 #ifdef COLLECT_BDB_HISTORY
