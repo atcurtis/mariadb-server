@@ -2436,7 +2436,7 @@ void Database::getIOInfo(InfoTable* infoTable)
 	int n = 0;
 	infoTable->putString(n++, name);
 	infoTable->putInt(n++, dbb->pageSize);
-	infoTable->putInt(n++, dbb->cache->numberBuffers);
+	infoTable->putInt(n++, dbb->cache->getNumberBuffers());
 	infoTable->putInt(n++, dbb->reads);
 	infoTable->putInt(n++, dbb->writes);
 	infoTable->putInt(n++, dbb->fetches);

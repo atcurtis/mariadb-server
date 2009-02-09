@@ -81,13 +81,13 @@ public:
 	static void	openTraceFile(void);
 	static void	closeTraceFile(void);
 
-	Cache(Database *db, int pageSize, int hashSize, int numberBuffers);
+	Cache(Database *db, int64 pageSizeIn, int64 cacheSizeIn);
 	virtual ~Cache();
+	int getNumberBuffers(void);
 
 	SyncObject	syncObject;
 	PageWriter	*pageWriter;
 	Database	*database;
-	int			numberBuffers;
 	bool		panicShutdown;
 	bool		flushing;
 	bool		recovering;
@@ -128,7 +128,8 @@ protected:
 	int			physicalWrites;
 	int			hashSize;
 	unsigned int	hashMask;
-	int			pageSize;
+	int64			pageSize;
+	int64		numPages;
 	unsigned int upperFraction;
 	int			numberHunks;
 	int			numberIoThreads;

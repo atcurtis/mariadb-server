@@ -156,7 +156,7 @@ Cache* Dbb::create(const char * fileName, int pageSz, int64 cacheSize, FileType 
 	odsMinorVersion = ODS_MINOR_VERSION;
 	sequence = 1;
 
-	init(pageSz, (int) ((cacheSize + pageSz - 1) / pageSz));
+	init(pageSz, cacheSize);
 	createFile(fileName);
 	try
 		{
@@ -175,12 +175,12 @@ Cache* Dbb::create(const char * fileName, int pageSz, int64 cacheSize, FileType 
 	return cache;
 }
 
-void Dbb::init(int pageSz, int cacheSize)
+void Dbb::init(int pageSz, int64 cacheSize)
 {
 	pageSize = pageSz;
 
 	if (!cache && cacheSize)
-		cache = new Cache (database, pageSize, cacheSize / 2, cacheSize);
+		cache = new Cache (database, pageSize, cacheSize);
 
 	init();
 }
@@ -508,7 +508,7 @@ Cache* Dbb::open(const char * fileName, int64 cacheSize, TransId transId)
 	if (n != 1 || header.pageSize < 1024 || header.pageSize > 32768)
 		throw SQLError(VERSION_ERROR, "invalid database header page size (%d)", header.pageSize);
 		
-	init(header.pageSize, (int) ((cacheSize + header.pageSize - 1) / header.pageSize));
+	init(header.pageSize, cacheSize);
 	Bdb *bdb = fetchPage (HEADER_PAGE, PAGE_header, Exclusive);
 	BDB_HISTORY(bdb);
 	bdb->mark(transId);

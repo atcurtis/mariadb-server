@@ -70,25 +70,31 @@ static const char THIS_FILE[]=__FILE__;
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
-Cache::Cache(Database *db, int pageSz, int hashSz, int numBuffers)
+Cache::Cache(Database *db, int64 pageSizeIn, int64 cacheSizeIn)
 {
-	unsigned int highBit, useHashSize;
+	unsigned int highBit, hashSize;
 
 	openTraceFile();
 	database = db;
 	panicShutdown = false;
-	pageSize = pageSz;
+	pageSize = pageSizeIn;
 
-	// NOTE:  ignoring hashSz as it is numBuffers/2 which is TOO large
-	//useHashSize = hashSz;
+	// calculate the number of pages
+	numPages = cacheSizeIn / pageSize;
+
+	// enforce a minimum number of pages
+	if (numPages < 32)
+		numPages = 32;
+
+	// calculate the hash table size
+	hashSize = numPages / NUM_HASH_COLLISIONS; // this should allow NUM_COLLISIONS per hash bucket on average
 
 	// enforce a minimum hash size
-	useHashSize = numBuffers / NUM_HASH_COLLISIONS; // this should allow NUM_COLLISIONS per hash bucket on average
-	if (useHashSize < 8)
-		useHashSize = 8;
+	if (hashSize < 16)
+		hashSize = 16;
 
 	// find the largest power of two for this hash size
-	for (highBit=(0x01 << (sizeof(unsigned int) * 8 - 1)); !(highBit & (unsigned int)useHashSize); highBit= highBit >> 1)
+	for (highBit=(0x01 << (sizeof(unsigned int) * 8 - 1)); !(highBit & (unsigned int)hashSize); highBit= highBit >> 1)
 		{ }
 
 	// if there are more than 1024 buckets then we ignore the LSB(s)
@@ -106,16 +112,16 @@ Cache::Cache(Database *db, int pageSz, int hashSz, int numBuffers)
 	hashMask = hashSize - 1;
 
 #ifdef CACHE_TRACE_FILE
-fprintf(traceFile, "Cache::Cache(%p,%d,%d,%d)\n",db,pageSz,hashSz,numBuffers);
-fprintf(traceFile, "Cache::Cache useHashSize=%d hashSize=%d hashMask=%d (%x)\n",
-	useHashSize,hashSize,hashMask,hashMask);
+fprintf(traceFile, "Cache::Cache(%p,%d,%d,%d)\n",db,pageSz,cacheSizeIn);
+fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
+	hashSize,hashSize,hashMask,hashMask);
 #endif // CACHE_TRACE_FILE
-	numberBuffers = numBuffers;
-	upperFraction = numberBuffers / 4;
+	upperFraction = numPages / 4;
 	bufferAge = 0;
 	firstDirty = NULL;
 	lastDirty = NULL;
 	pageWriter = NULL;
+// TODO: merge hashTable and syncHashTable to one structure for better Memory Cache Line Effectivity
 	hashTable = new Bdb* [hashSize];
 	memset (hashTable, 0, sizeof (Bdb*) * hashSize);
 #ifdef DEBUG_SYNC_HASH_TABLE_SIZE
@@ -133,8 +139,8 @@ fprintf(traceFile, "Cache::Cache useHashSize=%d hashSize=%d hashMask=%d (%x)\n",
 		}
 #endif /* DEBUG_SYNC_HASH_TABLE_SIZE */
 
-	uint64 n = ((uint64) pageSize * numberBuffers + cacheHunkSize - 1) / cacheHunkSize;
-	numberHunks = (int) n;
+	uint64 hunks = ((uint64) pageSize * numPages + cacheHunkSize - 1) / cacheHunkSize;
+	numberHunks = (int) hunks;
 	bufferHunks = new char* [numberHunks];
 	memset(bufferHunks, 0, numberHunks * sizeof(char*));
 	syncObject.setName("Cache::syncObject");
@@ -157,15 +163,15 @@ fprintf(traceFile, "Cache::Cache useHashSize=%d hashSize=%d hashMask=%d (%x)\n",
 		char *rawBuffer, *startBuffer=NULL;
 
 		// non-protected access to bdbs,endBdbs is OK during initialization
-		bdbs = new Bdb [numberBuffers];
-		endBdbs = bdbs + numberBuffers;
+		bdbs = new Bdb [numPages];
+		endBdbs = bdbs + numPages;
 
 		for (Bdb *bdb = bdbs; bdb < endBdbs; ++bdb, --remaining)
 			{
 			if (remaining == 0)
 				{
 
-				remaining = MIN(numberBuffers - allocated, (int) (cacheHunkSize / pageSize));
+				remaining = MIN(numPages - allocated, (int) (cacheHunkSize / pageSize));
 
 				// get a buffer that we can align
 				rawBuffer = new char[pageSize * remaining + DISK_BUFFER_ALIGNMENT];
@@ -221,6 +227,11 @@ Cache::~Cache()
 
 		delete[] bufferHunks;
 		}
+}
+
+int Cache::getNumberBuffers(void)
+{
+	return(numPages);
 }
 
 void Cache::hashTableAdd(Bdb *bdbAddMe, int slot)
