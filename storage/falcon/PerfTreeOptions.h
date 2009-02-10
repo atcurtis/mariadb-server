@@ -20,26 +20,3 @@
 // 0: do NOT increment the database age group
 // 1: DO increment the database age group
 #define PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE 0
-
-#if 0
-INTERNAL_MEM_FOR_DI, ALLOC_VER, ALLOC_STATS, CONTROL_AGE
-0, 0, 0, 0 -- 
-The servers were restarted 9 times
-Spent 262.442 of 352 seconds executing testcases
-All 210 tests were successful.
-
-0, 1, 0, 0 -- 
-The servers were restarted 9 times
-Spent 262.711 of 351 seconds executing testcases
-All 210 tests were successful.
-
-1, 1, 0, 0 -- 
-The servers were restarted 9 times
-Spent 258.175 of 346 seconds executing testcases
-All 210 tests were successful.
-
-1, 0, 0, 0 -- 
-The servers were restarted 9 times
-Spent 267.501 of 356 seconds executing testcases
-All 210 tests were successful.
-#endif
