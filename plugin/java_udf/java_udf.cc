@@ -82,7 +82,7 @@ static int java_udf_plugin_init(void *arg __attribute__((unused)))
   if (!jvm)
   {
     char options_filename[FN_REFLEN+1];
-    fn_format(options_filename, jvm_options_file, mysql_data_home, "",
+    fn_format(options_filename, jvm_options_file, "", "",
 	          MYF(MY_UNPACK_FILENAME));
     Jvm_singleton::set_default_jvm_options(options_filename);
     jvm= Jvm_singleton::get();
@@ -311,7 +311,7 @@ static struct st_mysql_show_var simple_status[]=
 
 static MYSQL_SYSVAR_STR(config_file, jvm_options_file,
   PLUGIN_VAR_READONLY, "Configuration file for Java virtual machine",
-  NULL, NULL, "jvm_options.cnf");
+  NULL, NULL, DEFAULT_JVM_OPTIONS_FILE);
 
 
 static struct st_mysql_sys_var* system_variables[]= {

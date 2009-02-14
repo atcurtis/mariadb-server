@@ -65,7 +65,8 @@ void net_send_error(THD *thd, uint sql_errno, const char *err)
 {
   DBUG_ENTER("net_send_error");
 
-  DBUG_ASSERT(!thd->spcont);
+  // Disable this assertion for now until refactoring
+  //DBUG_ASSERT(!thd->spcont);
   DBUG_ASSERT(sql_errno);
   DBUG_ASSERT(err && err[0]);
 

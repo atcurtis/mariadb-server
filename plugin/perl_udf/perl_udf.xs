@@ -513,7 +513,7 @@ static struct st_mysql_show_var perl_udf_status[]=
 
 static MYSQL_SYSVAR_STR(module_path, perl_module_path,
   PLUGIN_VAR_READONLY, "Additional module paths for Perl UDF modules",
-  NULL, NULL, NULL);
+  NULL, NULL, DEFAULT_MODULE_PATH);
 
 
 static MYSQL_SYSVAR_STR(udf_module, perl_udf_module,

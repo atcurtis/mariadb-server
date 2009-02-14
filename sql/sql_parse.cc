@@ -4240,8 +4240,12 @@ create_sp_error:
         thd->server_status&= ~bits_to_be_cleared;
 
 	if (!res)
+        {
+          if (thd->main_da.is_set())
+            break;
           my_ok(thd, (ulong) (thd->row_count_func < 0 ? 0 :
                               thd->row_count_func));
+        }
 	else
         {
           DBUG_ASSERT(thd->is_error() || thd->killed);

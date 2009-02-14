@@ -26,7 +26,7 @@ INCLUDES =              -I$(my_srcdir)/include -I$(my_builddir)/include \
 			-I$(my_srcdir)/sql \
                         -I$(srcdir)
 
-PERL_CFLAGS=    @PERL_CCOPTS@
+PERL_CFLAGS=    @PERL_CCOPTS@ -DDEFAULT_MODULE_PATH="\"$(pkglibdir)/perl\""
 PERL_LDFLAGS=   @PERL_LDOPTS@
 TYPEMAP=	-typemap @PERL_TYPEMAP@
 
@@ -56,8 +56,8 @@ perl_udf.cc: typemap perl_udf.xs
 	rm -f $@.tmp
 
 install-exec-local:
-	$(INSTALL) -c -d "$(pkglibdir)/perl"
-	$(INSTALL) -c "$(srcdir)/MySQLUDF.pm" "$(pkglibdir)/perl/MySQLUDF.pm"
+	$(INSTALL) -c -d "$(DESTDIR)$(pkglibdir)/perl"
+	$(INSTALL) -c "$(srcdir)/MySQLUDF.pm" "$(DESTDIR)$(pkglibdir)/perl/MySQLUDF.pm"
 
 clean-local:
 	-rm $(BUILT_SOURCES)

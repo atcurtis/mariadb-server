@@ -363,15 +363,15 @@ int sp_instr_external::execute(THD *thd, select_result *result, uint *nextp)
   {
     res= exec_external(thd, result, nextp) || thd->is_error();
 
-    if (thd->main_da.is_eof())
-      net_end_statement(thd);
+    //if (thd->main_da.is_eof())
+    //  net_end_statement(thd);
 
     thd->query= query;
     thd->query_length= query_length;
   }
 
-  if (!thd->is_error())
-    thd->main_da.reset_diagnostics_area();
+  //if (!thd->is_error())
+  //  thd->main_da.reset_diagnostics_area();
 
   DBUG_RETURN(res);
 }
@@ -710,6 +710,9 @@ int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
   query_cache_end_of_result(thd);
 
   log_slow_statement(thd);
+
+  lex_end(thd->lex);
+  lex_start(thd);
 
   DBUG_RETURN(error);
 }
@@ -1811,6 +1814,8 @@ ext_advanced_command(MYSQL *mysql, enum enum_server_command command,
   if (!skip_check)
     result= thd->is_error() ? -1 : 0;
 
+  thd->main_da.reset_diagnostics_area();
+
   return result;
 }
 
@@ -2708,6 +2713,11 @@ void Protocol_ext_text::prepare_for_resend()
   if (!emb->mysql)            // bootstrap file handling
     DBUG_VOID_RETURN;
 
+  packet->length(0);
+#ifndef DBUG_OFF
+  field_pos= 0;
+#endif
+
   data->rows++;
   if (!(cur= (MYSQL_ROWS *)alloc_root(trans->alloc, 
              sizeof(MYSQL_ROWS)+(field_count + 1) * sizeof(char *))))
@@ -2731,6 +2741,9 @@ bool Protocol_ext_text::store_null()
   Transport_sp_external *trans= (Transport_sp_external *) transport;
   *(trans->next_field++)= NULL;
   ++trans->next_mysql_field;
+#ifndef DBUG_OFF
+  field_pos++;
+#endif
   return false;
 }
 

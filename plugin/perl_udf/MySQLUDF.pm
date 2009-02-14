@@ -13,17 +13,11 @@ our @ISA = qw(Exporter);
 # names by default without a very good reason. Use EXPORT_OK instead.
 # Do not simply export all your public functions/methods/constants.
 
-# This allows declaration       use MySQLUDF ':all';
-# If you do not need this, moving things directly into @EXPORT or @EXPORT_OK
-# will save memory.
-our %EXPORT_TAGS = ( 'all' => [ qw(
-
-) ] );
-
-our @EXPORT_OK = ( @{ $EXPORT_TAGS{'all'} } );
+our @EXPORT_OK = qw(  );
 
 our @EXPORT = qw(
-
+  find_udf_routine
+  exec_udf_routine
 );
 
 our $VERSION = '0.01';
@@ -32,6 +26,7 @@ require XSLoader;
 XSLoader::load('MySQLUDF', $VERSION);
 
 our %Cache;
+our %Stat;
 
 # Preloaded methods go here.
 
@@ -51,8 +46,20 @@ sub valid_package_name
 sub load_func {
   my ($filename,$funcname)= @_;
   my $package= valid_package_name($filename);
+  
+  if (defined $Stat{$package})
+  {
+    my $mtime = (stat $Stat{$package}->{FILENAME})[9];
+    if ($mtime > $Stat{$package}->{MTIME}) {
+      print "Module has changed. Removing $filename from cache.\n";
+      delete $INC{$Stat{$package}->{INC_KEY}};
+      delete $Cache{$package};
+    }
+  }
+  
   if (!defined $Cache{$package})
   {
+    #This complex thing loads the module into a private package namespace
     my $handler= eval
       "package $package;".
       'my (%filename,$package,$mtime,$funcname);'.
@@ -68,6 +75,22 @@ sub load_func {
       '} return \&'.$package.'::handler;';
     die $@ if $@;
     $Cache{$package}= $handler;
+
+    # Find the module that we have just loaded and record
+    # its timestamp for later comparisons.
+    while (my($key, $file) = each %INC) {
+      my $mod = $key;
+      $mod =~ s/\.pm$//;
+      $mod =~ s/\//::/g;
+      if ($mod eq $filename) {
+        my %info = ();
+        $info{INC_KEY} = $key;
+        $info{FILENAME} = $file;
+        $info{MTIME} = (stat $file)[9];
+        $Stat{$package} = \%info;
+        last;
+      }
+    }
   }
   my $func= $Cache{$package}->($funcname);
   return $func;

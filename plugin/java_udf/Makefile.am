@@ -34,6 +34,7 @@ JAR=			$(JAVA_BIN)/jar
 LDADD =
 
 DEFS =                  @DEFS@
+DEFAULTS=		-DDEFAULT_JVM_OPTIONS_FILE="\"$(pkglibdir)/java/jvm_options.cnf\""
 
 #noinst_PROGRAMS =       jbyte_array_test jvm_singleton_test native_jvm_test \
 #                        java_context_test
@@ -53,8 +54,8 @@ java_udf_source=	java_udf.cc java_context.cc jbyte_array.cc \
 EXTRA_LTLIBRARIES=	psm_java.la
 pkgplugin_LTLIBRARIES=	@plugin_java_udf_shared_target@
 psm_java_la_LDFLAGS=	-module -rpath $(MYSQLLIBdir) $(JAVA_LDFLAGS)
-psm_java_la_CXXFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) -DMYSQL_DYNAMIC_PLUGIN
-psm_java_la_CFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) -DMYSQL_DYNAMIC_PLUGIN
+psm_java_la_CXXFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) $(DEFAULTS) -DMYSQL_DYNAMIC_PLUGIN
+psm_java_la_CFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) $(DEFAULTS) -DMYSQL_DYNAMIC_PLUGIN
 psm_java_la_SOURCES=	$(java_udf_source)
 
 
@@ -131,9 +132,11 @@ test:	jbyte_array_test jvm_singleton_test native_jvm_test java_context_test
 	$(JAVA) $(CLASSPATH) junit.textui.TestRunner com.mysql.udf.test.QuickAffirmationsTest
 
 install-sourcesJAVA: classsources.stamp
-	$(INSTALL_DATA) java_udf.jar "$(DESTDIR)$(pkglibdir)/"
-	$(INSTALL_DATA) java_udf_util.jar "$(DESTDIR)$(pkglibdir)/"
-	$(INSTALL_DATA) java_udf_example.jar "$(DESTDIR)$(pkglibdir)/"
+	$(INSTALL) -c -d "$(DESTDIR)$(pkglibdir)/java"
+	$(INSTALL_DATA) jvm_options.cnf "$(DESTDIR)$(pkglibdir)/java/"
+	$(INSTALL_DATA) java_udf.jar "$(DESTDIR)$(pkglibdir)/java/"
+	$(INSTALL_DATA) java_udf_util.jar "$(DESTDIR)$(pkglibdir)/java/"
+	$(INSTALL_DATA) java_udf_example.jar "$(DESTDIR)$(pkglibdir)/java/"
 
 
 clean-local:
