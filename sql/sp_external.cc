@@ -363,15 +363,15 @@ int sp_instr_external::execute(THD *thd, select_result *result, uint *nextp)
   {
     res= exec_external(thd, result, nextp) || thd->is_error();
 
-    //if (thd->main_da.is_eof())
-    //  net_end_statement(thd);
+    if (thd->main_da.is_eof())
+      net_end_statement(thd);
 
     thd->query= query;
     thd->query_length= query_length;
+    
+    if (!thd->is_error())
+      thd->main_da.reset_diagnostics_area();
   }
-
-  //if (!thd->is_error())
-  //  thd->main_da.reset_diagnostics_area();
 
   DBUG_RETURN(res);
 }
@@ -413,6 +413,7 @@ int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
 
   thd->server_status&=
            ~(SERVER_QUERY_NO_INDEX_USED | SERVER_QUERY_NO_GOOD_INDEX_USED);
+  thd->main_da.reset_diagnostics_area();
 
   switch (command) {
   case COM_INIT_DB:
@@ -475,7 +476,8 @@ int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
     {
       char *next_packet= (char*) found_semicolon;
 
-      net_end_statement(thd);
+      if (thd->main_da.is_eof())
+        net_end_statement(thd);
       query_cache_end_of_result(thd);
       /*
         Multiple queries exits, execute them individually
@@ -706,7 +708,8 @@ int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
     thd->mysys_var->abort= 0;
   }
 
-  net_end_statement(thd);
+  if (thd->main_da.is_eof())
+    net_end_statement(thd);
   query_cache_end_of_result(thd);
 
   log_slow_statement(thd);
@@ -857,9 +860,6 @@ int sp_instr_external::exec_external(THD *thd, select_result *result, uint *next
     else
       my_error(ER_UNKNOWN_ERROR, MYF(0), "Something went wrong");
   }
-  else
-  if (!res && !thd->main_da.is_set())
-    my_ok(thd);
 
   *nextp= m_ip+1;
   DBUG_RETURN(res || thd->is_error());
@@ -1807,14 +1807,14 @@ ext_advanced_command(MYSQL *mysql, enum enum_server_command command,
     arg_length= header_length;
   }
 
-  thd->main_da.reset_diagnostics_area();
   result= emb->i->dispatch_command(command, thd, NULL, (char *) arg, arg_length + 1);
   emb->cur_data= 0;
 
   if (!skip_check)
     result= thd->is_error() ? -1 : 0;
 
-  thd->main_da.reset_diagnostics_area();
+  if (!thd->is_error())
+    thd->main_da.reset_diagnostics_area();
 
   return result;
 }
@@ -1951,39 +1951,47 @@ static my_bool ext_read_query_result(MYSQL *mysql)
   MYSQL_DATA *res= emb->first_data;
 
   DBUG_ASSERT(emb->mysql == mysql);
-  DBUG_ASSERT(res && !emb->cur_data);
-  emb->first_data= res->embedded_info->next;
-  if (res->embedded_info->last_errno &&
-      !res->embedded_info->fields_list)
+  DBUG_ASSERT(!emb->cur_data);
+  if (res)
   {
-    embedded_get_error(mysql, res);
-    return 1;
-  }
+    emb->first_data= res->embedded_info->next;
+    if (res->embedded_info->last_errno &&
+	!res->embedded_info->fields_list)
+    {
+      embedded_get_error(mysql, res);
+      return 1;
+    }
 
-  mysql->warning_count= res->embedded_info->warning_count;
-  mysql->server_status= res->embedded_info->server_status;
-  mysql->field_count= res->fields;
-  if (!(mysql->fields= res->embedded_info->fields_list))
-  {
-    mysql->affected_rows= res->embedded_info->affected_rows;
-    mysql->insert_id= res->embedded_info->insert_id;
+    mysql->warning_count= res->embedded_info->warning_count;
+    mysql->server_status= res->embedded_info->server_status;
+    mysql->field_count= res->fields;
+    if (!(mysql->fields= res->embedded_info->fields_list))
+    {
+      mysql->affected_rows= res->embedded_info->affected_rows;
+      mysql->insert_id= res->embedded_info->insert_id;
+    }
+  } else {
+    mysql->warning_count= 0;
+    mysql->server_status= 0;
+    mysql->field_count= 0;
+    mysql->fields= 0;
   }
   net_clear_error(&mysql->net);
   mysql->info= 0;
 
-  if (res->embedded_info->info[0])
+  if (res && res->embedded_info->info[0])
   {
     strmake(mysql->info_buffer, res->embedded_info->info, MYSQL_ERRMSG_SIZE-1);
     mysql->info= mysql->info_buffer;
   }
 
-  if (res->embedded_info->fields_list)
+  if (res && res->embedded_info->fields_list)
   {
     mysql->status=MYSQL_STATUS_GET_RESULT;
     emb->cur_data= res;
   }
   else
-    my_free(res, MYF(0));
+    my_free(res, MYF(MY_ALLOW_ZERO_PTR));
 
   return 0;
 }
