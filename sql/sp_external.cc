@@ -476,8 +476,7 @@ int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
     {
       char *next_packet= (char*) found_semicolon;
 
-      if (thd->main_da.is_eof())
-        net_end_statement(thd);
+      net_end_statement(thd);
       query_cache_end_of_result(thd);
       /*
         Multiple queries exits, execute them individually
@@ -681,23 +680,13 @@ int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
     my_message(ER_UNKNOWN_COM_ERROR, ER(ER_UNKNOWN_COM_ERROR), MYF(0));
     break;
   }
-  if (thd->lock || thd->open_tables || thd->derived_tables ||
-      thd->prelocked_mode)
-  {
-    thd_proc_info(thd, "closing tables");
-    close_thread_tables(thd);            /* Free tables */
-  }
-  /*
-    assume handlers auto-commit (if some doesn't - transaction handling
-    in MySQL should be redesigned to support it; it's a big change,
-    and it's not worth it - better to commit explicitly only writing
-    transactions, read-only ones should better take care of themselves.
-    saves some work in 2pc too)
-    see also sql_base.cc - close_thread_tables()
-  */
-  bzero(&thd->transaction.stmt, sizeof(thd->transaction.stmt));
-  if (!thd->active_transaction())
-    thd->transaction.xid_state.xid.null();
+
+  /* If commit fails, we should be able to reset the OK status. */
+  thd->main_da.can_overwrite_status= TRUE;
+  ha_autocommit_or_rollback(thd, thd->is_error());
+  thd->main_da.can_overwrite_status= FALSE;
+
+  thd->transaction.stmt.reset();
 
   /* report error issued during command execution */
   if (thd->killed_errno() && !thd->main_da.is_set())
@@ -708,9 +697,12 @@ int sp_instr_external::exec_core(THD *thd, select_result *result, uint *nextp)
     thd->mysys_var->abort= 0;
   }
 
-  if (thd->main_da.is_eof())
-    net_end_statement(thd);
+  net_end_statement(thd);
   query_cache_end_of_result(thd);
+
+  thd->proc_info= "closing tables";
+  /* Free tables */
+  close_thread_tables(thd);
 
   log_slow_statement(thd);
 
@@ -790,7 +782,6 @@ void sp_instr_external::stmt_parse(THD *thd, const char *inBuf, uint length,
           /* Actually execute the query */
           lex->set_trg_event_type_for_tables();
           mysql_execute_command(thd);
-          query_cache_end_of_result(thd);
         }
       }
     }
@@ -1951,7 +1942,7 @@ static my_bool ext_read_query_result(MYSQL *mysql)
   MYSQL_DATA *res= emb->first_data;
 
   DBUG_ASSERT(emb->mysql == mysql);
-  DBUG_ASSERT(!emb->cur_data);
+  DBUG_ASSERT(res && !emb->cur_data);
   if (res)
   {
     emb->first_data= res->embedded_info->next;
@@ -1971,10 +1962,9 @@ static my_bool ext_read_query_result(MYSQL *mysql)
       mysql->insert_id= res->embedded_info->insert_id;
     }
   } else {
-    mysql->warning_count= 0;
-    mysql->server_status= 0;
-    mysql->field_count= 0;
-    mysql->fields= 0;
+    set_mysql_extended_error(mysql, ER_UNKNOWN_COM_ERROR, "08S02",
+    			     "unknown communication error: missing results");
+    return 1;
   }
   net_clear_error(&mysql->net);
   mysql->info= 0;
