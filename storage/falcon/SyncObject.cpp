@@ -13,6 +13,8 @@
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
+#include "Engine.h"
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 // SyncObject.cpp: implementation of the SyncObject class.
 //
 //////////////////////////////////////////////////////////////////////
@@ -34,7 +36,6 @@
 #define ASSERT(b)
 #endif
 
-#include "Engine.h"
 #include "SyncObject.h"
 #include "Thread.h"
 #include "Threads.h"
@@ -135,6 +136,16 @@ SyncObject::~SyncObject()
 	if (objectId < MAX_SYNC_OBJECTS)
 		syncObjects[objectId] = NULL;
 #endif
+}
+
+void SyncObject::lockMutex(void)
+{
+	mutex.lock();
+}
+
+void SyncObject::unlockMutex(void)
+{
+	mutex.unlock();
 }
 
 #ifdef FAST_SHARED
@@ -1114,3 +1125,4 @@ void SyncObject::backoff(Thread* thread)
 	
 	thread->backoff += a;
 }
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0

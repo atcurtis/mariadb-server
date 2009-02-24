@@ -147,7 +147,10 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 	syncFlush.setName("Cache::syncFlush");
 	syncDirty.setName("Cache::syncDirty");
 	syncThreads.setName("Cache::syncThreads");
-	syncWait.setName("Cache::syncWait");
+	syncWait.setName("Cache::syncWait"); // this lock is really an event notification
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+	syncWait.ignoreThreadTracking();
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
 	bufferQueue.syncObject.setName("Cache::bufferQueue.syncObject");
 
 	flushBitmap = new Bitmap;
@@ -375,6 +378,7 @@ Bdb* Cache::lockFindBdbForWriteIncrementUseCount(int32 pageNumber, int slot)
 
 Bdb* Cache::fetchPage(Dbb *dbb, int32 pageNumber, PageType pageType, LockType lockType)
 {
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	if (panicShutdown)
 		{
 		Thread *thread = Thread::getThread("Cache::fetchPage");
@@ -382,6 +386,7 @@ Bdb* Cache::fetchPage(Dbb *dbb, int32 pageNumber, PageType pageType, LockType lo
 		if (thread->pageMarks == 0)
 			throw SQLError(RUNTIME_ERROR, "Emergency shut is underway");
 		}
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 
 #ifdef STOP_PAGE
 		if (pageNumber == STOP_PAGE)
@@ -435,11 +440,8 @@ Bdb* Cache::fetchPage(Dbb *dbb, int32 pageNumber, PageType pageType, LockType lo
 				Log::debug("reading page %d/%d\n", bdb->pageNumber, dbb->tableSpaceId);
 #endif
 
-			Priority priority(database->ioScheduler);
-			priority.schedule(PRIORITY_MEDIUM);
 			dbb->readPage(bdb);
 
-			priority.finished();
 #ifdef HAVE_PAGE_NUMBER
 			ASSERT(bdb->buffer->pageNumber == pageNumber);
 #endif
@@ -572,40 +574,43 @@ Bdb* Cache::fakePage(Dbb *dbb, int32 pageNumber, PageType pageType, TransId tran
 	return bdb;
 }
 
-void Cache::flush(int64 arg)
+void Cache::updateFlushBitmap(void)
 {
-	Sync flushLock(&syncFlush, "Cache::flush(1)");
-	Sync dirtyLock(&syncDirty, "Cache::flush(2)");
-	flushLock.lock(Exclusive);
-
-	if (flushing)
-		return;
-
-	syncWait.lock(NULL, Exclusive);
-	//Log::debug(%d: "Initiating flush\n", dbb->deltaTime);
-	flushArg = arg;
-	flushPages = 0;
-	physicalWrites = 0;
-
+	Sync dirtyLock(&syncDirty, "Cache::updateFlushBitmap");
 	dirtyLock.lock(Shared);
+	flushPages = 0;
 	for (Bdb *bdb = firstDirty; bdb; bdb = bdb->nextDirty)
 		{
 		bdb->flushIt = true;
 		flushBitmap->set(bdb->pageNumber);
 		++flushPages;
 		}
-
 	dirtyLock.unlock();
+}
 
-	analyzeFlush();
+void Cache::flush(int64 arg)
+{
+	Sync flushLock(&syncFlush, "Cache::flush(1)");
 
-	flushStart = database->timestamp;
+	flushLock.lock(Exclusive);
+	if (flushing)
+		return;
 	flushing = true;
+	flushStart = database->timestamp;
+	flushArg = arg;
+	physicalWrites = 0;
+
+	syncWait.lock(NULL, Shared); // this lock is really an event notification
+	//Log::debug(%d: "Initiating flush\n", dbb->deltaTime);
+
+	updateFlushBitmap();
 	flushLock.unlock();
 
 	for (int n = 0; n < numberIoThreads; ++n)
 		if (ioThreads[n])
 			ioThreads[n]->wake();
+
+	analyzeFlush();
 }
 
 Bdb* Cache::getFreeBuffer(void)
@@ -952,6 +957,7 @@ void Cache::validateCache(void)
 
 Bdb* Cache::trialFetch(Dbb* dbb, int32 pageNumber, LockType lockType)
 {
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	if (panicShutdown)
 		{
 		Thread *thread = Thread::getThread("Cache::trialFetch");
@@ -959,6 +965,7 @@ Bdb* Cache::trialFetch(Dbb* dbb, int32 pageNumber, LockType lockType)
 		if (thread->pageMarks == 0)
 			throw SQLError(RUNTIME_ERROR, "Emergency shut is underway");
 		}
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 
 	ASSERT (pageNumber >= 0);
 	Bdb *bdb;
@@ -1028,13 +1035,16 @@ void Cache::ioThread(void* arg)
 void Cache::ioThread(void)
 {
 	Sync syncThread(&syncThreads, "Cache::ioThread");
-	syncThread.lock(Shared);
 	Sync flushLock(&syncFlush, "Cache::ioThread");
 	Priority priority(database->ioScheduler);
 	Thread *thread;
 	unsigned char *rawBuffer, *startBuffer, *endBuffer;
 
+	syncThread.lock(Shared);
 	thread = Thread::getThread("Cache::ioThread");
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+	thread->DisableTosser();
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
 	// get a buffer that we can align
 	rawBuffer = new unsigned char[ASYNC_BUFFER_SIZE + DISK_BUFFER_ALIGNMENT];
 
@@ -1059,34 +1069,42 @@ void Cache::ioThread(void)
 			Bdb *dirtyBDB;
 			int	slot = PAGENUM_2_SLOT(pageNumber);
 
+			flushBitmap->clear(pageNumber);
 			// Look for the page to flush.
+			// This page number may exist for multiple dbb(s)... thus while()
 			while ((dirtyBDB = lockFindBdbForWriteIncrementUseCount(pageNumber, slot)) != NULL)
 				{
-				Bdb *bdbList = NULL;
-				UCHAR *curBuf = startBuffer;
+				Bdb *bdbList;
+				UCHAR *curBuf;
 				Dbb *curDBD;
 
+				bdbList = NULL;
+				curBuf = startBuffer;
 				count = 0;
 				curDBD = dirtyBDB->dbb;
 
 				// get linear adjecent neighbors
 				while (curBuf < endBuffer)
 					{
-					++count;
 					dirtyBDB->addRef(Shared  COMMA_ADD_HISTORY);
+					memcpy(curBuf, dirtyBDB->buffer, pageSize);
+					markClean(dirtyBDB);
+					dirtyBDB->flushIt = false;
+					dirtyBDB->isDirty = false;
+					dirtyBDB->release(REL_HISTORY);
+					++count;
 
+					// TODO: fix syncWrite
+					// syncWrite is held for a LONG time, and there
+					// are MANY held!!
 					dirtyBDB->syncWrite.lock(NULL, Exclusive);
 					dirtyBDB->ioThreadNext = bdbList;
 					bdbList = dirtyBDB;
 
 					//ASSERT(!(dirtyBDB->flags & BDB_write_pending));
 					//dirtyBDB->flags |= BDB_write_pending;
-					memcpy(curBuf, dirtyBDB->buffer, pageSize);
+					//memcpy(curBuf, dirtyBDB->buffer, pageSize);
 					curBuf += pageSize;
-					dirtyBDB->flushIt = false;
-					markClean(dirtyBDB);
-					dirtyBDB->isDirty = false;
-					dirtyBDB->release(REL_HISTORY);
 
 					dirtyBDB = lockFindBdbIncrementUseCount(curDBD, dirtyBDB->pageNumber + 1);
 					if (dirtyBDB == NULL)
@@ -1129,7 +1147,7 @@ void Cache::ioThread(void)
 								{
 								//releaseBDB->flags &= ~BDB_write_pending;
 								next = releaseBDB->ioThreadNext;
-								releaseBDB->syncWrite.unlock();
+								releaseBDB->syncWrite.unlock(NULL, Exclusive);
 								releaseBDB->decrementUseCount(REL_HISTORY);
 								}
 
@@ -1163,7 +1181,7 @@ void Cache::ioThread(void)
 					//ASSERT(releaseBDB->flags & BDB_write_pending);
 					//releaseBDB->flags &= ~BDB_write_pending;
 					next = releaseBDB->ioThreadNext;
-					releaseBDB->syncWrite.unlock();
+					releaseBDB->syncWrite.unlock(NULL, Exclusive);
 					releaseBDB->decrementUseCount(REL_HISTORY);
 					}
 
@@ -1171,7 +1189,6 @@ void Cache::ioThread(void)
 				++physicalWrites;
 
 				} // while page number is dirty and in hash list
-			flushBitmap->clear(pageNumber);
 			}
 		else
 			{
@@ -1184,7 +1201,7 @@ void Cache::ioThread(void)
 				flushing = false;
 				flushArg = 0;
 				flushLock.unlock();
-				syncWait.unlock();
+				syncWait.unlock(NULL, Shared); // this lock is really an event notification
 
 				if (writes > 0 && Log::isActive(LogInfo))
 					Log::log(LogInfo, "%d: Cache flush: %d pages, %d writes in %d seconds (%d pps)\n",
@@ -1210,6 +1227,7 @@ void Cache::ioThread(void)
 				break;
 
 			thread->sleep();
+
 			flushLock.lock(Exclusive);
 			}
 		} // for ever
@@ -1219,7 +1237,10 @@ void Cache::ioThread(void)
 
 void Cache::shutdown(void)
 {
+	flush(0x1969196919691969);
+	flushWait();
 	shutdownThreads();
+
 	Sync sync (&syncDirty, "Cache::shutdown");
 	sync.lock (Exclusive);
 
@@ -1330,6 +1351,6 @@ void Cache::closeTraceFile(void)
 
 void Cache::flushWait(void)
 {
-	Sync waitLock(&syncWait, "Cache::flushWait");
-	waitLock.lock(Exclusive);
+	syncWait.lock(NULL, Exclusive); // this lock is really an event notification
+	syncWait.unlock(NULL, Exclusive); // this lock is really an event notification
 }

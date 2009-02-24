@@ -18,6 +18,11 @@
 
 #include "SyncObject.h"
 #include "Queue.h"
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#include "QueueTracked.h"
+#else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#define QueueTracked Queue
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
 
 class Transaction;
 class Database;
@@ -60,7 +65,7 @@ public:
 	int				rolledBack;
 	int				priorCommitted;
 	int				priorRolledBack;
-	Queue<Transaction>	activeTransactions;
+	QueueTracked<Transaction>	activeTransactions;
 	Queue<Transaction>	committedTransactions;
 };
 

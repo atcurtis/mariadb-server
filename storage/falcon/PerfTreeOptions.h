@@ -1,22 +1,53 @@
 /////////////////////////////////////////////////////////////////////
 // Implementation(s) are in DeferredIndex.{cpp,h}
 /////////////////////////////////////////////////////////////////////
-// 0 == use one alloc for each memory request instead of requesting a large block and controling it in DeferredIndex.cpp
-// 1 == get 1 large block from memory manager, split it into smaller chuncks in DeferredIndex.cpp ONLY FOR "THIS" DI to satisfy DI memory requests
+// 0: use one alloc for each memory request instead of requesting a large block and controling it in DeferredIndex.cpp
+// 1: get 1 large block from memory manager, split it into smaller chuncks in DeferredIndex.cpp ONLY FOR "THIS" DI to satisfy DI memory requests
 #define PERFORMANCE_TREE_USE_SPECIALIZED_MEMORY_MANAGER_FOR_DI 0
 
 /////////////////////////////////////////////////////////////////////
 // Implementation(s) are in MemMgr*.{cpp,h} , MemoryManager.h
 /////////////////////////////////////////////////////////////////////
-// 0 == standard system malloc/free new/delete
-// 1 == version 1 of falcon memory manager (large/small blocks)
+// 0: standard system malloc/free new/delete
+// 1: version 1 of falcon memory manager (large/small blocks)
 #define PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
 
-// 0 == Do NOT collect statistics
-// 1 == use non-atomic variables to keep approximate stats
-// 2 == use atomic variables to keep exact stats
+// 0: Do NOT collect statistics
+// 1: use non-atomic variables to keep approximate stats
+// 2: use atomic variables to keep exact stats
 #define PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS 0
 
 // 0: do NOT increment the database age group
 // 1: DO increment the database age group
 #define PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE 0
+
+// 0: use CAS for SyncObject
+// 1: use atomic for SyncObject with Readers having precedence
+#define PERFORMANCE_TREE_SYNC_OBJECT_VERSION 1
+
+// 0: do NOT keep track of call counts
+// 1: DO keep track of call counts  {shared,exclusive,collision,wait,active}
+#define PERFORMANCE_TREE_SYNC_OBJECT_STATS 0
+
+// 0: No Debug
+// 1: implement history tracking array (SyncObject Names and Caller Names)
+// 2: implement history tracking array (above + lock state info)
+#define PERFORMANCE_TREE_SYNC_OBJECT_DEBUG 0
+
+// 0: Thread does NOT track locks
+// >0: Thread tracks <value> locks via array (32 is a good value)
+#define PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS 0
+
+// Some other options.  These are boolean #ifdef options.
+//#define PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
+//#define PERFORMANCE_TREE_THREAD_IMPLEMENT_LICENSE_WAKEUP
+//#define PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
+
+//#define TRACE_SYNC_OBJECTS
+
+#if 0
+TODO:
+- create event notification object based on SyncObject and use it instead of
+  Cache.cpp :: syncWait
+  Transaction.cpp :: syncIsActive
+#endif

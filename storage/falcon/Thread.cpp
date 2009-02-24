@@ -104,21 +104,34 @@ void Thread::init(const char *desc)
 	//printf ("Thread::init %s %x\n", desc, this);
 	description = desc;
 	useCount = 1;
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	activeLocks = 0;
 	locks = NULL;
 	lockPending = NULL;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	syncWait = NULL;
 	lockType = None;
 	defaultTimeZone = NULL;
-	javaThread = NULL;
 	threadId = 0;
 	threadBarn = NULL;
 	where = NULL;
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	pageMarks = 0;
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	lockGranted = false;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	prior = NULL;
 	next = NULL;
 	random = rand();
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+	for (int Loop = 0; Loop < PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS; Loop ++) {
+		HeldLocks[Loop] = NULL;
+	}
+	HeldIndex = 0;
+	HeldIndexMax = 0;
+	HeldDoesToss = 1;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
 }
 
 Thread::~Thread()
@@ -128,11 +141,15 @@ Thread::~Thread()
 #endif
 
 	ASSERT(useCount == 0);
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	ASSERT(activeLocks == 0);
 	ASSERT(!lockPending);
 	ASSERT(!locks);
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	ASSERT(!threadBarn);
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	ASSERT(!pageMarks);
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	
 	if (threadBarn)
 		setThreadBarn (NULL);
@@ -159,8 +176,10 @@ void Thread::thread()
 		{
 		while (!shutdownInProgress)
 			{
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 			locks = NULL;
 			lockPending = NULL;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 
 			if (function)
 				{
@@ -168,8 +187,9 @@ void Thread::thread()
 
 				if (!shutdownInProgress)
 					{
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 					ASSERT (locks == NULL);
-					ASSERT (javaThread == NULL);
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 					}
 
 				function = NULL;
@@ -181,10 +201,12 @@ void Thread::thread()
 			if (shutdownInProgress)
 				break;
 
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 			/***
 			if (activeLocks)
 				activeLocks = 0;
 			***/
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 
 			description = "sleeping";
 			//ASSERT (threadBarn == NULL);
@@ -294,16 +316,19 @@ void Thread::setThread(Thread * thread)
 
 void Thread::grantLock(SyncObject *lock)
 {
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	ASSERT (!lockGranted);
 	ASSERT (!lockPending || lockPending->syncObject == lock);
 	lockGranted = true;
 	lockPending = NULL;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 
 	wake();
 }
 
 void Thread::validateLocks()
 {
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	Thread *thread = getThread("Thread::validateLocks");
 
 	if (thread->locks)
@@ -312,7 +337,7 @@ void Thread::validateLocks()
 		for (Sync *sync = thread->locks; sync; sync = sync->prior)
 			LOG_DEBUG ("   %s\n", sync->location);
 		}
-
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 }
 
 void Thread::createThread(void (*fn)(void *), void *arg)
@@ -374,6 +399,7 @@ void Thread::release()
 		delete this;
 }
 
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 void Thread::setLock(Sync *sync)
 {
 	ASSERT (sync != locks);
@@ -414,13 +440,14 @@ void Thread::findLocks(LinkedList &threads, LinkedList &syncObjects)
 
 void Thread::print()
 {
+
 #ifdef STORAGE_ENGINE
-	LOG_DEBUG ("  Thread %p (%d) sleep=%d, grant=%d, locks=%d, who %d, parent=%p\n",
-				this, threadId, sleeping, lockGranted, activeLocks, lockGranted, threadBarn);
+	LOG_DEBUG ("  Thread %p (%d) sleep=%d, locks=%d, parent=%p\n",
+				this, threadId, sleeping, activeLocks, threadBarn);
 #else
-	LOG_DEBUG ("  Thread %p (%d) sleep=%d, grant=%d, locks=%d, who %d, javaThread %p\n"
+	LOG_DEBUG ("  Thread %p (%d) sleep=%d, locks=%d\n"
 			   "      prior=%p, next=%p, parent=%p\n",
-				this, threadId, sleeping, lockGranted, activeLocks, lockGranted, javaThread,
+				this, threadId, sleeping, activeLocks,
 				prior, next, threadBarn);
 #endif
 
@@ -436,7 +463,7 @@ void Thread::print(int level)
 {
 	marked = true;
 	LOG_DEBUG ("%*sThread %d (%x) sleeping=%d, granted=%d, locks=%d, who %d\n", level * 2, "", 
-				threadId, this, sleeping, lockGranted, activeLocks, lockGranted);
+				threadId, this, sleeping, xlockGranted, activeLocks, xlockGranted);
 	Sync *sync;
 	++level;
 
@@ -459,7 +486,6 @@ void Thread::print(int level)
 		}
 }
 ***/
-
 void Thread::print(const char *label)
 {
 	LOG_DEBUG ("%s %x (%d), type %d; %s\n", label, this, threadId, lockType, getWhere()); 
@@ -472,6 +498,11 @@ const char* Thread::getWhere()
 
 	return "";
 }
+#else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
+void Thread::print(void)
+{
+}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 
 void Thread::setTimeZone(const TimeZone *timeZone)
 {
@@ -523,3 +554,56 @@ void Thread::unlockExitMutex(void)
 {
 	exitMutex.unlock();
 }
+
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+// ThreadTosser is here to allow a debugger break point to be set easily
+void ThreadTosser(void *Lock)
+{
+	FATAL("Tosser %p",Lock);
+}
+
+void Thread::DisableTosser(void)
+{
+	HeldDoesToss = 0;
+}
+void Thread::TakeLock(SyncObject *Lock)
+{
+	int EndIndex;
+
+	EndIndex = HeldIndex > PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS ? PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS:HeldIndex;
+
+	if (HeldDoesToss == 1) {
+		for (int Loop = 0; Loop < EndIndex; Loop ++) {
+			if (HeldLocks[Loop] == Lock) {
+				ThreadTosser(Lock);
+			}
+		}
+	} // OK to toss
+
+	if (HeldIndex < PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS) {
+		HeldLocks[HeldIndex] = Lock;
+	} else {
+		if (HeldDoesToss == 1) {
+			ThreadTosser((void *)PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS);
+		} // OK to toss
+	}
+	HeldIndex ++;
+	if (HeldIndex > HeldIndexMax) {
+		Log::log ("Thread::TakeLock: %p (Held=%d > Max=%d)\n", threadId,HeldIndex,PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS);
+		HeldIndexMax = HeldIndex;
+	}
+}
+
+void Thread::ReleaseLock(SyncObject *Lock)
+{
+	HeldIndex --;
+	if (HeldIndex < PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS) {
+		for (int Loop = HeldIndex-1; Loop >= 0; Loop --) {
+			if (HeldLocks[Loop] == Lock) {
+				HeldLocks[Loop] = HeldLocks[HeldIndex];
+			}
+		}
+		HeldLocks[HeldIndex] = NULL;
+	}
+}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0

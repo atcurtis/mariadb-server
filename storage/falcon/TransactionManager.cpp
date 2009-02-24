@@ -101,11 +101,11 @@ Transaction* TransactionManager::findOldest(void)
 	Sync sync (&activeTransactions.syncObject, "TransactionManager::findOldest");
 	sync.lock (Shared);
 	Transaction *oldest = NULL;
-	
+
 	for (Transaction *transaction = activeTransactions.first; transaction; transaction = transaction->next)
 		if (transaction->isActive() && (!oldest || transaction->transactionId < oldest->transactionId))
 			oldest = transaction;
-	
+
 	return oldest;
 }
 

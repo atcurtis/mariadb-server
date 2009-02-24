@@ -369,6 +369,8 @@ falcon_sources= Agent.cpp Alias.cpp \
 		Synchronize.cpp \
 		SyncHandler.cpp \
 		SyncObject.cpp\
+		SyncObjectV2Atomic.cpp\
+		SyncObjectTracked.cpp\
 		SyncTest.cpp\
 		SyncWait.cpp\
 		Syntax.cpp\

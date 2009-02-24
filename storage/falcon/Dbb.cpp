@@ -267,6 +267,7 @@ void Dbb::reallocPage(int32 pageNumber)
 
 Bdb* Dbb::handoffPage(Bdb * bdb, int32 pageNumber, PageType pageType, LockType lockType)
 {
+	ASSERT(bdb->pageNumber != pageNumber);
 	Bdb *newBdb = fetchPage (pageNumber, pageType, lockType);
 	BDB_HISTORY(newBdb);
 	bdb->release(REL_HISTORY);

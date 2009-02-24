@@ -275,6 +275,8 @@ SET(FALCON_SOURCES
 		Synchronize.cpp
 		SyncHandler.cpp
 		SyncObject.cpp
+		SyncObjectV2Atomic.cpp
+		SyncObjectTracked.cpp
 		SyncTest.cpp
 		SyncWait.cpp
 		Syntax.cpp

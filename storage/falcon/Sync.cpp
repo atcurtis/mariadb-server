@@ -39,13 +39,17 @@ Sync::Sync(SynchronizationObject *obj, const char *fromWhere)
 	syncObject = obj;
 	location = fromWhere;
 	prior = NULL;
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	marked = NULL;
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 }
 
 Sync::~Sync()
 {
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	if (marked)
 		Log::log("Sync::~Sync: %s\n", marked);
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 		
 	if (syncObject && state != None)
 		syncObject->unlock(this, state);
@@ -113,9 +117,11 @@ void Sync::print(const char *label)
 			   label, location, state, request, syncObject);
 }
 
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 void Sync::mark(const char* text)
 {
 	marked = text;
 	
 	Log::debug("Sync::mark %s\n", marked);
 }
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING

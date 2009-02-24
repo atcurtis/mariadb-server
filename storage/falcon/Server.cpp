@@ -242,8 +242,6 @@ void Server::agentLoop()
 		}
 	catch (...)
 		{
-		ASSERT (thread->javaThread == NULL);
-		
 		try
 			{
 			if (connection)

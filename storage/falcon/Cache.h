@@ -106,7 +106,7 @@ protected:
 	Bdb*		findBdb(Dbb* dbb, int32 pageNumber);
 	Bdb*		lockFindBdbIncrementUseCount(Dbb* dbb, int32 pageNumber);
 	Bdb*		lockFindBdbForWriteIncrementUseCount(int32 pageNumber, int slot);
-
+	void		updateFlushBitmap(void);
 	int64		flushArg;
 	Bdb			*bdbs;
 	Bdb			*endBdbs;
@@ -121,7 +121,6 @@ protected:
 	SectorCache	*sectorCache;
 	SyncObject	syncFlush;
 	SyncObject	syncDirty;
-	SyncObject	syncThreads;
 	SyncObject	syncWait;
 	time_t		flushStart;
 	int			flushPages;
@@ -134,6 +133,8 @@ protected:
 	int			numberHunks;
 	int			numberIoThreads;
 	volatile uint64 bufferAge;
+
+	SyncObject	syncThreads;
 
 public:
 	void flushWait(void);

@@ -1896,18 +1896,21 @@ int Table::retireRecords(RecordScavenge *recordScavenge)
 		// Get an exclusive lock only if there are empty leaf nodes. Find and
 		// delete the empty nodes using the stored record numbers as identifiers.
 
+		syncObj.unlock();
 		if (emptySections->count > 0)
 			{
-			syncObj.unlock();
 			syncObj.lock(Exclusive);
 
 			for (int sectionNumber = 0; (sectionNumber = emptySections->nextSet(0)) >= 0;)
 				{
 				int recordNumber = sectionNumber * RECORD_SLOTS;
+				// Strange to do an "unlock(); lock();" combination but this
+				// is to allow other threads some time slice to operate
+				syncObj.unlock();
+				syncObj.lock(Exclusive);
 				records->retireSections(this, recordNumber);
 				emptySections->clear(sectionNumber);
 				}
-				
 			}
 		}
 	

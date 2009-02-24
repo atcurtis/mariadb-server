@@ -81,6 +81,7 @@ static  int getLinuxVersion();
 #include "Engine.h"
 #include <string.h>
 #include <errno.h>
+#include <PerfTreeOptions.h>
 #include "IOx.h"
 #include "BDB.h"
 #include "Hdr.h"
@@ -315,17 +316,18 @@ void IO::validateChecksum(Page *page, size_t pageSize, int64 fileOffset)
 
 bool IO::trialRead(Bdb *bdb)
 {
-	Sync sync (&syncObject, "IO::trialRead");
-	sync.lock (Exclusive);
+	if (fatalError)
+		FATAL ("can't continue after fatal error");
 
-	seek (bdb->pageNumber);
-	int length = ::read (fileId, bdb->buffer, pageSize);
+	SEEK_OFFSET offset = (int64) bdb->pageNumber * pageSize;
+	int length = pread (offset, pageSize, (UCHAR *)bdb->buffer);
 
 	if (length != pageSize)
+		{
 		return false;
+		}
 
 	++reads;
-
 	return true;
 }
 

@@ -446,7 +446,7 @@ void SerialLog::overflowFlush(void)
 	SerialLogBlock *flushBlock = writeBlock;
 	createNewWindow();
 
-	mutex.lock();
+	lockMutex();
 	
 	try
 		{
@@ -456,13 +456,13 @@ void SerialLog::overflowFlush(void)
 	catch (SQLException& exception)
 		{
 		setWriteError(exception.getSqlcode(), exception.getText());
-		mutex.unlock();
+		unlockMutex();
 		throw;
 		}	
 		
 	//ASSERT(flushWindow->validate(flushBlock));
 	++physicalFlushes;
-	mutex.unlock();		
+	unlockMutex();
 	
 	highWaterBlock = flushBlock->blockNumber;
 	ASSERT(writer || !srlQueue);
@@ -552,7 +552,7 @@ uint64 SerialLog::flush(bool forceNewWindow, uint64 commitBlockNumber, Sync *cli
 
 	// Everything is ready to go.  Release the locks and start writing
 
-	mutex.lock();
+	lockMutex();
 	syncPtr->unlock();
 	//Log::debug("Flushing log block %d, read block %d\n", (int) flushBlock->blockNumber, (int) flushBlock->readBlockNumber);
 
@@ -564,13 +564,13 @@ uint64 SerialLog::flush(bool forceNewWindow, uint64 commitBlockNumber, Sync *cli
 	catch (SQLException& exception)
 		{
 		setWriteError(exception.getSqlcode(), exception.getText());
-		mutex.unlock();
+		unlockMutex();
 		throw;
 		}
 			
 	//ASSERT(flushWindow->validate(flushBlock));
 	++physicalFlushes;
-	mutex.unlock();
+	unlockMutex();
 	
 	// We're done.  Wake up anyone who got flushed and pick the next writer
 

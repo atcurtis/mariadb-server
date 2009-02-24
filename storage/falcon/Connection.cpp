@@ -546,7 +546,9 @@ Clob* Connection::genHTML(TemplateContext *context, int32 genHeaders)
 		sessionManager->execute (this, application, context, &stream);
 #endif
 
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 		ASSERT (thread->activeLocks == 0);
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 		}
 	catch (SQLException &exception)
 		{

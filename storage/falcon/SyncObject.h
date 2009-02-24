@@ -20,6 +20,8 @@
 #if !defined(AFX_SYNCOBJECT_H__59333A53_BC53_11D2_AB5E_0000C01D2301__INCLUDED_)
 #define AFX_SYNCOBJECT_H__59333A53_BC53_11D2_AB5E_0000C01D2301__INCLUDED_
 
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
+
 #if _MSC_VER >= 1000
 #pragma once
 #endif // _MSC_VER >= 1000
@@ -57,45 +59,62 @@ class SyncObject : public SynchronizationObject
 public:
 	SyncObject();
 	virtual ~SyncObject();
+	void			lockMutex(void); // used in SerialLog.cpp
+	void			unlockMutex(void); // used in SerialLog.cpp
+	virtual void	lock (Sync *sync, LockType type, int timeout = 0);
+	virtual void	unlock (Sync *sync, LockType type);
+	void		unlock(void);
+	void		downGrade (LockType type);
+	bool		ourExclusiveLock(void); // used in Transaction.cpp
+	inline Thread*	getExclusiveThread()
+		{ return exclusiveThread; };
 
+#ifdef TRACE_SYNC_OBJECTS
+	void		setName(const char* name);
+	const char*	getName(void);
+	int			getCollisionCount(void);
+	const char*	getLocation(void);
+
+	// getSyncInfo() is used in StorageHandler.cpp for debugging
+	static void		getSyncInfo(InfoTable* infoTable);
+
+	// analyze() and dump() are used in Database.cpp for debugging
+	static void		analyze(Stream* stream);
+	static void		dump(void);
+#else // TRACE_SYNC_OBJECTS
+	inline void		setName(const char* name) {};
+
+	// getSyncInfo() is used in StorageHandler.cpp for debugging
+	static void		getSyncInfo(InfoTable* infoTable) {};
+
+	// analyze() and dump() are used in Database.cpp for debugging
+	static void		analyze(Stream* stream) {};
+	static void		dump(void) {};
+#endif // TRACE_SYNC_OBJECTS
+
+protected:
+	Mutex					mutex;
+
+private:
 	void		print();
 	void		stalled(Thread *thread);
 	void		printEvents(int level);
 	void		postEvent (Thread *thread, const char *what, Thread *granting);
-	void		downGrade (LockType type);
 	bool		isLocked();
 	void		sysServiceFailed(const char* server, int code);
 	void		bumpWaiters(int delta);
 	void		grantLocks(void);
-	//void		assertionFailed(void);
 	int			getState(void);
-	int			getCollisionCount(void);
 	void		validate(LockType lockType);
-	void		unlock(void);
-	bool		ourExclusiveLock(void);
 	void		frequentStaller(Thread *thread, Sync *sync);
-	void		setName(const char* name);
-	const char*	getName(void);
-	const char*	getLocation(void);
 	void		timedout(int timeout);
 	void		backoff(Thread* thread);
 
-	virtual void	unlock (Sync *sync, LockType type);
-	virtual void	lock (Sync *sync, LockType type, int timeout = 0);
 	virtual void	findLocks (LinkedList &threads, LinkedList& syncObjects);
 
-	static void		analyze(Stream* stream);
-	static void		getSyncInfo(InfoTable* infoTable);
-	static void		dump(void);
-
-	inline Thread*	getExclusiveThread()
-		{ return exclusiveThread; };
-
-protected:
 	void			wait(LockType type, Thread *thread, Sync *sync, int timeout);
 
 	int32					monitorCount;
-	Mutex					mutex;
 	Thread					*volatile queue;
 	Thread					*volatile exclusiveThread;
 	volatile INTERLOCK_TYPE	readers;
@@ -114,5 +133,123 @@ protected:
 	const char*			name;
 #endif
 };
+#else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
+
+/*********************************************************************/
+/*********************************************************************/
+#  if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+
+#include "SynchronizationObject.h"
+#include "Mutex.h"
+#include "atomic64.h"
+
+class Thread;
+class InfoTable;
+
+#if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+// MAX_HISTORY defines a ring buffer, (0x01 << 5) --> 32 slots
+#  define MAX_HISTORY (0x01 << 6)
+#  define HISTORY_MASK (MAX_HISTORY - 1)
+typedef struct _sync_history_s {
+	char	whatFunction;
+	const char*	callerLocation;
+	Thread *callerThread;
+#if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
+	Thread *exclusiveThread;
+	Thread *waitingThread;
+	int shareCount;
+	int activeCount;
+	LockType lType;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
+} sync_history_t;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+
+class SyncObject : public SynchronizationObject
+{
+public:
+					SyncObject();
+	virtual			~SyncObject();
+	void			lockMutex(void); // used in SerialLog.cpp
+	void			unlockMutex(void); // used in SerialLog.cpp
+	virtual void	lock(Sync *curSync, LockType lType, int timeOutMiliSeconds=0);
+	void 			downGrade(LockType lType);
+	void			unlock(Sync *curSync, LockType lType);
+	// unlock(void) is used in SerialLog near line 1566
+	void 			unlock(void);
+
+	bool 			ourExclusiveLock(void); // used in Transaction.cpp
+	inline Thread*	getExclusiveThread(void)
+		{ return ExclusiveThread; };
+
+#if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+	void 			setName(const char* string);
+	const char*		getName(void);
+	const char*		getLocation(void);
+#else // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+	inline void 	setName(const char* string) {};
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+
+	// getSyncInfo() is used in StorageHandler.cpp for debugging
+	static void 	getSyncInfo(InfoTable* infoTable) {};
+
+	// analyze() and dump() are used in Database.cpp for debugging
+	static void 	analyze(Stream* stream) {};
+	static void		dump(void) {};
+
+#ifdef TRACE_SYNC_OBJECTS
+	int 			getCollisionCount(void);
+#endif // TRACE_SYNC_OBJECTS
+#if PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+	void ignoreThreadTracking(void);
+#endif // PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+
+private:
+	virtual void 	findLocks (LinkedList &threads, LinkedList &syncObjects);
+	inline int 		lockShared(Thread *curThread, Sync *curSync);
+	inline int 		lockExclusive(Thread *curThread, Sync *curSync);
+	int 		lockSharedContended(Thread *curThread, Sync *curSync, int timeOutMiliSeconds);
+	int 		lockExclusiveContended(Thread *curThread, Sync *curSync, int timeOutMiliSeconds);
+	void 		grantNextLock(Thread *curThread, LockType allowed);
+	void 		appendToQueue(Sync *curSync, LockType lType, Thread *curThread);
+	void 		prefixToQueue(Sync *curSync, LockType lType, Thread *curThread);
+	void 		removeFromQueue(Thread *curThread);
+
+
+protected: // some protection
+	Mutex			queueMutex;
+	atomic64_t		threadsSharing;
+
+private: // maximum protection
+	Thread			*ExclusiveThread;
+	int				ExclusiveRepeat;
+	Thread			*waitingQueue;
+#if PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+	int				ThreadLockTracking;
+#endif // PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+
+#if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
+	atomic64_t			sharedCallCount;
+	atomic64_t			exclusiveCallCount;
+	atomic64_t			waitCallCount;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
+
+#if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1 || defined(TRACE_SYNC_OBJECTS)
+	atomic64_t			collisionCallCount;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1 || defined(TRACE_SYNC_OBJECTS)
+
+#if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+	char*			givenName;
+protected: // some protection
+	atomic64_t			curHistSlot;
+	sync_history_t	HistoryArray[MAX_HISTORY];
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+#if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
+	atomic64_t			activeCount;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
+};
+#  else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#    error No Sync Object Implementation Chosen
+#  endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 
 #endif // !defined(AFX_SYNCOBJECT_H__59333A53_BC53_11D2_AB5E_0000C01D2301__INCLUDED_)

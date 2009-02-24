@@ -94,25 +94,41 @@ public:
 	Thread			*prior;				// next thread in "thread barn"
 	Thread			*queue;				// next thread in wait que (see SyncObject)
 	Thread			*srlQueue;			// serial log queue
-	LockType		lockType;			// requested lock type (see SyncObject)
 	LockType		wakeupType;			// used by SerialLog::flush
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
+	volatile bool   lockGranted;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	
-	volatile bool	lockGranted;
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_LICENSE_WAKEUP
 	volatile bool	licenseWakeup;
-	volatile int32	activeLocks;
-	Sync			*locks;
-	Sync			*lockPending;
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_LICENSE_WAKEUP
 	SyncWait		*syncWait;
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	bool			marked;
 	int				pageMarks;
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	int				eventNumber;		// for debugging
 	int				random;
 	int				backoff;
 	const char		*description;
 	const char		*where;
 	const TimeZone	*defaultTimeZone;
-	JavaThread		*javaThread;
 	uint64			commitBlockNumber;
+
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
+	volatile int32	activeLocks;
+	Sync			*locks;
+	Sync			*lockPending;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+	void			TakeLock(SyncObject *Lock);
+	void			ReleaseLock(SyncObject *Lock);
+	void			DisableTosser(void);
+	int				HeldDoesToss;
+	int				HeldIndex;
+	int				HeldIndexMax;
+	SyncObject		*HeldLocks[PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS];
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
 
 protected:
 	static void setThread (Thread *thread);

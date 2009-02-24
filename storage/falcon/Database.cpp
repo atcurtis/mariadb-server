@@ -461,7 +461,6 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	timestamp = time (NULL);
 	tickerThread = NULL;
 	scavengerThread = NULL;
-	scavengerThreadSleeping = 0;
 	serialLog = NULL;
 	pageWriter = NULL;
 	zombieTables = NULL;
@@ -1204,9 +1203,6 @@ CompiledStatement* Database::getCompiledStatement(Connection *connection, const 
 
 CompiledStatement* Database::compileStatement(Connection *connection, JString sqlString)
 {
-	Sync syncDDL(&syncSysDDL, "Database::compileStatement(1)");
-	syncDDL.lock(Shared);
-	
 	CompiledStatement *statement = new CompiledStatement (connection);
 
 	try
@@ -1907,32 +1903,30 @@ void Database::scavengerThreadMain(void)
 {
 	Thread *thread = Thread::getThread("Database::scavengerThreadMain");
 
-	scavengerThreadSleeping = 1;
 	thread->sleep(1000);
-	scavengerThreadSleeping = 0;
 	while (!thread->shutdownInProgress)
 		{
-		// forceRecordScavenge();
-		scavenge();
+		try {
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 		if (MemMgrGetRecordPoolSize() < recordScavengeThreshold)
 			{
-			scavengerThreadSleeping = 1;
 			thread->sleep();
-			scavengerThreadSleeping = 0;
 			}
 #else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
 #  if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 		if (recordManager.activeMemory < recordScavengeThreshold)
 			{
-			scavengerThreadSleeping = 1;
 			thread->sleep();
-			scavengerThreadSleeping = 0;
 			}
 #  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 #    warning Need to code a scavenge method
 #  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
+		} catch (SQLException &exception) {
+			Log::log("Falcon Scavenger Catch\n");
+		}
+		// forceRecordScavenge();
+		scavenge();
 		}
 }
 
@@ -1949,7 +1943,7 @@ void Database::scavengerThreadWakeup(void)
 
 void Database::scavengerCheck(void)
 {
-	if  (scavengerThreadSleeping)
+	if  (scavengerThread->isSleeping())
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 		if (MemMgrGetRecordPoolSize() >= recordScavengeThreshold)
 			{

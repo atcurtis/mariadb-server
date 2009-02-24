@@ -25,6 +25,11 @@
 #endif // _MSC_VER >= 1000
 
 #include "SyncObject.h"
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#include "SyncObjectTracked.h"
+#else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#define SyncObjectTracked SyncObject
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
 
 #define ODS_VERSION1		1
 #define ODS_VERSION2		2		// Fixed numeric index sign problem, 1/22/2002
@@ -139,7 +144,6 @@ public:
 	const char*		getSymbol (const char *string);
 	Role*			findRole (const WCString *schema, const WCString *roleName);
 	PreparedStatement* prepareStatement (Connection *connection, const WCString *sqlStr);
-	CompiledStatement* compileStatement (Connection *connection, JString sqlString);
 	CompiledStatement* getCompiledStatement (Connection *connection, const WCString *sqlString);
 	void			rebuildIndexes();
 	void			removeFromInversion (InversionFilter *filter, Transaction *transaction);
@@ -268,13 +272,13 @@ public:
 	Java				*java;
 	Applications		*applications;
 	SyncObject			syncObject;
-	SyncObject			syncTables;
+	SyncObjectTracked	syncTables;
 	SyncObject			syncStatements;   // exclusive lock ok only if syncTables not exclusive
 	SyncObject			syncAddStatement;
 	SyncObject			syncResultSets;
 	SyncObject			syncConnectionStatements;
 	SyncObject			syncScavenge;
-	SyncObject			syncSysDDL;
+	SyncObjectTracked	syncSysDDL;
 	PriorityScheduler	*ioScheduler;
 	Threads				*threads;
 	Scheduler			*scheduler;
@@ -296,7 +300,6 @@ public:
 	SearchWords			*searchWords;
 	Thread				*tickerThread;
 	Thread				*scavengerThread;
-	int					scavengerThreadSleeping;
 	PageWriter			*pageWriter;
 	PreparedStatement	*updateCardinality;
 	time_t				startTime;
@@ -320,6 +323,8 @@ public:
 	int64				lastRecordMemory;
 	time_t				creationTime;
 	volatile time_t		lastScavenge;
+private:
+	CompiledStatement* compileStatement (Connection *connection, JString sqlString);
 };
 
 #endif // !defined(AFX_DATABASE_H__5EC961D1_A406_11D2_AB5B_0000C01D2301__INCLUDED_)

@@ -158,8 +158,10 @@ void Transaction::initialize(Connection* cnct, TransId seq)
 	blockingRecord = NULL;
 	thread = Thread::getThread("Transaction::initialize");
 	syncIsActive.lock(NULL, Exclusive);
+	{
 	Transaction *oldest = transactionManager->findOldest();
 	oldestActive = (oldest) ? oldest->transactionId : transactionId;
+	}
 	int count = transactionManager->activeTransactions.count;
 	
 	if (count > statesAllocated)
@@ -206,7 +208,7 @@ Transaction::~Transaction()
 		ASSERT(false);
 		
 		if (syncIsActive.ourExclusiveLock())
-			syncIsActive.unlock();
+			syncIsActive.unlock(NULL, Exclusive);
 		}
 
 	if (inList)
@@ -315,7 +317,7 @@ void Transaction::commit()
 	syncCommitted.unlock();
 	syncActiveTransactions.unlock();
 	
-	syncIsActive.unlock(); // signal waiting transactions
+	syncIsActive.unlock(NULL, Exclusive); // signal waiting transactions
 
 	database->commit(this);
 
@@ -374,7 +376,7 @@ void Transaction::commitNoUpdates(void)
 	writePending = false;
 	state = Available;
 	syncActiveTransactions.unlock();
-	syncIsActive.unlock();
+	syncIsActive.unlock(NULL, Exclusive);
 	release();
 }
 
@@ -467,7 +469,7 @@ void Transaction::rollback()
 	transactionManager->activeTransactions.remove(this);
 	syncActiveTransactions.unlock();
 	state = RolledBack;
-	syncIsActive.unlock();
+	syncIsActive.unlock(NULL, Exclusive);
 	release();
 }
 
@@ -1044,15 +1046,16 @@ State Transaction::waitForTransaction(Transaction *transaction, TransId transId,
 
 	if (!(*deadlock))
 		{
+		syncActiveTransactions.unlock();
 		try
 			{
-			syncActiveTransactions.unlock();
 			transaction->waitForTransaction();
 			}
 		catch(...)
 			{
 			if (!COMPARE_EXCHANGE_POINTER(&waitingFor, transaction, NULL))
 				FATAL("waitingFor was not %p",transaction);
+			transaction->release(); // bug fix
 			throw;
 			}
 		}

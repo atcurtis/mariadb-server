@@ -318,7 +318,9 @@ Bdb* IndexRootPage::findInsertionLeaf(Dbb *dbb, int32 indexId, IndexKey *indexKe
 		// the same level.
 		
 		ASSERT((page->level == level - 1) || (pageNumber == nextPage));
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 		ASSERT(page->level > 0 || bdb->lockType == Exclusive);
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 
 		if (dbb->debug & (DEBUG_PAGES | DEBUG_FIND_LEAF))
 			page->printPage (bdb, false);

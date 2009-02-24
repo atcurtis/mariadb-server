@@ -92,11 +92,15 @@ public:
 	Bdb				*nextDirty;
 	Bdb				*priorDirty;
 	Bdb				*ioThreadNext;
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	Thread			*markingThread;
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	SyncObject		syncObject;
 	SyncObject		syncWrite;
 	time_t			lastMark;
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	LockType		lockType;
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 #ifdef CHECK_STALLED_BDB
 	int		stallCount;
 #endif // CHECK_STALLED_BDB
