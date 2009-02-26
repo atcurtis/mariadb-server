@@ -27,6 +27,7 @@ INCLUDES= -I$(top_srcdir)/include -I$(top_builddir)/include \
 
 falcon_headers= Agent.h Alias.h Application.h \
 		AsciiBlob.h \
+		atomic64.h atomic64-x86_64.h \
 		BackLog.h \
 		BDB.h \
 		BigInt.h \
@@ -102,9 +103,11 @@ falcon_headers= Agent.h Alias.h Application.h \
 		PageInventoryPage.h PagePrecedence.h PageType.h PageWriter.h \
 		Parameter.h Parameters.h PreparedStatement.h PrettyPrint.h \
 		Priority.h \
+		PerfTreeOptions.h \
 		PriorityScheduler.h \
 		Privilege.h PrivilegeObject.h PrivType.h Properties.h \
-		Protocol.h PStatement.h Queue.h QueryString.h RecordGroup.h \
+		Protocol.h PStatement.h QueueTracked.h Queue.h QueryString.h \
+		RecordGroup.h \
 		Record.h RecordLeaf.h \
 		RecordLocatorPage.h \
 		RecordSection.h \
@@ -187,6 +190,7 @@ falcon_headers= Agent.h Alias.h Application.h \
 		Synchronize.h \
 		SyncHandler.h \
 		SyncObject.h \
+		SyncObjectTracked.h \
 		SyncTest.h \
 		SyncWait.h \
 		Syntax.h \
