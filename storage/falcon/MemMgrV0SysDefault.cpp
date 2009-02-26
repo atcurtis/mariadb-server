@@ -203,13 +203,21 @@ void MemMgr::release(void* releaseMemAddr)
 /* ******* ******* ******* */
 void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted)
 {
+#ifdef MEM_DEBUG
+	return (pool->allocate(Wanted, NULL, 0));
+#else // MEM_DEBUG
 	return (pool->allocate(Wanted));
+#endif // MEM_DEBUG
 }
 
 /* ******* ******* ******* */
 void MemMgrPoolRelease(MemMgr *pool, void *releaseMemAddr)
 {
+#ifdef MEM_DEBUG
+	pool->release(releaseMemAddr,NULL,0);
+#else // MEM_DEBUG
 	pool->release(releaseMemAddr);
+#endif // MEM_DEBUG
 }
 
 
