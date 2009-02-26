@@ -28,7 +28,7 @@
 #include "SynchronizationObject.h"
 #include "Mutex.h"
 #include "SyncObject.h"
-#include "atomic64.h"
+#include "atomicfast.h"
 
 #define SYNCOBJECT_TRACKED_MAX_TRACKED 32
 

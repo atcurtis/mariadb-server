@@ -54,10 +54,10 @@
 /*********************************************************************/
 
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
-#  define STATS_INC(_var_)	atomic64_inc(&(_var_))
-#  define STATS_DEC(_var_)	atomic64_dec(&(_var_))
-#  define STATS_READ(_var_)	atomic64_read(&(_var_))
-#  define STATS_ZERO(_var_)	atomic64_set(&(_var_),0)
+#  define STATS_INC(_var_)	atomicfast_inc(&(_var_))
+#  define STATS_DEC(_var_)	atomicfast_dec(&(_var_))
+#  define STATS_READ(_var_)	atomicfast_read(&(_var_))
+#  define STATS_ZERO(_var_)	atomicfast_set(&(_var_),0)
 #else // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 #  define STATS_INC(_var_)	{}
 #  define STATS_DEC(_var_)	{}
@@ -67,10 +67,10 @@
 
 // this one is separate from above as it is turned on via 2 #defines
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1 || defined(TRACE_SYNC_OBJECTS)
-#  define COLLISION_INC(_var_)	atomic64_inc(&(_var_))
-#  define COLLISION_DEC(_var_)	atomic64_dec(&(_var_))
-#  define COLLISION_READ(_var_)	atomic64_read(&(_var_))
-#  define COLLISION_ZERO(_var_)	atomic64_set(&(_var_),0)
+#  define COLLISION_INC(_var_)	atomicfast_inc(&(_var_))
+#  define COLLISION_DEC(_var_)	atomicfast_dec(&(_var_))
+#  define COLLISION_READ(_var_)	atomicfast_read(&(_var_))
+#  define COLLISION_ZERO(_var_)	atomicfast_set(&(_var_),0)
 #else // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1 || defined(TRACE_SYNC_OBJECTS)
 #  define COLLISION_INC(_var_)	{}
 #  define COLLISION_DEC(_var_)	{}
@@ -97,7 +97,7 @@ const long ExclusiveValue = -8192;
 /*********************************************************************/
 SyncObject::SyncObject()
 {
-	atomic64_set(&(threadsSharing), 0);
+	atomicfast_set(&(threadsSharing), 0);
 	
 	ExclusiveThread = NULL;
 	ExclusiveRepeat = 0;
@@ -108,7 +108,7 @@ SyncObject::SyncObject()
 
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	givenName = NULL;
-	atomic64_set(&(curHistSlot),0);
+	atomicfast_set(&(curHistSlot),0);
 	memset(HistoryArray,0x00, sizeof(HistoryArray));
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 
@@ -160,7 +160,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'L';
@@ -169,7 +169,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -192,7 +192,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'M';
@@ -201,7 +201,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -226,7 +226,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'S';
@@ -235,7 +235,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -253,7 +253,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'T';
@@ -262,7 +262,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -275,7 +275,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'E';
@@ -284,7 +284,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -302,7 +302,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'F';
@@ -311,7 +311,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -335,7 +335,7 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'u';
@@ -344,7 +344,7 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -361,7 +361,7 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'm';
@@ -370,7 +370,7 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -389,14 +389,15 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 
 	switch (lType) {
 	case Shared:
-		ASSERT(atomic64_read(&(threadsSharing)) > 0);
-		if (atomic64_dec_return(&(threadsSharing)) == 0) {
+		// Can't assert here in case we are in a race with an exclusive
+		//ASSERT(atomicfast_read(&(threadsSharing)) > 0);
+		if (atomicfast_dec_return(&(threadsSharing)) == 0) {
 			grantNextLock(curThread, Exclusive);
 		}
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 's';
@@ -405,7 +406,7 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -423,13 +424,13 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 		if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, unlockThread, NULL))
 			FATAL("ExclusiveThread was not %p",unlockThread);
 		// unlock atomic
-		if (atomic64_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
+		if (atomicfast_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
 			grantNextLock(curThread, Exclusive);
 		}
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'e';
@@ -438,7 +439,7 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -464,7 +465,7 @@ void SyncObject::unlock(void)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'v';
@@ -473,7 +474,7 @@ void SyncObject::unlock(void)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = None;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -501,7 +502,7 @@ void SyncObject::downGrade(LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'D';
@@ -510,7 +511,7 @@ void SyncObject::downGrade(LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -522,13 +523,13 @@ void SyncObject::downGrade(LockType lType)
 	ASSERT(lType == Shared);
 
 	// convert the exclusive lock into a shared lock
-	atomic64_inc(&(threadsSharing));
+	atomicfast_inc(&(threadsSharing));
 
 	// unlock exclusive
 	if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, curThread, NULL))
 		FATAL("ExclusiveThread was not %p",curThread);
 	// unlock atomic
-	if (atomic64_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
+	if (atomicfast_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
 		FATAL("How did we get ZERO on a downgrade");
 	}
 	grantNextLock(curThread, Shared);
@@ -544,13 +545,13 @@ int SyncObject::lockShared(Thread *curThread, Sync *curSync)
 
 		// attempt a shared lock (presume success)
 		// double check the "successful lock" criteria
-		if (atomic64_inc_return(&(threadsSharing)) > 0) {
+		if (atomicfast_inc_return(&(threadsSharing)) > 0) {
 			// vaild shared lock via FAST path
 			STATS_INC(activeCount);
 			return(0);  // zero... success
 		} else {
 			// lost race to an exclusive thread, back out the lock
-			if (atomic64_dec_return(&(threadsSharing)) == 0) {
+			if (atomicfast_dec_return(&(threadsSharing)) == 0) {
 				grantNextLock(curThread, Exclusive);
 			}
 		}
@@ -573,7 +574,7 @@ int SyncObject::lockExclusive(Thread *curThread, Sync *curSync)
 		// attempt a exclusive lock (presume success)
 		// double check the "successful lock" criteria
 		// NOTE:  we are ADDING a NEGATIVE value
-		if (atomic64_add_return(ExclusiveValue, &(threadsSharing)) == ExclusiveValue) {
+		if (atomicfast_add_return(ExclusiveValue, &(threadsSharing)) == ExclusiveValue) {
 			// vaild exclusive lock
 			if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, NULL, curThread)) {
 				// how did we loose to another exclusive
@@ -583,7 +584,7 @@ int SyncObject::lockExclusive(Thread *curThread, Sync *curSync)
 			return(0);  // zero... success
 		} else {
 			// lost race to an exclusive thread, back out the lock
-			if (atomic64_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
+			if (atomicfast_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
 				grantNextLock(curThread, Exclusive);
 			}
 		}
@@ -616,7 +617,7 @@ int SyncObject::lockSharedContended(Thread *curThread, Sync *curSync, int timeOu
 	do {
 		// attempt a shared lock (presume success)
 		// double check the "successful lock" criteria
-		if (atomic64_inc_return(&(threadsSharing)) > 0) {
+		if (atomicfast_inc_return(&(threadsSharing)) > 0) {
 			// vaild shared lock
 
 			// get out of the queue
@@ -630,7 +631,7 @@ int SyncObject::lockSharedContended(Thread *curThread, Sync *curSync, int timeOu
 			return(0);  // zero... success
 		} else {
 			// lost race to an exclusive thread, back out the lock
-			if (atomic64_dec_return(&(threadsSharing)) == 0) {
+			if (atomicfast_dec_return(&(threadsSharing)) == 0) {
 				grantNextLock(curThread, Exclusive);
 			}
 		}
@@ -689,7 +690,7 @@ int SyncObject::lockExclusiveContended(Thread *curThread, Sync *curSync, int tim
 		// attempt a exclusive lock (presume success)
 		// double check the "successful lock" criteria
 		// NOTE:  we are ADDING a NEGATIVE value
-		if (atomic64_add_return(ExclusiveValue, &(threadsSharing)) == ExclusiveValue) {
+		if (atomicfast_add_return(ExclusiveValue, &(threadsSharing)) == ExclusiveValue) {
 			// vaild exclusive lock
 			if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, NULL, curThread)) {
 				// how did we loose to another exclusive
@@ -701,7 +702,7 @@ int SyncObject::lockExclusiveContended(Thread *curThread, Sync *curSync, int tim
 			return(0);  // zero... success
 		} else {
 			// lost race to an exclusive thread, back out the lock
-			if (atomic64_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
+			if (atomicfast_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
 				grantNextLock(curThread, Exclusive);
 			}
 		}
@@ -754,7 +755,7 @@ void SyncObject::grantNextLock(Thread *curThread, LockType lAllowed)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'G';
@@ -763,7 +764,7 @@ void SyncObject::grantNextLock(Thread *curThread, LockType lAllowed)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = None;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -818,7 +819,7 @@ void SyncObject::appendToQueue(Sync *curSync, LockType lType, Thread *curThread)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'A';
@@ -827,7 +828,7 @@ void SyncObject::appendToQueue(Sync *curSync, LockType lType, Thread *curThread)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -870,7 +871,7 @@ void SyncObject::prefixToQueue(Sync *curSync, LockType lType, Thread *curThread)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'P';
@@ -879,7 +880,7 @@ void SyncObject::prefixToQueue(Sync *curSync, LockType lType, Thread *curThread)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -925,7 +926,7 @@ void SyncObject::removeFromQueue(Thread *curThread)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'R';
@@ -934,7 +935,7 @@ void SyncObject::removeFromQueue(Thread *curThread)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = ExclusiveThread;
 	HistoryArray[useHistoryIdx].waitingThread = waitingQueue;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = None;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -975,7 +976,7 @@ const char*	SyncObject::getName(void)
 const char*	SyncObject::getLocation(void)
 {
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_read(&(curHistSlot));
+	useHistoryIdx = atomicfast_read(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	return(HistoryArray[useHistoryIdx].callerLocation);
 }

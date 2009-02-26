@@ -1,5 +1,13 @@
 #ifndef __ARCH_SPARC64_ATOMIC__
 #define __ARCH_SPARC64_ATOMIC__
+
+#if !defined(INTERLOCK_TYPE)
+#  if defined(_WIN32)
+#    define INTERLOCK_TYPE	long
+#  else
+#    define INTERLOCK_TYPE	int
+#  endif
+#endif
 #include "Interlock.h"
 
 typedef struct { volatile INTERLOCK_TYPE counter; } atomic64_t;
@@ -10,15 +18,15 @@ typedef struct { volatile INTERLOCK_TYPE counter; } atomic64_t;
 
 #define atomic64_set(v, i)	(((v)->counter) = i)
 
-#define atomic64_add(i, v) (INTERLOCKED_ADD((v)->counter, i))
-#define atomic64_sub(i, v) (INTERLOCKED_ADD((v)->counter, -i))
+#define atomic64_add(i, v) (INTERLOCKED_ADD(&(v)->counter, i))
+#define atomic64_sub(i, v) (INTERLOCKED_ADD(&(v)->counter, -i))
 
-#define atomic64_add_ret(i, v) (INTERLOCKED_ADD((v)->counter, i))
-#define atomic64_sub_ret(i, v) (INTERLOCKED_ADD((v)->counter, -i))
+#define atomic64_add_return(i, v) (INTERLOCKED_ADD(&(v)->counter, i))
+#define atomic64_sub_return(i, v) (INTERLOCKED_ADD(&(v)->counter, -i))
 
-#define atomic64_dec(i, v) (INTERLOCKED_ADD((v)->counter, 1))
-#define atomic64_inc(i, v) (INTERLOCKED_ADD((v)->counter, -1))
-#define atomic64_dec_ret(i, v) (INTERLOCKED_ADD((v)->counter, 1))
-#define atomic64_inc_ret(i, v) (INTERLOCKED_ADD((v)->counter, -1))
+#define atomic64_dec(v) (INTERLOCKED_ADD(&(v)->counter, -1))
+#define atomic64_inc(v) (INTERLOCKED_ADD(&(v)->counter, 1))
+#define atomic64_dec_return(v) (INTERLOCKED_ADD(&(v)->counter, -1))
+#define atomic64_inc_return(v) (INTERLOCKED_ADD(&(v)->counter, 1))
 
 #endif /* !(__ARCH_SPARC64_ATOMIC__) */

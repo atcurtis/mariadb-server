@@ -141,7 +141,7 @@ private:
 
 #include "SynchronizationObject.h"
 #include "Mutex.h"
-#include "atomic64.h"
+#include "atomicfast.h"
 
 class Thread;
 class InfoTable;
@@ -217,7 +217,7 @@ private:
 
 protected: // some protection
 	Mutex			queueMutex;
-	atomic64_t		threadsSharing;
+	atomicfast_t		threadsSharing;
 
 private: // maximum protection
 	Thread			*ExclusiveThread;
@@ -228,23 +228,23 @@ private: // maximum protection
 #endif // PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
 
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
-	atomic64_t			sharedCallCount;
-	atomic64_t			exclusiveCallCount;
-	atomic64_t			waitCallCount;
+	atomicfast_t			sharedCallCount;
+	atomicfast_t			exclusiveCallCount;
+	atomicfast_t			waitCallCount;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1 || defined(TRACE_SYNC_OBJECTS)
-	atomic64_t			collisionCallCount;
+	atomicfast_t			collisionCallCount;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1 || defined(TRACE_SYNC_OBJECTS)
 
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	char*			givenName;
 protected: // some protection
-	atomic64_t			curHistSlot;
+	atomicfast_t			curHistSlot;
 	sync_history_t	HistoryArray[MAX_HISTORY];
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
-	atomic64_t			activeCount;
+	atomicfast_t			activeCount;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 };
 #  else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1

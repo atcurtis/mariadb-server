@@ -51,10 +51,10 @@
 /****************************** Defines  *****************************/
 /*********************************************************************/
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
-#  define STATS_INC(_var_)  atomic64_inc(&(_var_))
-#  define STATS_DEC(_var_)  atomic64_dec(&(_var_))
-#  define STATS_READ(_var_) atomic64_read(&(_var_))
-#  define STATS_ZERO(_var_) atomic64_set(&(_var_),0)
+#  define STATS_INC(_var_)  atomicfast_inc(&(_var_))
+#  define STATS_DEC(_var_)  atomicfast_dec(&(_var_))
+#  define STATS_READ(_var_) atomicfast_read(&(_var_))
+#  define STATS_ZERO(_var_) atomicfast_set(&(_var_),0)
 #else // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 #  define STATS_INC(_var_)  {}
 #  define STATS_DEC(_var_)  {}
@@ -106,7 +106,7 @@ void SyncObjectTracked::lock(Sync *curSync, LockType lType, int timeOutMiliSecon
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'T';
@@ -115,7 +115,7 @@ void SyncObjectTracked::lock(Sync *curSync, LockType lType, int timeOutMiliSecon
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = TrackedThd[0];
 	HistoryArray[useHistoryIdx].waitingThread = NULL;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -131,7 +131,7 @@ void SyncObjectTracked::lock(Sync *curSync, LockType lType, int timeOutMiliSecon
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'M';
@@ -140,7 +140,7 @@ void SyncObjectTracked::lock(Sync *curSync, LockType lType, int timeOutMiliSecon
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = TrackedThd[0];
 	HistoryArray[useHistoryIdx].waitingThread = NULL;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -159,7 +159,7 @@ void SyncObjectTracked::lock(Sync *curSync, LockType lType, int timeOutMiliSecon
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 'N';
@@ -168,7 +168,7 @@ void SyncObjectTracked::lock(Sync *curSync, LockType lType, int timeOutMiliSecon
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = TrackedThd[0];
 	HistoryArray[useHistoryIdx].waitingThread = NULL;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -235,7 +235,7 @@ void SyncObjectTracked::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = 't';
@@ -244,7 +244,7 @@ void SyncObjectTracked::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = TrackedThd[0];
 	HistoryArray[useHistoryIdx].waitingThread = NULL;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
@@ -261,7 +261,7 @@ void SyncObjectTracked::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 	{
 	int useHistoryIdx;
-	useHistoryIdx = atomic64_inc_return(&(curHistSlot));
+	useHistoryIdx = atomicfast_inc_return(&(curHistSlot));
 	useHistoryIdx &= HISTORY_MASK;
 	HistoryArray[(useHistoryIdx + 1) & HISTORY_MASK].whatFunction = 'H';
 	HistoryArray[useHistoryIdx].whatFunction = (Loop == 0) ? 'm':'n';
@@ -270,7 +270,7 @@ void SyncObjectTracked::unlock(Sync *curSync, LockType lType)
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	HistoryArray[useHistoryIdx].exclusiveThread = TrackedThd[0];
 	HistoryArray[useHistoryIdx].waitingThread = NULL;
-	HistoryArray[useHistoryIdx].shareCount = atomic64_read(&(threadsSharing));
+	HistoryArray[useHistoryIdx].shareCount = atomicfast_read(&(threadsSharing));
 	HistoryArray[useHistoryIdx].activeCount = STATS_READ(activeCount);
 	HistoryArray[useHistoryIdx].lType = lType;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2

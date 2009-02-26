@@ -30,7 +30,7 @@
 #endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 
 /******* project includes *******/
-#include "atomic64.h"
+#include "atomicfast.h"
 #include "MemMgr.h"
 #include "InfoTable.h"
 #include "SQLError.h"
@@ -40,12 +40,12 @@
 
 /* ******* ******* ******* */
 #if PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
-#  define ALLOCATOR_STATS_SET(_atomic, _val) atomic64_set(_atomic,_val);
-#  define ALLOCATOR_STATS_INC(_atomic) atomic64_inc(_atomic)
-#  define ALLOCATOR_STATS_INC_RET(_atomic) atomic64_inc_return(_atomic)
-#  define ALLOCATOR_STATS_READ(_atomic) atomic64_read(_atomic)
+#  define ALLOCATOR_STATS_SET(_atomic, _val) atomicfast_set(_atomic,_val);
+#  define ALLOCATOR_STATS_INC(_atomic) atomicfast_inc(_atomic)
+#  define ALLOCATOR_STATS_INC_RET(_atomic) atomicfast_inc_return(_atomic)
+#  define ALLOCATOR_STATS_READ(_atomic) atomicfast_read(_atomic)
 #  define ALLOCATOR_STATS_CALL_ARG(_arg) , _arg
-#  define ALLOCATOR_STATS_DEF_ARG(_arg) , atomic64_t *_arg
+#  define ALLOCATOR_STATS_DEF_ARG(_arg) , atomicfast_t *_arg
 #else // PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
 #  define ALLOCATOR_STATS_SET(_atomic, _val) {}
 #  define ALLOCATOR_STATS_INC(_atomic) {}
@@ -65,7 +65,7 @@ int			recordMemoryPoolAgeShift=0;
 static int	recordMemoryCurAgeGroup=0;
 static int	recordMemoryLastAgeGroup=0;
 #endif // PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
-static atomic64_t	recordMemoryPoolAllocCount;
+static atomicfast_t	recordMemoryPoolAllocCount;
 int			recordMemoryPoolCheck=0;
 
 #if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
@@ -74,7 +74,7 @@ static uint64 recordMemoryPoolAllocMax=0; // only used if LIMIT is NOT used
 
 MemMgr::MemMgr(void)
 {
-	atomic64_set(&(activeBytes),0);
+	atomicfast_set(&(activeBytes),0);
 }
 
 MemMgr::MemMgr(void* arg1, void* arg2)
@@ -90,7 +90,7 @@ MemMgr::~MemMgr(void)
 	finalMemMgrFile = fopen(MEMMGR_FINAL_FILE, "a");
 	setlinebuf(finalMemMgrFile);
 	{
-		uint64 ActMem=atomic64_read(&(activeBytes));
+		uint64 ActMem=atomicfast_read(&(activeBytes));
 		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu activeBytes=%llu\n",
 				recordMemoryPool.memoryLimit, ActMem);
 		fprintf(finalMemMgrFile, "RecordMemoryPool: RecPoolMax=%llu\n",
@@ -106,8 +106,8 @@ void MemMgr::analyze(InfoTable *summaryTable, InfoTable *detailTable)
 	if (summaryTable)
 		{
 		int n = 0;
-uint64 ActMem=atomic64_read(&(activeBytes));
-uint64 TotMem=atomic64_read(&(totalAllocBytes));
+uint64 ActMem=atomicfast_read(&(activeBytes));
+uint64 TotMem=atomicfast_read(&(totalAllocBytes));
 uint64 MaxMem=ALLOCATOR_STATS_READ(&(maxActiveBytes));
 
 uint64 AllocCnt=ALLOCATOR_STATS_READ(&(allocCount));
@@ -144,12 +144,12 @@ void* MemMgr::allocate(size_t Size)
 	// see if it is time to trigger a scavenger run
 	if (this == &recordMemoryPool) {
 		uint64 Count;
-		Count = atomic64_inc_return(&(recordMemoryPoolAllocCount));
+		Count = atomicfast_inc_return(&(recordMemoryPoolAllocCount));
 		if ((Count & 0xFF) == 0) {
 			recordMemoryPoolCheck ++;
 		}
 #if PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
-			recordMemoryCurAgeGroup = atomic64_read(&(recordMemoryPool.totalAllocBytes)) / STDSYS_CACHE_AGE_CHANGE_BYTES;
+			recordMemoryCurAgeGroup = atomicfast_read(&(recordMemoryPool.totalAllocBytes)) / STDSYS_CACHE_AGE_CHANGE_BYTES;
 			if (recordMemoryCurAgeGroup != recordMemoryLastAgeGroup) {
 				recordMemoryPoolAgeShift ++;
 			}
@@ -158,7 +158,7 @@ void* MemMgr::allocate(size_t Size)
 
 	// see if we are limiting memory
 	if (memoryLimit != 0) {
-		uint64 ActMem=atomic64_read(&(activeBytes));
+		uint64 ActMem=atomicfast_read(&(activeBytes));
 
 #if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 		if (ActMem > recordMemoryPoolAllocMax) {
@@ -180,7 +180,7 @@ void* MemMgr::allocate(size_t Size)
 
 	// update status of manager for the new allocate
 	if (returnMemAddr != NULL) {
-		atomic64_add(Received, &(activeBytes));
+		atomicfast_add(Received, &(activeBytes));
 	}
 
 	return(returnMemAddr);
@@ -196,7 +196,7 @@ void MemMgr::release(void* releaseMemAddr)
 	size_t Bytes;
 	Bytes = MemMgrV0Release(releaseMemAddr);
 	if (Bytes != 0) {
-		atomic64_sub(Bytes, &(activeBytes));
+		atomicfast_sub(Bytes, &(activeBytes));
 	}
 }
 
@@ -225,13 +225,13 @@ void MemMgrPoolRelease(MemMgr *pool, void *releaseMemAddr)
 void MemMgrSetMaxRecordMember (long long Size)
 {
 	recordMemoryPool.memoryLimit = Size;
-	atomic64_set(&(recordMemoryPoolAllocCount),0);
+	atomicfast_set(&(recordMemoryPoolAllocCount),0);
 }
 
 /* ******* ******* ******* */
 uint64 MemMgrGetRecordPoolSize(void)
 {
-	return(atomic64_read(&(recordMemoryPool.activeBytes)));
+	return(atomicfast_read(&(recordMemoryPool.activeBytes)));
 }
 
 /* ******* ******* ******* */

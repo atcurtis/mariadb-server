@@ -107,6 +107,8 @@ void SyncTest::test(void)
 	oneRun("Exclusive Only");
 
 	myThreadBarn->release();
+	printf("\nFalcon::SyncTest Complete\n");
+	fflush(stdout);
 }
 
 void SyncTest::oneRun(const char *const comment)

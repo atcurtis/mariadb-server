@@ -92,7 +92,7 @@ public:
 class MemControl;
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
-#include "atomic64.h"
+#include "atomicfast.h"
 void *MemMgrV0Allocate(size_t Size, size_t *Received);
 size_t MemMgrV0Release(const void * releaseMemAddr);
 class InfoTable;
@@ -167,14 +167,14 @@ public:
 	MemMgr(void);
 	void	analyze(InfoTable *summaryTable, InfoTable *detailTable);
 	uint64				memoryLimit;
-	atomic64_t			activeBytes;
-	atomic64_t			maxActiveBytes;
-	atomic64_t			totalAllocBytes;
+	atomicfast_t			activeBytes;
+	atomicfast_t			maxActiveBytes;
+	atomicfast_t			totalAllocBytes;
 #if PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS > 0
 #  if PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
 #    define stats_type uint64
 #  else // PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
-#    define stats_type atomic64_t
+#    define stats_type atomicfast_t
 #  endif // PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
 	stats_type			allocCount;
 	stats_type			deAllocCount;
