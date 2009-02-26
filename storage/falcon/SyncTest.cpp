@@ -84,7 +84,7 @@ void SyncTest::test(void)
 			Params[loop].SharedOrExclusive = 1;
 		}
 	}
-	oneRun("50/50-SharedFirst");
+	oneRun("50/50-ShFirst");
 
 	for (int loop=0; loop < MAX_THREADS; loop ++) {
 		if ((loop % 2) == 1) {
@@ -93,7 +93,7 @@ void SyncTest::test(void)
 			Params[loop].SharedOrExclusive = 1;
 		}
 	}
-	oneRun("50/50-ExclusiveFirst");
+	oneRun("50/50-ExFirst");
 
 	for (int loop=0; loop < MAX_THREADS; loop ++) {
 		Params[loop].SharedOrExclusive = 1;
@@ -114,9 +114,10 @@ void SyncTest::oneRun(const char *const comment)
 	int grandTotal = 0;
 	int loop;
 
-	printf("\n%s:test time %s mili-seconds\n", comment, (const char *)format(TEST_TIME));
+	printf("\n%-14.14s:test time %s mili-seconds\n", comment, (const char *)format(TEST_TIME));
 	fflush(stdout);
 
+	//Thread::sleep(5000); // idle for a few moments
 	for (int thdcnt = 1; thdcnt <= MAX_THREADS; ++thdcnt)
 		{
 #ifdef TRACE_SYNC_OBJECTS
@@ -149,22 +150,56 @@ void SyncTest::oneRun(const char *const comment)
 		Thread::sleep(TEST_TIME);
 		st_stop = true;
 		myThreadBarn->waitForAll();
+		
+		// s... -- shared
+		// e... -- exclusive
+		// b... -- both (shared + exclusive)
+		int stot=0, scnt=0, etot=0, ecnt=0, btot=0, bcnt=0;
 		int total = 0;
-		
-		for (int thd = 0; thd < thdcnt; ++thd)
+
+		printf("%-14.14s: Detail:",comment);
+		for (int thd = 0; thd < thdcnt; ++thd) {
 			total += myThreads[thd].st_count;
-		
+			//printf(" thd=%d thdcnt=%d %p [%d]=%p\n", thd,thdcnt, myThreads,thd, &myThreads[thd]);
+	//fflush(stdout);
+			if (Params[thd].SharedOrExclusive == 0) {
+				printf(" %d(S)", myThreads[thd].st_count);
+				stot += myThreads[thd].st_count;
+				scnt ++;
+			} else {
+				printf(" %d(E)", myThreads[thd].st_count);
+				etot += myThreads[thd].st_count;
+				ecnt ++;
+			}
+		} // for all threads
+
 		if (thdcnt != 1)
 			grandTotal += total;
-			
+
+		btot = etot + stot;
+		bcnt = ecnt + scnt;
+		printf("\n%-14.14s: Threads %d: Excl=%s/%s=%s Shrd=%s/%s=%s Both=%s/%s=%s\n",
+			comment,
+			thdcnt,
+			(const char *)format(etot),
+			(const char *)format(ecnt),
+			(const char *)format(ecnt >0? etot/ecnt : 0),
+			(const char *)format(stot),
+			(const char *)format(scnt),
+			(const char *)format(scnt >0? stot/scnt : 0),
+			(const char *)format(btot),
+			(const char *)format(bcnt),
+			(const char *)format(bcnt >0? btot/bcnt : 0));
+		
 #ifdef TRACE_SYNC_OBJECTS
-		printf("%d myThreads, %s cycles, %s collisions\n", thdcnt, 
+		printf("%-14.14s: %d Threads, %s cycles, %s collisions\n", 
+				comment, thdcnt, 
 				(const char*) format(total), 
 				(const char*) format(syncObject.getCollisionCount() - collisions));
 #else // TRACE_SYNC_OBJECTS
-		printf("%d myThreads, %s cycles, %s collisions\n", thdcnt, 
-				(const char*) format(total), 
-				(const char*) format(0));
+		printf("%-14.14s: %d Threads, %s cycles, NA collisions\n",
+				comment, thdcnt, 
+				(const char*) format(total));
 #endif // TRACE_SYNC_OBJECTS
 		/*** KELLY VERSION
 		for (int thd = 0; thd < n; ++thd)
@@ -172,13 +207,9 @@ void SyncTest::oneRun(const char *const comment)
 					(const char*) format(myThreads[thd].st_count));
 		KELLY VERSION ***/
 
-		for (int thd = 0; thd < thdcnt; ++thd)
-			printf(" %d(%c)", myThreads[thd].st_count,(Params[thd].SharedOrExclusive)?'E':'S');
-					
-		printf("\n");
 		}
 	
-	printf ("%s: Average cycles %s\n", comment, (const char*) format(grandTotal / (MAX_THREADS - 1)));
+	printf ("%-14.14s: Average cycles (ignoring single thread value) %s\n", comment, (const char*) format(grandTotal / (MAX_THREADS - 1)));
 	fflush(stdout);
 	myThreadBarn->shutdownAll();
 	myThreadBarn->waitForAll();
