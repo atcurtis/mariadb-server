@@ -132,7 +132,11 @@ uint64 LargeBypassCnt=ALLOCATOR_STATS_READ(&(largeBypassAllocCount));
 }
 
 /* ******* ******* ******* */
+#ifdef MEM_DEBUG
+void* MemMgr::allocate(size_t Size, const char *file, int line)
+#else // MEM_DEBUG
 void* MemMgr::allocate(size_t Size)
+#endif // MEM_DEBUG
 {
 	void *returnMemAddr;
 	size_t Received;
@@ -183,7 +187,11 @@ void* MemMgr::allocate(size_t Size)
 }
 
 /* ******* ******* ******* */
+#ifdef MEM_DEBUG
+void MemMgr::release(void* releaseMemAddr, const char *file, int line)
+#else // MEM_DEBUG
 void MemMgr::release(void* releaseMemAddr)
+#endif // MEM_DEBUG
 {
 	size_t Bytes;
 	Bytes = MemMgrV0Release(releaseMemAddr);
