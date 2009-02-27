@@ -16,7 +16,7 @@
 #include "Engine.h"
 
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
-#warning performance tree: falcon memory manager large/small blocks used.
+//#warning performance tree: falcon memory manager large/small blocks used.
 
 #include <stdio.h>
 #include "MemMgr.h"

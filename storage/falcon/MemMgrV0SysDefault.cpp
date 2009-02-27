@@ -15,7 +15,7 @@
 
 #include "Engine.h"
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
-#warning performance tree: standard system memory manager used.
+//#warning performance tree: standard system memory manager used.
 
 /******* system includes *******/
 #include <stdio.h>

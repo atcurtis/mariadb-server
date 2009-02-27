@@ -154,7 +154,7 @@ extern uint64 MemMgrGetRecordPoolSize(void);
 ///////  VERSION 0 --- STANDARD SYSTEM ALLOCATOR
 /////////////////////////////////////////////////////////////////////
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
-#warning performance tree: standard system memory manager used.
+//#warning performance tree: standard system memory manager used.
 #  include <new>
 #  include <stdlib.h>
 
@@ -191,7 +191,7 @@ extern int recordMemoryPoolAgeShift;
 /////////////////////////////////////////////////////////////////////
 ///////  VERSION 1 --- FALCON VERSION 1 LARGE/SMALL ALLOCATOR
 /////////////////////////////////////////////////////////////////////
-#warning performance tree: falcon internal memory manager
+//#warning performance tree: falcon internal memory manager
 
 #  define MEM_BIG_HEADER_BYTES (sizeof(MemBigHeader))
 extern uint64 recordPoolAllocCount;
