@@ -131,7 +131,7 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 
 #else /* DEBUG_SYNC_HASH_TABLE_SIZE */
     syncHashTable = new SyncObject [hashSize];
-	for (int loop = 0; loop < hashSize; loop ++)
+	for (unsigned int loop = 0; loop < hashSize; loop ++)
 		{
 		char tmpName[128];
 		snprintf(tmpName,120,"Cache::syncHashTable[%d]",loop);
@@ -588,6 +588,11 @@ void Cache::updateFlushBitmap(void)
 	dirtyLock.unlock();
 }
 
+// NOTE:
+// int64 is NOT a 64-bit number on
+// push build failure on debx86-b' 'double whopper'
+// Description:	32-bit x86 Linux (Debian 3.1). This build includes as much as possible. 
+//Cache.cpp:1240: error: integer constant is too large for 'long' type
 void Cache::flush(int64 arg)
 {
 	Sync flushLock(&syncFlush, "Cache::flush(1)");
@@ -1237,7 +1242,11 @@ void Cache::ioThread(void)
 
 void Cache::shutdown(void)
 {
-	flush(0x1969196919691969);
+	// push build failure on debx86-b' 'double whopper'
+	// Description:	32-bit x86 Linux (Debian 3.1). This build includes as much as possible. 
+	//Cache.cpp:1240: error: integer constant is too large for 'long' type
+	// so.... I don't use 0x1969196919691969
+	flush(0x19691969);
 	flushWait();
 	shutdownThreads();
 
