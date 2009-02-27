@@ -220,6 +220,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 	//////////////////////////////////////////////////////
 	switch (lType) {
 	case Shared:
+		{
 		RetVal = lockShared(curThread, curSync);
 		if (RetVal == 0) {
 			// we have a valid shared lock
@@ -268,8 +269,10 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	}
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+		}
 	break;
 	case Exclusive:
+		{
 		RetVal = lockExclusive(curThread, curSync);
 		if (RetVal == 0) {
 #if PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
@@ -317,6 +320,7 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	}
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
+		}
 	break;
 	default:
 		FATAL("unsupported lock lType %d in SyncObject.cpp",lType);
@@ -723,12 +727,6 @@ int SyncObject::lockExclusiveContended(Thread *curThread, Sync *curSync, int tim
 	} while (timeOutNanoSeconds > 0);
 
 	// we've timed out
-
-	// unlock exclusive
-	// Do we own the exclusive?
-	if (ExclusiveThread == curThread) {
-		COMPARE_EXCHANGE_POINTER(&ExclusiveThread, curThread, NULL);
-	}
 
 	// get out of the queue
 	removeFromQueue(curThread);

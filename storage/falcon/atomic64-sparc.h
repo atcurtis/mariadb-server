@@ -1,6 +1,7 @@
 #ifndef __ARCH_SPARC64_ATOMIC__
 #define __ARCH_SPARC64_ATOMIC__
 
+// WARNING:  this is really a 32-bit atomic!!!!
 #if !defined(INTERLOCK_TYPE)
 #  if defined(_WIN32)
 #    define INTERLOCK_TYPE	long
