@@ -588,11 +588,6 @@ void Cache::updateFlushBitmap(void)
 	dirtyLock.unlock();
 }
 
-// NOTE:
-// int64 is NOT a 64-bit number on
-// push build failure on debx86-b' 'double whopper'
-// Description:	32-bit x86 Linux (Debian 3.1). This build includes as much as possible. 
-//Cache.cpp:1240: error: integer constant is too large for 'long' type
 void Cache::flush(int64 arg)
 {
 	Sync flushLock(&syncFlush, "Cache::flush(1)");
@@ -1242,11 +1237,7 @@ void Cache::ioThread(void)
 
 void Cache::shutdown(void)
 {
-	// push build failure on debx86-b' 'double whopper'
-	// Description:	32-bit x86 Linux (Debian 3.1). This build includes as much as possible. 
-	//Cache.cpp:1240: error: integer constant is too large for 'long' type
-	// so.... I don't use 0x1969196919691969
-	flush(0x19691969);
+	flush(QUAD_CONSTANT(0x1969196919691969));
 	flushWait();
 	shutdownThreads();
 
