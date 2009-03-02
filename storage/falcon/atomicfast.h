@@ -7,7 +7,6 @@
 #else // __x86_64__ || sparc
 // Fall back to a 32-bit atomic on this platform
 #  define ATOMIC_FAST_IS_64BIT 0
-#  error No implementation of atomic64 on this platform
 #endif // __x86_64__
 
 #if ATOMIC_FAST_IS_64BIT == 1
@@ -29,7 +28,7 @@ typedef atomic64_t atomicfast_t;
 #define atomicfast_sub atomic64_sub
 #define atomicfast_sub_return atomic64_sub_return
 
-#else
+#else // ATOMIC_FAST_IS_64BIT
 // Implement Fast-atomic as 32-bit atomic
 #if !defined(INTERLOCK_TYPE)
 #  if defined(_WIN32)
@@ -58,6 +57,6 @@ typedef struct { volatile INTERLOCK_TYPE counter; } atomicfast_t;
 #define atomicfast_inc(v) (INTERLOCKED_ADD(&(v)->counter, 1))
 #define atomicfast_dec_return(v) (INTERLOCKED_ADD(&(v)->counter, -1))
 #define atomicfast_inc_return(v) (INTERLOCKED_ADD(&(v)->counter, 1))
-#endif
+#endif // ATOMIC_FAST_IS_64BIT
 
 #endif // INCLUDED_ATOMICFAST
