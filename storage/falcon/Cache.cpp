@@ -177,7 +177,7 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 	}
 
 	while (curBdbs < maxBdbs) {
-		if (allocMoreBuffers(maxBdbs / 8) == 0) {
+		if (allocMoreBuffers(curBdbs + maxBdbs / 8) == 0) {
 			break;
 		}
 	}
