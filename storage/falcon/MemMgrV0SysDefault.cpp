@@ -201,7 +201,11 @@ void MemMgr::release(void* releaseMemAddr)
 }
 
 /* ******* ******* ******* */
+#ifdef MEM_DEBUG
+void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted, const char *file, int line)
+#else // MEM_DEBUG
 void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted)
+#endif // MEM_DEBUG
 {
 #ifdef MEM_DEBUG
 	return (pool->allocate(Wanted, NULL, 0));
@@ -211,7 +215,11 @@ void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted)
 }
 
 /* ******* ******* ******* */
+#ifdef MEM_DEBUG
+void MemMgrPoolRelease(MemMgr *pool, void *releaseMemAddr, const char *file, int line)
+#else // MEM_DEBUG
 void MemMgrPoolRelease(MemMgr *pool, void *releaseMemAddr)
+#endif // MEM_DEBUG
 {
 #ifdef MEM_DEBUG
 	pool->release(releaseMemAddr,NULL,0);

@@ -176,7 +176,11 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 		bdbToAdd->cache = this;
 	}
 
-	allocMoreBuffers(curBdbs + maxBdbs / 8);
+	while (curBdbs < maxBdbs) {
+		if (allocMoreBuffers(maxBdbs / 8) == 0) {
+			break;
+		}
+	}
 
 	validateCache();
 
@@ -210,7 +214,7 @@ int Cache::getNumberBuffers(void)
 	return(maxBdbs);
 }
 
-void Cache::allocMoreBuffers(int curBdbsDesired)
+int Cache::allocMoreBuffers(int curBdbsDesired)
 {
 	int bdbsPerHunk, bdbsThisHunk, bytesThisHunk;
 	char *rawBufferStart, *rawBufferEnd, *nextBuffer;
@@ -220,7 +224,10 @@ void Cache::allocMoreBuffers(int curBdbsDesired)
 	bdbsPerHunk = (int) (cacheHunkSize / pageSize);
 
 	bufferQueueLock.lock (Exclusive);
-	while ((curBdbs < curBdbsDesired) && (curBdbsDesired < maxBdbs)) {
+	if (curBdbsDesired > maxBdbs) {
+		curBdbsDesired = maxBdbs;
+	}
+	while (curBdbs < curBdbsDesired) {
 		if ((curBdbs + bdbsPerHunk) < maxBdbs) {
 			bdbsThisHunk = bdbsPerHunk;
 		} else {
@@ -240,7 +247,7 @@ void Cache::allocMoreBuffers(int curBdbsDesired)
 				delete rawBufferStart;
 				maxBdbs = curBdbs;
 				bufferQueueLock.unlock();
-				return;
+				return(0);
 			}
 #endif // PERFORMANCE_TREE_PAGE_CACHE_MLOCK_FAILURE_IGNORES_PAGE_GROWTH
 #endif // PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
@@ -248,7 +255,7 @@ void Cache::allocMoreBuffers(int curBdbsDesired)
 			maxBdbs = curBdbs;
 			// not enough memory. so we'll lock our page cache at the current size
 			bufferQueueLock.unlock();
-			return;
+			return(0);
 		}
 		rawBufferEnd = rawBufferStart + bytesThisHunk;
 
@@ -277,6 +284,7 @@ void Cache::allocMoreBuffers(int curBdbsDesired)
 		upperFraction = curBdbs / 4;
 	} // while not at desired limit yet
 	bufferQueueLock.unlock();
+	return(1);
 }
 
 void Cache::hashTableAdd(Bdb *bdbAddMe, int slot)
@@ -699,11 +707,6 @@ Bdb* Cache::getFreeBuffer(void)
 			} // for a fraction of the LRU
 		if (!bdb)
 			{
-			// can we grow the PageCache?
-			if (curBdbs < maxBdbs)
-				{
-				allocMoreBuffers(curBdbs + maxBdbs / 8);
-				}
 			// find a candidate that is NOT in use, could be dirty
 			for (bdb = bufferQueue.last; bdb; bdb = bdb->prior)
 				if (bdb->useCount == 0)

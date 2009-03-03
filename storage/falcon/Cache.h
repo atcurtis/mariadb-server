@@ -106,7 +106,7 @@ protected:
 	Bdb*		findBdb(Dbb* dbb, int32 pageNumber);
 	Bdb*		lockFindBdbIncrementUseCount(Dbb* dbb, int32 pageNumber);
 	Bdb*		lockFindBdbForWriteIncrementUseCount(int32 pageNumber, int slot);
-	void		allocMoreBuffers(int maxBdbsDesired);
+	int			allocMoreBuffers(int maxBdbsDesired);
 	void		updateFlushBitmap(void);
 	int64		flushArg;
 	int			maxBdbs;
