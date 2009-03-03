@@ -50,14 +50,10 @@ INTERLOCK_TYPE synchronizeFreeze;
 #define NANO		QUAD_CONSTANT(1000000000)
 #define MICRO		1000000
 
-#if defined(_PTHREADS) && !(_POSIX_TIMERS > 0)
 extern "C" int64 my_getsystime();
-#endif
 /*********************************************************************/
 /*********************************************************************/
 /*********************************************************************/
-#include <stdint.h>
-#include <pthread.h>
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -228,26 +224,40 @@ bool Synchronize::sleep(int milliseconds, Mutex *callersMutex)
 }
 
 /*********************************************************************/
-#include "SQLError.h"
-void SynchronizeTosser(int timeout)
-{
-	throw SQLError(LOCK_TIMEOUT, "lock timed out after %d milliseconds\n", timeout);
-}
-
 int64 Synchronize::sleepNano(int64 waitNanoSecs)
 {
 #ifdef _WIN32
-#error Not Implemented -- see Kelly Long
-#endif
+	int ret;
+	int64 waitMiliSecs, nanoRemaining, startSysTime;
+
+	sleeping = true;
+	startSysTime = my_getsystime();
+
+	waitMiliSecs = waitNanoSecs / (QUAD_CONSTANT(1000) * QUAD_CONSTANT(1000));
+	if ((waitNanoSecs > 0) && (waitMiliSecs == 0))
+		waitMiliSecs = 1;
+
+	ret = WaitForSingleObject(event, waitMiliSecs);
+
+	sleeping = false;
+
+	if (ret == WAIT_TIMEOUT)
+		nanoRemaining = 0;
+	else
+		nanoRemaining = (my_getsystime() - startSysTimstartSysTime) * QUAD_CONSTANT(100);
+
+	return nanoRemaining;
+#endif // _WIN32
 
 #ifdef _PTHREADS
-	struct timespec startTime,timeOutTime;
+	struct timespec timeOutTime;
 	int64 nanoRemaining;
 	int ret;
-
-	ret = pthread_mutex_lock (&mutex);
-	CHECK_RET("pthread_mutex_lock failed, errno %d", errno);
-	sleeping = true;
+#if _POSIX_TIMERS > 0
+	struct timespec startTime;
+#else // _POSIX_TIMERS > 0
+	int64 waitMiliSecs, start, ticks, delta;
+#endif // _POSIX_TIMERS > 0
 
 #if _POSIX_TIMERS > 0
 	ret = clock_gettime(CLOCK_REALTIME, &startTime);
@@ -258,67 +268,63 @@ int64 Synchronize::sleepNano(int64 waitNanoSecs)
 	// common timeout is in mili seconds and the loop will NOT execute
 	// a few rounds of compare/sub are faster than a single mod (or div) operation
 	{
-	int64 nanoTimeOut;
-	nanoTimeOut = (int64)startTime.tv_nsec + waitNanoSecs;
-	while (nanoTimeOut >= NANO) {
-		timeOutTime.tv_sec ++;
-		nanoTimeOut -= NANO;
+		int64 nanoTimeOut;
+		nanoTimeOut = (int64)startTime.tv_nsec + waitNanoSecs;
+		while (nanoTimeOut >= NANO) {
+			timeOutTime.tv_sec ++;
+			nanoTimeOut -= NANO;
+		}
+		timeOutTime.tv_nsec = nanoTimeOut;
 	}
-	timeOutTime.tv_nsec = nanoTimeOut;
-	}
-#else
-	// TODO: verfiy this implementation
+#else // _POSIX_TIMERS > 0
+	waitMiliSecs = waitNanoSecs / (QUAD_CONSTANT(1000) * QUAD_CONSTANT(1000));
+	if ((waitNanoSecs > 0) && (waitMiliSecs == 0))
+		waitMiliSecs = 1; // rounded up to 1 milisecond
 	start = my_getsystime();
-	int64 ticks = start + (milliseconds * QUAD_CONSTANT(10) * QUAD_CONSTANT(1000));
+	ticks = start + (waitMiliSecs * QUAD_CONSTANT(10) * QUAD_CONSTANT(1000));
 	timeOutTime.tv_sec = ticks / (NANO/QUAD_CONSTANT(100));
 	timeOutTime.tv_nsec = (ticks % (NANO/QUAD_CONSTANT(100))) * QUAD_CONSTANT(100);
-#endif
+#endif // _POSIX_TIMERS > 0
 
-	nanoRemaining = 1;
+	ret = pthread_mutex_lock (&mutex);
+	CHECK_RET("pthread_mutex_lock failed, errno %d", errno);
+	sleeping = true;
+
 	while (wakeup == 0) {
 		ret = pthread_cond_timedwait(&condition, &mutex, &timeOutTime);
-		if (wakeup != 0) {
-#if _POSIX_TIMERS > 0
-			struct timespec curTime;
-			int64 nanoElapsed;
-
-			clock_gettime(CLOCK_REALTIME, &curTime);
-			nanoElapsed = ((int64)curTime.tv_sec - (int64)startTime.tv_sec) * NANO + curTime.tv_nsec - startTime.tv_nsec;
-			if (ret == ETIMEDOUT) {
-				// printTraceFileV1(this,"sleepNano(%Ld): signaled AND timedout elapsed=%Ld",waitNanoSecs,nanoElapsed);
-				SynchronizeTosser(nanoElapsed);
-			}
-			nanoRemaining = waitNanoSecs - nanoElapsed;
-#else
-			int64 delta = my_getsystime() - start;
-			int nanoElapsed = delta / (QUAD_CONSTANT(10) * QUAD_CONSTANT(1000));
-			nanoRemaining = waitNanoSecs - nanoElapsed;
-#endif
-			if (nanoRemaining <= 0) {
-				nanoRemaining = 1;
-			}
+		// we are done waiting
+		if ((wakeup != 0) || (ret == ETIMEDOUT))
 			break;
-		}
-
-		if (ret == ETIMEDOUT) {
-			struct timespec curTime;
-			int64 nanoElapsed;
-
-			clock_gettime(CLOCK_REALTIME, &curTime);
-			nanoElapsed = ((int64)curTime.tv_sec - (int64)startTime.tv_sec) * NANO + curTime.tv_nsec - startTime.tv_nsec;
-			nanoRemaining = 0;
-			break;
-		} // if (timed out)
-
 		Log::debug ("Synchronize::sleepNano(): spurious wakeup, ret=%d\n", ret);
 	} // while !wakeup
 
 	sleeping = false;
-	//wakeup = false;
 	pthread_mutex_unlock(&mutex);
 
+	// evaluate what happened and calculate the amount of time remaining
+	if (wakeup != 0) { // unprotected read is OK here
+#if _POSIX_TIMERS > 0
+		struct timespec curTime;
+		int64 nanoElapsed;
+
+		clock_gettime(CLOCK_REALTIME, &curTime);
+		nanoElapsed = ((int64)curTime.tv_sec - (int64)startTime.tv_sec) * NANO + curTime.tv_nsec - startTime.tv_nsec;
+		nanoRemaining = waitNanoSecs - nanoElapsed;
+#else // _POSIX_TIMERS > 0
+		int64 nanoElapsed;
+		delta = my_getsystime() - start;
+		nanoElapsed = delta / (QUAD_CONSTANT(10) * QUAD_CONSTANT(1000));
+		nanoRemaining = waitNanoSecs - nanoElapsed;
+#endif // _POSIX_TIMERS > 0
+		if (nanoRemaining <= 0) {
+			nanoRemaining = 1;
+		}
+	} else {
+		nanoRemaining = 0;
+	}
+
 	return(nanoRemaining);
-#endif
+#endif // _PTHREADS
 }
 
 bool Synchronize::isSleeping(void)
@@ -330,9 +336,9 @@ bool Synchronize::isSleeping(void)
 	Value = sleeping;
 	ret = pthread_mutex_unlock (&mutex);
 	CHECK_RET ("pthread_mutex_unlock failed, errno %d", errno);
-#else
-#error IMPLEMENT NON-PTHREAD VERSION
-#endif
+#else // _PTHREADS
+	Value = sleeping;
+#endif // _PTHREADS
 	return(Value);
 }
 
@@ -345,24 +351,9 @@ LockType Synchronize::getLockType(void)
 	Value = lockType;
 	ret = pthread_mutex_unlock (&mutex);
 	CHECK_RET ("pthread_mutex_unlock failed, errno %d", errno);
-#else
-#error IMPLEMENT NON-PTHREAD VERSION
-#endif
-	return(Value);
-}
-
-int Synchronize::getWakeupValue(void)
-{
-	int Value;
-#ifdef _PTHREADS
-	int ret = pthread_mutex_lock (&mutex);
-	CHECK_RET ("pthread_mutex_lock failed, errno %d", errno);
-	Value = wakeup;
-	ret = pthread_mutex_unlock (&mutex);
-	CHECK_RET ("pthread_mutex_unlock failed, errno %d", errno);
-#else
-#error IMPLEMENT NON-PTHREAD VERSION
-#endif
+#else // _PTHREADS
+	Value = lockType;
+#endif // _PTHREADS
 	return(Value);
 }
 
@@ -375,14 +366,17 @@ void Synchronize::prepareWaitForLock(LockType type)
 	lockType = type;
 	ret = pthread_mutex_unlock (&mutex);
 	CHECK_RET ("pthread_mutex_unlock failed, errno %d", errno);
-#endif
+#else // _PTHREADS
+	wakeup = 0;
+	lockType = type;
+#endif // _PTHREADS
 }
 
 void Synchronize::wake()
 {
 #ifdef _WIN32
 	SetEvent (event);
-#endif
+#endif // _WIN32
 
 #ifdef _PTHREADS
 	int ret = pthread_mutex_lock (&mutex);
@@ -391,7 +385,7 @@ void Synchronize::wake()
 	ret = pthread_mutex_unlock (&mutex);
 	CHECK_RET ("pthread_mutex_unlock failed, errno %d", errno);
 	pthread_cond_broadcast (&condition);
-#endif
+#endif // _PTHREADS
 }
 
 void Synchronize::shutdown()

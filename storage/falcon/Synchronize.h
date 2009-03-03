@@ -53,7 +53,6 @@ public:
 	virtual void shutdown();
 	virtual bool isSleeping(void);
 	virtual LockType getLockType(void);
-	virtual int getWakeupValue(void);
 	virtual void prepareWaitForLock(LockType type);
 	virtual void wake();
 	virtual bool sleep (int milliseconds);
@@ -63,10 +62,10 @@ public:
 	Synchronize();
 	virtual ~Synchronize();
 
-	LockType		lockType;			// requested lock type (see SyncObject)
-	int				wakeup;
 	bool			shutdownInProgress;
 	bool			sleeping;
+	int				wakeup;
+	LockType		lockType;			// requested lock type (see SyncObject)
 
 #ifdef _WIN32
 	void	*event;
@@ -74,7 +73,7 @@ public:
 
 #ifdef _PTHREADS
 	pthread_cond_t	condition;
-	pthread_mutex_t	mutex;
+	pthread_mutex_t	mutex; // protects wakeup, sleeping, lockType
 #endif
 	static void freeze(void);
 	static void freezeSystem(void);

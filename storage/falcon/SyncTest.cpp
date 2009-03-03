@@ -19,7 +19,15 @@
 #include "Sync.h"
 #include "Thread.h"
 #include "Threads.h"
+#include "atomic64.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif // _WIN32
+
+#ifdef _PTHREADS
 #include <pthread.h>
+#endif // _PTHREADS
 
 typedef struct _call_param_s {
 	SyncTest *thisThread;
@@ -34,18 +42,70 @@ static const char THIS_FILE[]=__FILE__;
 static const int MAX_THREADS    = 16;
 static const int TEST_TIME	= 5000;
 static call_param_t Params[MAX_THREADS];
+static atomic64_t StartReady;
+#ifdef SYNC_TEST_VERIFY_CORRECT
+static atomic64_t ExclNum;
+#endif // SYNC_TEST_VERIFY_CORRECT
+
+#ifdef _WIN32
+static inline void START_ALL(void)
+{
+	SetEvent (startEvent);
+}
+static inline int WAIT_FOR_START(void)
+{
+	int ret = WaitForSingleObject(startEvent, 1000 * 10); // 10 seconds
+	if (ret == WAIT_TIMEOUT)
+		return(1);
+	return(0);
+}
+#endif // _WIN32
+
+#ifdef _PTHREADS
 static pthread_mutex_t StartMutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t StartCondition = PTHREAD_COND_INITIALIZER;
-static int StartReady;
+static inline void START_ALL(void)
+{
+	pthread_cond_broadcast(&StartCondition); // everybody GO
+}
+static inline int WAIT_FOR_START(void)
+{
+	pthread_mutex_lock(&StartMutex);
+	pthread_cond_wait(&StartCondition, &StartMutex);
+	pthread_mutex_unlock(&StartMutex);
+	return(0);
+}
+#endif
+
+static inline void ZERO_START_READY(void)
+{
+	atomic64_set(&StartReady, 0);
+}
+static inline void INC_START_READY(void)
+{
+	atomic64_inc(&StartReady);
+}
+static inline int READ_START_READY(void)
+{
+	int Ret;
+	Ret = atomic64_read(&StartReady);
+	return(Ret);
+}
 
 SyncTest::SyncTest(void) : Thread("SyncTest")
 {
 	myThreads = NULL;
 	myThreadBarn = NULL;
+#ifdef _WIN32
+	startEvent = CreateEvent (NULL, false, false, NULL);
+#endif
 }
 
 SyncTest::~SyncTest(void)
 {
+#ifdef _WIN32
+	CloseHandle (startEvent);
+#endif
 	useCount = 0;
 	delete [] myThreads;
 	//delete myThreadBarn;
@@ -126,10 +186,13 @@ void SyncTest::oneRun(const char *const comment)
 		int collisions = syncObject.getCollisionCount();
 #endif // TRACE_SYNC_OBJECTS
 		st_stop = false;
-		pthread_mutex_lock(&StartMutex);
-		StartReady = 0;
-		pthread_mutex_unlock(&StartMutex);
-		
+#ifdef SYNC_TEST_VERIFY_CORRECT
+		st_num = 0;
+		atomic64_set(&ExclNum,0);
+#endif // SYNC_TEST_VERIFY_CORRECT
+
+		ZERO_START_READY();
+
 		for (loop = 0; loop < thdcnt; loop++)
 			{
 			myThreadBarn->start("", testThread, &Params[loop]);
@@ -137,17 +200,14 @@ void SyncTest::oneRun(const char *const comment)
 
 		for(;;)
 			{
-			pthread_mutex_lock(&StartMutex);
-			if (StartReady == thdcnt)
+			if (READ_START_READY() == thdcnt)
 				{
-				pthread_mutex_unlock(&StartMutex);
 				break;
 				}
-			pthread_mutex_unlock(&StartMutex);
 			Thread::sleep(100);
 			}
 
-		pthread_cond_broadcast(&StartCondition); // everybody GO
+		START_ALL();
 
 		Thread::sleep(TEST_TIME);
 		st_stop = true;
@@ -159,7 +219,7 @@ void SyncTest::oneRun(const char *const comment)
 		int stot=0, scnt=0, etot=0, ecnt=0, btot=0, bcnt=0;
 		int total = 0;
 
-		printf("%-14.14s: Detail:",comment);
+		printf("%-14.14s: Threads %d: Detail:",comment, thdcnt);
 		for (int thd = 0; thd < thdcnt; ++thd) {
 			total += myThreads[thd].st_count;
 			//printf(" thd=%d thdcnt=%d %p [%d]=%p\n", thd,thdcnt, myThreads,thd, &myThreads[thd]);
@@ -180,7 +240,7 @@ void SyncTest::oneRun(const char *const comment)
 
 		btot = etot + stot;
 		bcnt = ecnt + scnt;
-		printf("\n%-14.14s: Threads %d: Excl=%s/%s=%s Shrd=%s/%s=%s Both=%s/%s=%s\n",
+		printf("\n%-14.14s: Threads %d: Summary: Excl=%s/%s=%s Shrd=%s/%s=%s Both=%s/%s=%s\n",
 			comment,
 			thdcnt,
 			(const char *)format(etot),
@@ -194,12 +254,12 @@ void SyncTest::oneRun(const char *const comment)
 			(const char *)format(bcnt >0? btot/bcnt : 0));
 		
 #ifdef TRACE_SYNC_OBJECTS
-		printf("%-14.14s: %d Threads, %s cycles, %s collisions\n", 
+		printf("%-14.14s: Threads %d: Collisions: %s cycles, %s collisions\n", 
 				comment, thdcnt, 
 				(const char*) format(total), 
 				(const char*) format(syncObject.getCollisionCount() - collisions));
 #else // TRACE_SYNC_OBJECTS
-		printf("%-14.14s: %d Threads, %s cycles, NA collisions\n",
+		printf("%-14.14s: Threads %d: Collisions: %s cycles, NA collisions\n",
 				comment, thdcnt, 
 				(const char*) format(total));
 #endif // TRACE_SYNC_OBJECTS
@@ -232,16 +292,19 @@ void SyncTest::sharedTestThread(void)
 {
 	Sync sync(&parent->syncObject, "SyncTest::sharedTestThread");
 	st_count = 0;
-	
-	pthread_mutex_lock(&StartMutex);
-	StartReady ++;
-	pthread_cond_wait(&StartCondition, &StartMutex);
-	pthread_mutex_unlock(&StartMutex);
-	
+
+	INC_START_READY();
+	if (WAIT_FOR_START() != 0) {
+		return;
+	}
+
 	while (!parent->st_stop)
 		{
 		++st_count;
 		sync.lock(Shared);
+#ifdef SYNC_TEST_VERIFY_CORRECT
+		ASSERT(parent->st_num == atomic64_read(&ExclNum));
+#endif // SYNC_TEST_VERIFY_CORRECT
 		sync.unlock();
 		}
 }
@@ -250,16 +313,21 @@ void SyncTest::exclusiveTestThread(void)
 {
 	st_count = 0;
 	Sync sync(&parent->syncObject, "SyncTest::exclusiveTestThread");
-	
-	pthread_mutex_lock(&StartMutex);
-	StartReady ++;
-	pthread_cond_wait(&StartCondition, &StartMutex);
-	pthread_mutex_unlock(&StartMutex);
+
+	INC_START_READY();
+	if (WAIT_FOR_START() != 0) {
+		return;
+	}
 
 	while (!parent->st_stop)
 		{
 		++st_count;
 		sync.lock(Exclusive);
+#ifdef SYNC_TEST_VERIFY_CORRECT
+		// the order of these increments is important
+		atomic64_inc(&ExclNum);
+		parent->st_num ++;
+#endif // SYNC_TEST_VERIFY_CORRECT
 		sync.unlock();
 		}
 }

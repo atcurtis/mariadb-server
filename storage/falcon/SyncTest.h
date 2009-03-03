@@ -19,6 +19,7 @@
 
 #include "Thread.h"
 #include "SyncObject.h"
+//#define SYNC_TEST_VERIFY_CORRECT 1
 
 class SyncTest : public Thread
 {
@@ -38,10 +39,10 @@ public:
 	bool		st_stop;
 	bool		st_ready;
 	int			st_count;
-	//int			st_lockCollisions;
-	//int			st_unlockCollisions;
+#ifdef SYNC_TEST_VERIFY_CORRECT
+	int64		st_num;
+#endif // SYNC_TEST_VERIFY_CORRECT
 	SyncTest	*parent;
-	//SyncObject	starter;
 	SyncObject	syncObject;
 };
 
