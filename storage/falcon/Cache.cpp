@@ -19,6 +19,12 @@
 
 #include <memory.h>
 #include <stdio.h>
+// mlock REQUIRES a privileged account
+//#define PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
+//#define PERFORMANCE_TREE_PAGE_CACHE_MLOCK_FAILURE_IGNORES_PAGE_GROWTH
+#ifdef PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
+#include <sys/mman.h>
+#endif // PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
 #include "Engine.h"
 #include "Cache.h"
 #include "BDB.h"
@@ -80,14 +86,14 @@ Cache::Cache(Database *db, int64 pageSizeIn, int64 cacheSizeIn)
 	pageSize = pageSizeIn;
 
 	// calculate the number of pages
-	numPages = cacheSizeIn / pageSize;
+	maxBdbs = cacheSizeIn / pageSize;
 
 	// enforce a minimum number of pages
-	if (numPages < 32)
-		numPages = 32;
+	if (maxBdbs < 32)
+		maxBdbs = 32;
 
 	// calculate the hash table size
-	hashSize = numPages / NUM_HASH_COLLISIONS; // this should allow NUM_COLLISIONS per hash bucket on average
+	hashSize = maxBdbs / NUM_HASH_COLLISIONS; // this should allow NUM_COLLISIONS per hash bucket on average
 
 	// enforce a minimum hash size
 	if (hashSize < 16)
@@ -116,7 +122,7 @@ fprintf(traceFile, "Cache::Cache(%p,%d,%d,%d)\n",db,pageSz,cacheSizeIn);
 fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 	hashSize,hashSize,hashMask,hashMask);
 #endif // CACHE_TRACE_FILE
-	upperFraction = numPages / 4;
+	upperFraction = 0;
 	bufferAge = 0;
 	firstDirty = NULL;
 	lastDirty = NULL;
@@ -139,10 +145,11 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 		}
 #endif /* DEBUG_SYNC_HASH_TABLE_SIZE */
 
-	uint64 hunks = ((uint64) pageSize * numPages + cacheHunkSize - 1) / cacheHunkSize;
-	numberHunks = (int) hunks;
-	bufferHunks = new char* [numberHunks];
-	memset(bufferHunks, 0, numberHunks * sizeof(char*));
+	uint64 hunks = ((uint64) pageSize * maxBdbs + cacheHunkSize - 1) / cacheHunkSize;
+	maxHunks = (int) hunks;
+	curHunks = 0;
+	bufferHunks = new char* [maxHunks];
+	memset(bufferHunks, 0, maxHunks * sizeof(char*));
 	syncObject.setName("Cache::syncObject");
 	syncFlush.setName("Cache::syncFlush");
 	syncDirty.setName("Cache::syncDirty");
@@ -160,51 +167,16 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 	recovering = false;
 	flushing = false;
 
-	try
-		{
-		int remaining = 0, hunk = 0, allocated = 0;
-		char *rawBuffer, *startBuffer=NULL;
+	// non-protected access to bdbs,curBdbs is OK during initialization
+	curBdbs = 0;
+	bdbs = new Bdb [maxBdbs];
+	for (int n = 0; n < maxBdbs; n++) {
+		Bdb *bdbToAdd;
+		bdbToAdd = &(bdbs[n]);
+		bdbToAdd->cache = this;
+	}
 
-		// non-protected access to bdbs,endBdbs is OK during initialization
-		bdbs = new Bdb [numPages];
-		endBdbs = bdbs + numPages;
-
-		for (Bdb *bdb = bdbs; bdb < endBdbs; ++bdb, --remaining)
-			{
-			if (remaining == 0)
-				{
-
-				remaining = MIN(numPages - allocated, (int) (cacheHunkSize / pageSize));
-
-				// get a buffer that we can align
-				rawBuffer = new char[pageSize * remaining + DISK_BUFFER_ALIGNMENT];
-				bufferHunks[hunk++] = rawBuffer;
-				allocated += remaining;
-
-				// begining of the buffer aligned for faster DMA
-				startBuffer = (char *)((uint64)rawBuffer & (~(DISK_BUFFER_ALIGNMENT - 1)));
-				if (startBuffer < rawBuffer)
-					startBuffer += DISK_BUFFER_ALIGNMENT;
-				}
-
-			bdb->cache = this;
-			// non-protected access to bufferQueue is OK during initialization
-			bufferQueue.append(bdb);
-			bdb->buffer = (Page*) startBuffer;
-			startBuffer += pageSize;
-			}
-		}
-	catch(...)
-		{
-		delete [] bdbs;
-
-		for (int n = 0; n < numberHunks; ++n)
-			delete [] bufferHunks[n];
-
-		delete [] bufferHunks;
-
-		throw;
-		}
+	allocMoreBuffers(curBdbs + maxBdbs / 8);
 
 	validateCache();
 
@@ -225,8 +197,9 @@ Cache::~Cache()
 
 	if (bufferHunks)
 		{
-		for (int n = 0; n < numberHunks; ++n)
-			delete [] bufferHunks[n];
+		for (int n = 0; n < curHunks; ++n)
+			if (bufferHunks[n] != NULL)
+				delete [] bufferHunks[n];
 
 		delete[] bufferHunks;
 		}
@@ -234,7 +207,76 @@ Cache::~Cache()
 
 int Cache::getNumberBuffers(void)
 {
-	return(numPages);
+	return(maxBdbs);
+}
+
+void Cache::allocMoreBuffers(int curBdbsDesired)
+{
+	int bdbsPerHunk, bdbsThisHunk, bytesThisHunk;
+	char *rawBufferStart, *rawBufferEnd, *nextBuffer;
+	Bdb *bdbToAdd;
+	Sync bufferQueueLock (&bufferQueue.syncObject, "Cache::moveToHead");
+
+	bdbsPerHunk = (int) (cacheHunkSize / pageSize);
+
+	bufferQueueLock.lock (Exclusive);
+	while ((curBdbs < curBdbsDesired) && (curBdbsDesired < maxBdbs)) {
+		if ((curBdbs + bdbsPerHunk) < maxBdbs) {
+			bdbsThisHunk = bdbsPerHunk;
+		} else {
+			bdbsThisHunk = maxBdbs - curBdbs;
+		}
+
+		bytesThisHunk = (pageSize * bdbsThisHunk) + DISK_BUFFER_ALIGNMENT;
+		try {
+			// get a buffer that we can align
+			rawBufferStart = new char[bytesThisHunk];
+#ifdef PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
+			// this REQUIRES a privileged account
+			int sysRetVal;
+			sysRetVal = mlock((char *) rawBufferStart, bytesThisHunk);
+#ifdef PERFORMANCE_TREE_PAGE_CACHE_MLOCK_FAILURE_IGNORES_PAGE_GROWTH
+			if (sysRetVal != 0) {
+				delete rawBufferStart;
+				maxBdbs = curBdbs;
+				bufferQueueLock.unlock();
+				return;
+			}
+#endif // PERFORMANCE_TREE_PAGE_CACHE_MLOCK_FAILURE_IGNORES_PAGE_GROWTH
+#endif // PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
+		} catch(...) {
+			maxBdbs = curBdbs;
+			// not enough memory. so we'll lock our page cache at the current size
+			bufferQueueLock.unlock();
+			return;
+		}
+		rawBufferEnd = rawBufferStart + bytesThisHunk;
+
+		// store this buffer so we can delete it later
+		bufferHunks[curHunks] = rawBufferStart;
+		curHunks ++;
+
+		// align the buffer for faster DMA
+		nextBuffer = (char *)((uint64)rawBufferStart & (~(DISK_BUFFER_ALIGNMENT - 1)));
+
+		if (nextBuffer < rawBufferStart)
+			nextBuffer += DISK_BUFFER_ALIGNMENT;
+
+		while (nextBuffer < rawBufferEnd) {
+			if (curBdbs < maxBdbs) {
+				bdbToAdd = &(bdbs[curBdbs]);
+				curBdbs ++;
+				bdbToAdd->buffer = (Page*) nextBuffer;
+				nextBuffer += pageSize;
+				// put this bdb in the list
+				bufferQueue.append(bdbToAdd);
+			} else {
+				break;
+			}
+		}
+		upperFraction = curBdbs / 4;
+	} // while not at desired limit yet
+	bufferQueueLock.unlock();
 }
 
 void Cache::hashTableAdd(Bdb *bdbAddMe, int slot)
@@ -656,6 +698,12 @@ Bdb* Cache::getFreeBuffer(void)
 				}
 			} // for a fraction of the LRU
 		if (!bdb)
+			{
+			// can we grow the PageCache?
+			if (curBdbs < maxBdbs)
+				{
+				allocMoreBuffers(curBdbs + maxBdbs / 8);
+				}
 			// find a candidate that is NOT in use, could be dirty
 			for (bdb = bufferQueue.last; bdb; bdb = bdb->prior)
 				if (bdb->useCount == 0)
@@ -664,6 +712,7 @@ Bdb* Cache::getFreeBuffer(void)
 					moveToHeadAlreadyLocked(bdb);
 					break;
 					}
+			}
 
 		bufferQueueLock.unlock();
 
@@ -863,9 +912,10 @@ void Cache::analyze(Stream *stream)
 	int total = 0;
 	Bdb *bdb;
 
-	// non-protected access to bdbs,endBdbs is DANGEROUS...
-	for (bdb = bdbs; bdb < endBdbs; ++bdb)
+	// non-protected access to bdbs,curBdbs is DANGEROUS...
+	for (int n = 0; n < curBdbs; n++)
 		{
+		bdb = &(bdbs[n]);
 		++total;
 
 		if (bdb->isDirty)
@@ -920,7 +970,9 @@ void Cache::flush(Dbb *dbb)
 	Sync sync (&syncObject, "Cache::flush(3)");
 	sync.lock (Shared);
 
-	for (Bdb *bdb = bdbs; bdb < endBdbs; ++bdb)
+	for (int n = 0; n < curBdbs; n++)
+		{
+		Bdb * bdb = &(bdbs[n]);
 		if (bdb->dbb == dbb)
 			{
 			if (bdb->isDirty)
@@ -928,6 +980,7 @@ void Cache::flush(Dbb *dbb)
 
 			bdb->dbb = NULL;
 			}
+		}
 }
 
 bool Cache::hasDirtyPages(Dbb *dbb)

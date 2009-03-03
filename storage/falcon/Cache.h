@@ -106,16 +106,20 @@ protected:
 	Bdb*		findBdb(Dbb* dbb, int32 pageNumber);
 	Bdb*		lockFindBdbIncrementUseCount(Dbb* dbb, int32 pageNumber);
 	Bdb*		lockFindBdbForWriteIncrementUseCount(int32 pageNumber, int slot);
+	void		allocMoreBuffers(int maxBdbsDesired);
 	void		updateFlushBitmap(void);
 	int64		flushArg;
+	int			maxBdbs;
+	int			curBdbs;
 	Bdb			*bdbs;
-	Bdb			*endBdbs;
 	Queue<Bdb>	bufferQueue;
 	Bdb			**hashTable;
 	SyncObject  *syncHashTable;
 	Bdb			*firstDirty;
 	Bdb			*lastDirty;
 	Bitmap		*flushBitmap;
+	int			maxHunks;
+	int			curHunks;
 	char		**bufferHunks;
 	Thread		**ioThreads;
 	SectorCache	*sectorCache;
@@ -128,9 +132,7 @@ protected:
 	int			hashSize;
 	unsigned int	hashMask;
 	int64			pageSize;
-	int64		numPages;
 	unsigned int upperFraction;
-	int			numberHunks;
 	int			numberIoThreads;
 	volatile uint64 bufferAge;
 
