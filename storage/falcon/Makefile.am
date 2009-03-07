@@ -27,7 +27,8 @@ INCLUDES= -I$(top_srcdir)/include -I$(top_builddir)/include \
 
 falcon_headers= Agent.h Alias.h Application.h \
 		AsciiBlob.h \
-		atomic64.h atomic64-x86_64.h atomic64-sparc.h atomicfast.h \
+		atomic64.h atomic64-x86_64.h atomic64-sparc.h atomic64-win32.h \
+		atomicfast.h \
 		BackLog.h \
 		BDB.h \
 		BigInt.h \
