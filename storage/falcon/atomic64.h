@@ -12,16 +12,9 @@
 #  else
 //#    warning using 32-bit implementation of atomic64 on this platform
 // Implement 64-atomic as 32-bit atomic
-#if !defined(INTERLOCK_TYPE)
-#  if defined(_WIN32)
-#    define INTERLOCK_TYPE	long
-#  else
-#    define INTERLOCK_TYPE	int
-#  endif
-#endif
-#include "Interlock.h"
+#include <windows.h>
 
-typedef struct { volatile INTERLOCK_TYPE counter; } atomic64_t;
+typedef struct { volatile LONGLONG counter; } atomic64_t;
 
 #define ATOMIC64_INIT(i)	{ (i) }
 
@@ -29,16 +22,16 @@ typedef struct { volatile INTERLOCK_TYPE counter; } atomic64_t;
 
 #define atomic64_set(v, i)	(((v)->counter) = i)
 
-#define atomic64_add(i, v) (INTERLOCKED_ADD(&(v)->counter, i))
-#define atomic64_sub(i, v) (INTERLOCKED_ADD(&(v)->counter, -i))
+#define atomic64_add(i, v) (InterlockedAdd64(&(v)->counter, i))
+#define atomic64_sub(i, v) (InterlockedAdd64(&(v)->counter, -i))
 
-#define atomic64_add_return(i, v) (INTERLOCKED_ADD(&(v)->counter, i))
-#define atomic64_sub_return(i, v) (INTERLOCKED_ADD(&(v)->counter, -i))
+#define atomic64_add_return(i, v) (InterlockedAdd64(&(v)->counter, i))
+#define atomic64_sub_return(i, v) (InterlockedAdd64(&(v)->counter, -i))
 
-#define atomic64_dec(v) (INTERLOCKED_ADD(&(v)->counter, -1))
-#define atomic64_inc(v) (INTERLOCKED_ADD(&(v)->counter, 1))
-#define atomic64_dec_return(v) (INTERLOCKED_ADD(&(v)->counter, -1))
-#define atomic64_inc_return(v) (INTERLOCKED_ADD(&(v)->counter, 1))
+#define atomic64_dec(v) (InterlockedAdd64(&(v)->counter, -1))
+#define atomic64_inc(v) (InterlockedAdd64(&(v)->counter, 1))
+#define atomic64_dec_return(v) (InterlockedAdd64(&(v)->counter, -1))
+#define atomic64_inc_return(v) (InterlockedAdd64(&(v)->counter, 1))
 #  endif // sparc
 #endif // __x86_64__
 

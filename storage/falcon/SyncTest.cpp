@@ -86,9 +86,9 @@ static inline void INC_START_READY(void)
 {
 	atomic64_inc(&StartReady);
 }
-static inline int READ_START_READY(void)
+static inline int64 READ_START_READY(void)
 {
-	int Ret;
+	int64 Ret;
 	Ret = atomic64_read(&StartReady);
 	return(Ret);
 }
