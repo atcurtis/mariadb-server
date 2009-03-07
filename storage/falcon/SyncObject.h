@@ -244,6 +244,7 @@ protected: // some protection
 	sync_history_t	HistoryArray[MAX_HISTORY];
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
+protected: // some protection
 	atomicfast_t			activeCount;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 };

@@ -29,6 +29,7 @@
 #endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 
 /******* project includes *******/
+#include "atomic64.h"
 #include "atomicfast.h"
 #include "MemMgr.h"
 #include "InfoTable.h"
@@ -73,7 +74,7 @@ static uint64 recordMemoryPoolAllocMax=0; // only used if LIMIT is NOT used
 
 MemMgr::MemMgr(void)
 {
-	atomicfast_set(&(activeBytes),0);
+	atomic64_set(&(activeBytes),0);
 }
 
 MemMgr::MemMgr(void* arg1, void* arg2)
@@ -89,7 +90,7 @@ MemMgr::~MemMgr(void)
 	finalMemMgrFile = fopen(MEMMGR_FINAL_FILE, "a");
 	setlinebuf(finalMemMgrFile);
 	{
-		uint64 ActMem=atomicfast_read(&(activeBytes));
+		uint64 ActMem=atomic64_read(&(activeBytes));
 		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu activeBytes=%llu\n",
 				recordMemoryPool.memoryLimit, ActMem);
 		fprintf(finalMemMgrFile, "RecordMemoryPool: RecPoolMax=%llu\n",
@@ -105,7 +106,7 @@ void MemMgr::analyze(InfoTable *summaryTable, InfoTable *detailTable)
 	if (summaryTable)
 		{
 		int n = 0;
-uint64 ActMem=atomicfast_read(&(activeBytes));
+uint64 ActMem=atomic64_read(&(activeBytes));
 uint64 TotMem=atomicfast_read(&(totalAllocBytes));
 uint64 MaxMem=ALLOCATOR_STATS_READ(&(maxActiveBytes));
 
@@ -157,7 +158,7 @@ void* MemMgr::allocate(size_t Size)
 
 	// see if we are limiting memory
 	if (memoryLimit != 0) {
-		uint64 ActMem=atomicfast_read(&(activeBytes));
+		uint64 ActMem=atomic64_read(&(activeBytes));
 
 #if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 		if (ActMem > recordMemoryPoolAllocMax) {
@@ -179,7 +180,7 @@ void* MemMgr::allocate(size_t Size)
 
 	// update status of manager for the new allocate
 	if (returnMemAddr != NULL) {
-		atomicfast_add((long)Received, &(activeBytes));
+		atomic64_add(Received, &(activeBytes));
 	}
 
 	return(returnMemAddr);
@@ -195,7 +196,7 @@ void MemMgr::release(void* releaseMemAddr)
 	size_t Bytes;
 	Bytes = MemMgrV0Release(releaseMemAddr);
 	if (Bytes != 0) {
-		atomicfast_sub((long)Bytes, &(activeBytes));
+		atomic64_sub(Bytes, &(activeBytes));
 	}
 }
 
@@ -238,7 +239,7 @@ void MemMgrSetMaxRecordMember (long long Size)
 /* ******* ******* ******* */
 uint64 MemMgrGetRecordPoolSize(void)
 {
-	return(atomicfast_read(&(recordMemoryPool.activeBytes)));
+	return(atomic64_read(&(recordMemoryPool.activeBytes)));
 }
 
 /* ******* ******* ******* */
@@ -299,8 +300,9 @@ size_t MemMgrV0Release(void const* releaseMemAddr)
 
 	if (releaseMemAddr != NULL) {
 		mem_header_t *memHeader;
-		int off= (int)sizeof(mem_header_t);
-		memHeader = (mem_header_t *) &(((unsigned char *)releaseMemAddr)[-off]);
+
+		int offset=sizeof(mem_header_t);
+		memHeader = (mem_header_t *) &(((unsigned char *)releaseMemAddr)[-offset]);
 		Bytes = memHeader->BytesUsed;
 		free(memHeader);
 	} else {

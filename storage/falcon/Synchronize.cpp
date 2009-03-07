@@ -241,10 +241,14 @@ int64 Synchronize::sleepNano(int64 waitNanoSecs)
 
 	sleeping = false;
 
-	if (ret == WAIT_TIMEOUT)
+	if (ret == WAIT_TIMEOUT) {
 		nanoRemaining = 0;
-	else
+	} else {
 		nanoRemaining = (my_getsystime() - startSysTime) * QUAD_CONSTANT(100);
+		if (nanoRemaining <= 0) {
+			nanoRemaining = 1;
+		}
+	}
 
 	return nanoRemaining;
 #endif // _WIN32

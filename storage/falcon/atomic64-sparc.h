@@ -1,5 +1,8 @@
-#ifndef __ARCH_SPARC64_ATOMIC__
-#define __ARCH_SPARC64_ATOMIC__
+#ifndef INCLUDED_ATOMIC64_SPARC
+#define INCLUDED_ATOMIC64_SPARC
+
+// assume multi-cpu
+#define CONFIG_SMP
 
 // WARNING:  this is really a 32-bit atomic!!!!
 #if !defined(INTERLOCK_TYPE)
@@ -30,4 +33,4 @@ typedef struct { volatile INTERLOCK_TYPE counter; } atomic64_t;
 #define atomic64_dec_return(v) (INTERLOCKED_ADD(&(v)->counter, -1))
 #define atomic64_inc_return(v) (INTERLOCKED_ADD(&(v)->counter, 1))
 
-#endif /* !(__ARCH_SPARC64_ATOMIC__) */
+#endif /* !(INCLUDED_ATOMIC64_SPARC) */

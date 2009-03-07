@@ -1923,7 +1923,7 @@ void Database::scavengerThreadMain(void)
 #  endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
 		} catch (SQLException &exception) {
-			Log::log("Falcon Scavenger Catch\n");
+			Log::log("Falcon Scavenger Catch %s\n",exception.getText());
 		}
 		// forceRecordScavenge();
 		scavenge();

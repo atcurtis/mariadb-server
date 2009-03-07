@@ -86,7 +86,7 @@ Cache::Cache(Database *db, int64 pageSizeIn, int64 cacheSizeIn)
 	pageSize = pageSizeIn;
 
 	// calculate the number of pages
-	maxBdbs = cacheSizeIn / pageSize;
+	maxBdbs = (int)(cacheSizeIn / pageSize);
 
 	// enforce a minimum number of pages
 	if (maxBdbs < 32)
@@ -216,7 +216,7 @@ int Cache::getNumberBuffers(void)
 
 int Cache::allocMoreBuffers(int curBdbsDesired)
 {
-	int bdbsPerHunk, bdbsThisHunk, bytesThisHunk;
+	int64 bdbsPerHunk, bdbsThisHunk, bytesThisHunk;
 	char *rawBufferStart, *rawBufferEnd, *nextBuffer;
 	Bdb *bdbToAdd;
 	Sync bufferQueueLock (&bufferQueue.syncObject, "Cache::moveToHead");

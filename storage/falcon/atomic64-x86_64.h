@@ -22,6 +22,9 @@
  * and size information.  That keeps the table sizes small.
  */
 
+// assume multi-cpu
+#define CONFIG_SMP
+
 #ifdef CONFIG_SMP
 #define LOCK_PREFIX \
 		".section .smp_locks,\"a\"\n"	\

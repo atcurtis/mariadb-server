@@ -1,7 +1,7 @@
 #ifndef INCLUDED_ATOMICFAST
 #define INCLUDED_ATOMICFAST
 
-#if defined(__x86_64__) || defined(__sparcv8) || defined(__sparcv9) || defined(__sun)
+#if defined(__x86_64__) || defined(__sparcv8) || defined(__sparcv9) || defined(__sun) || defined(_WIN32)
 #  include "atomic64.h"
 #  define ATOMIC_FAST_IS_64BIT 1
 #else // __x86_64__ || sparc
