@@ -54,9 +54,9 @@
 #  undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
 #endif
-const int64_t DefaultTimeOutNano = 5ULL * 1000ULL * 1000ULL * 1000ULL;
-const int64_t MiliPerNano=1000ULL * 1000ULL;
-const int64_t SecsPerNano=1000ULL * 1000ULL * 1000ULL;
+const int64 DefaultTimeOutNano = 5ULL * 1000ULL * 1000ULL * 1000ULL;
+const int64 MiliPerNano=1000ULL * 1000ULL;
+const int64 SecsPerNano=1000ULL * 1000ULL * 1000ULL;
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -84,7 +84,7 @@ SyncObjectTracked::~SyncObjectTracked()
 void SyncObjectTracked::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 {
 	Thread *curThread;
-	int64_t timeOutNanoSeconds=1000ULL * 1000ULL; // 1 milisecond
+	int64 timeOutNanoSeconds=1000ULL * 1000ULL; // 1 milisecond
 
 	curThread = Thread::getThread("SyncObjectTracked::lock");
 

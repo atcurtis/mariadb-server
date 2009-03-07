@@ -237,14 +237,14 @@ int64 Synchronize::sleepNano(int64 waitNanoSecs)
 	if ((waitNanoSecs > 0) && (waitMiliSecs == 0))
 		waitMiliSecs = 1;
 
-	ret = WaitForSingleObject(event, waitMiliSecs);
+	ret = WaitForSingleObject(event, (DWORD)waitMiliSecs);
 
 	sleeping = false;
 
 	if (ret == WAIT_TIMEOUT)
 		nanoRemaining = 0;
 	else
-		nanoRemaining = (my_getsystime() - startSysTimstartSysTime) * QUAD_CONSTANT(100);
+		nanoRemaining = (my_getsystime() - startSysTime) * QUAD_CONSTANT(100);
 
 	return nanoRemaining;
 #endif // _WIN32

@@ -26,15 +26,9 @@
 #include <string.h>
 #include <memory.h>
 #include <stdarg.h>
-#include <stdint.h>
-#include <inttypes.h>
-#include <pthread.h>
 
 #ifdef _WIN32
 #  include <windows.h>
-#  undef ERROR
-#  undef ASSERT
-#  undef TRACE
 #endif
 
 #include "SQLError.h"
@@ -85,9 +79,9 @@
 #  undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
 #endif
-const int64_t DefaultTimeOutNano = 5ULL * 1000ULL * 1000ULL * 1000ULL;
-const int64_t MiliPerNano=1000ULL * 1000ULL;
-const int64_t SecsPerNano=1000ULL * 1000ULL * 1000ULL;
+const int64 DefaultTimeOutNano = 5ULL * 1000ULL * 1000ULL * 1000ULL;
+const int64 MiliPerNano=1000ULL * 1000ULL;
+const int64 SecsPerNano=1000ULL * 1000ULL * 1000ULL;
 const long ExclusiveValue = -8192;
 
 //////////////////////////////////////////////////////////////////////
@@ -603,14 +597,14 @@ int SyncObject::lockExclusive(Thread *curThread, Sync *curSync)
 /*********************************************************************/
 int SyncObject::lockSharedContended(Thread *curThread, Sync *curSync, int timeOutMiliSeconds)
 {
-	int64_t timeOutNanoSeconds;
+	int64 timeOutNanoSeconds;
 
 	// We have contention with another thread.
 	// This is the difficult case
 
 	// if we were given a timeout, use the timeout
 	if (timeOutMiliSeconds > 0) {
-		timeOutNanoSeconds = (int64_t)timeOutMiliSeconds * MiliPerNano;
+		timeOutNanoSeconds = (int64)timeOutMiliSeconds * MiliPerNano;
 	}  else {
 		// use a default timeout
 		// we'll loop forever waking once in a while (5 seconds)
@@ -678,14 +672,14 @@ int SyncObject::lockSharedContended(Thread *curThread, Sync *curSync, int timeOu
 /*********************************************************************/
 int SyncObject::lockExclusiveContended(Thread *curThread, Sync *curSync, int timeOutMiliSeconds)
 {
-	int64_t timeOutNanoSeconds;
+	int64 timeOutNanoSeconds;
 
 	// We have contention with another thread.
 	// This is the difficult case
 
 	// if we were given a timeout, use the timeout
 	if (timeOutMiliSeconds > 0) {
-		timeOutNanoSeconds = (int64_t)timeOutMiliSeconds * MiliPerNano;
+		timeOutNanoSeconds = (int64)timeOutMiliSeconds * MiliPerNano;
 	}  else {
 		timeOutNanoSeconds = DefaultTimeOutNano;
 	}

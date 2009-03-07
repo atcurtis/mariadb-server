@@ -20,7 +20,6 @@
 /******* system includes *******/
 #include <stdio.h>
 #include <memory.h>
-#include <pthread.h>
 // 0: compiled out
 // 1: print on shutdown
 #define DEBUG_STDSYS_CACHE_FINALFILEIO 0
@@ -180,7 +179,7 @@ void* MemMgr::allocate(size_t Size)
 
 	// update status of manager for the new allocate
 	if (returnMemAddr != NULL) {
-		atomicfast_add(Received, &(activeBytes));
+		atomicfast_add((long)Received, &(activeBytes));
 	}
 
 	return(returnMemAddr);
@@ -196,7 +195,7 @@ void MemMgr::release(void* releaseMemAddr)
 	size_t Bytes;
 	Bytes = MemMgrV0Release(releaseMemAddr);
 	if (Bytes != 0) {
-		atomicfast_sub(Bytes, &(activeBytes));
+		atomicfast_sub((long)Bytes, &(activeBytes));
 	}
 }
 
@@ -300,8 +299,8 @@ size_t MemMgrV0Release(void const* releaseMemAddr)
 
 	if (releaseMemAddr != NULL) {
 		mem_header_t *memHeader;
-
-		memHeader = (mem_header_t *) &(((unsigned char *)releaseMemAddr)[-sizeof(mem_header_t)]);
+		int off= (int)sizeof(mem_header_t);
+		memHeader = (mem_header_t *) &(((unsigned char *)releaseMemAddr)[-off]);
 		Bytes = memHeader->BytesUsed;
 		free(memHeader);
 	} else {

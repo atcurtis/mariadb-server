@@ -48,6 +48,7 @@ static atomic64_t ExclNum;
 #endif // SYNC_TEST_VERIFY_CORRECT
 
 #ifdef _WIN32
+HANDLE startEvent;
 static inline void START_ALL(void)
 {
 	SetEvent (startEvent);

@@ -117,7 +117,8 @@ SET(FALCON_SOURCES
 		Log.cpp
 		LogLock.cpp
 		LogStream.cpp 
-		MemMgr.cpp 
+		MemMgr.cpp
+		MemMgrV0SysDefault.cpp
 		MemControl.cpp 
 		MemFreeBlock.cpp 
 		MemoryResultSetColumn.cpp
