@@ -97,7 +97,9 @@ static const uint64 MIN_PAGE_CACHE			= 2097152;
 static const uint64 MIN_RECORD_MEMORY		= 5000000;
 static const int	MIN_SCAVENGE_THRESHOLD	= 10;
 static const int	MIN_SCAVENGE_FLOOR		= 10;
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 static const uint64 MAX_TRANSACTION_BACKLOG	= 1000;
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -108,7 +110,9 @@ Configuration::Configuration(const char *configFile)
 	checkpointSchedule = "7,37 * * * * *";
 	scavengeSchedule = "15,45 * * * * *";
 	serialLogBlockSize			= falcon_serial_log_block_size;
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	maxTransactionBacklog		        = MAX_TRANSACTION_BACKLOG;
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 
 #ifdef STORAGE_ENGINE
 	recordMemoryMax				= falcon_record_memory_max;

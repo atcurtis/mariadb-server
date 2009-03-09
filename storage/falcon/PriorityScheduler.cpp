@@ -22,7 +22,12 @@
 PriorityScheduler::PriorityScheduler(void)
 {
 	currentPriority = 0;
+#if PERFORMANCE_TREE_PRIORITY_VERSION == 1
+	for (int prioLoop = 0; prioLoop < PRIORITY_MAX; prioLoop ++)
+		atomicfast_set(&(counts[prioLoop]),0);
+#else // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 	count = 0;
+#endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 	memset(waitingThreads, 0, sizeof(waitingThreads));
 }
 
@@ -32,6 +37,42 @@ PriorityScheduler::~PriorityScheduler(void)
 
 void PriorityScheduler::schedule(int priority)
 {
+#if PERFORMANCE_TREE_PRIORITY_VERSION == 1
+	Sync sync(&mutex, "PriorityScheduler::schedule");
+	ASSERT(priority > 0 && priority <= PRIORITY_MAX);
+	atomicfast_inc(&counts[priority]);
+	if (priority == currentPriority)
+		return;
+
+	if (priority > currentPriority)
+		{
+		sync.lock(Exclusive);
+		currentPriority = MAX(priority,currentPriority);
+		sync.unlock();
+		return;
+		}
+	Thread *curThread = Thread::getThread("PriorityScheduler::schedule");
+	curThread->prepareWaitForLock(None);
+	sync.lock(Exclusive);
+	curThread->queue = waitingThreads[priority];
+	waitingThreads[priority] = curThread;
+	sync.unlock();
+	curThread->sleepNano((currentPriority - priority) * QUAD_CONSTANT(100) * QUAD_CONSTANT(1000) * QUAD_CONSTANT(1000)); // stall based on how far from the priority
+
+	sync.lock(Exclusive);
+	if (waitingThreads[priority] == curThread) {
+		waitingThreads[priority] = waitingThreads[priority]->queue;
+	} else {
+		for (Thread *thread = waitingThreads[priority]; thread != NULL; thread = thread->queue) {
+			if (thread->queue == curThread) {
+				thread->queue = curThread->queue;
+				break;
+			}
+		}
+	}
+	sync.unlock();
+	curThread->queue = NULL;
+#else // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 	Sync sync(&mutex, "PriorityScheduler::schedule");
 	sync.lock(Exclusive);
 	
@@ -58,10 +99,31 @@ void PriorityScheduler::schedule(int priority)
 
 	while (thread->wakeupType == None)
 		thread->sleep();
+#endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 }
 
 void PriorityScheduler::finished(int priority)
 {
+#if PERFORMANCE_TREE_PRIORITY_VERSION == 1
+	ASSERT(priority > 0 && priority <= PRIORITY_MAX);
+	if (atomicfast_dec_return(&counts[priority]) == 0)
+		{
+		for (; currentPriority > 0;  --currentPriority)
+			{
+			if (atomicfast_read(&counts[currentPriority]) != 0)
+				{
+				Sync sync(&mutex, "PriorityScheduler::schedule");
+				sync.lock(Exclusive);
+				for (Thread *thread = waitingThreads[currentPriority]; thread != NULL; thread = thread->queue) {
+					thread->wake();
+					}
+				sync.unlock();
+				break;
+				}
+			}
+		return;
+		}
+#else // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 	Sync sync(&mutex, "PriorityScheduler::finished");
 	sync.lock(Exclusive);
 	
@@ -90,4 +152,5 @@ void PriorityScheduler::finished(int priority)
 			
 			break;
 			}			
+#endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 }

@@ -18,6 +18,9 @@
 
 #include "Mutex.h"
 #include "Priority.h"
+#if PERFORMANCE_TREE_PRIORITY_VERSION == 1
+#include "atomicfast.h"
+#endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 
 class Thread;
 
@@ -31,7 +34,11 @@ public:
 	void	finished(int priority);
 
 	int		currentPriority;
+#if PERFORMANCE_TREE_PRIORITY_VERSION == 1
+	atomicfast_t		counts[PRIORITY_MAX + 1];
+#else // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 	int		count;
+#endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 	Thread	*waitingThreads[PRIORITY_MAX];
 	Mutex	mutex;
 };

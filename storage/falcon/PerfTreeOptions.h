@@ -38,10 +38,22 @@
 // >0: Thread tracks <value> locks via array (32 is a good value)
 #define PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS 0
 
+// 0: sleep while priority is above my level
+// 1: sleep a small amount when priority is above my level
+#define PERFORMANCE_TREE_PRIORITY_VERSION 1
+
 // Some other options.  These are boolean #ifdef options.
 //#define PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 //#define PERFORMANCE_TREE_THREAD_IMPLEMENT_LICENSE_WAKEUP
 //#define PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
+
+// 0: use dual list walk, wake interesting threads until we find the next writer
+// 1: use single list walk, wake ALL interesting threads
+#define PERFORMANCE_TREE_SERIALLOG_GOPHER_WAKEUP_VERSION 1
+
+// 0: do NOT stall
+// 1: DO stall
+#define PERFORMANCE_TREE_SERIALLOG_STALL 0
 
 //#define TRACE_SYNC_OBJECTS
 

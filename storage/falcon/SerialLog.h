@@ -193,7 +193,12 @@ public:
 	SyncObject			syncSections;
 	SyncObject			syncIndexes;
 	SyncObject			syncGopher;
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	SyncObject			syncUpdateStall;
+	bool				blocking;
+	int					backlogStalls;
+	int					priorBacklogStalls;
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	Stack				buffers;
 	UCHAR				*bufferSpace;
 	time_t				creationTime;
@@ -202,7 +207,6 @@ public:
 	volatile bool		finishing;
 	bool				recordIncomplete;
 	bool				recovering;
-	bool				blocking;
 	bool				writeError;
 	int					logicalFlushes;
 	int					physicalFlushes;
@@ -211,11 +215,9 @@ public:
 	int					windowReads;
 	int					windowWrites;
 	int					commitsComplete;
-	int					backlogStalls;
 	int					priorWindowReads;
 	int					priorWindowWrites;
 	int					priorCommitsComplete;
-	int					priorBacklogStalls;
 	int					windowBuffers;
 	int					maxWindows;
 	int					priorCount;

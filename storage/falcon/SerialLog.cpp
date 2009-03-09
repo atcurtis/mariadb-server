@@ -106,8 +106,6 @@ SerialLog::SerialLog(Database *db, JString schedule, int maxTransactionBacklog) 
 	priorWindowReads = 0;
 	maxWindows = 0;
 	commitsComplete = 0;
-	backlogStalls = 0;
-	priorBacklogStalls = 0;
 	priorCount = 0;
 	priorDelta = 0;
 	priorCommitsComplete = 0;
@@ -115,7 +113,12 @@ SerialLog::SerialLog(Database *db, JString schedule, int maxTransactionBacklog) 
 	lastBlockWritten = 0;
 	recoveryBlockNumber = 0;
 	recovering = false;
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
+	priorBacklogStalls = 0;
+	backlogStalls = 0;
 	blocking = false;
+	syncUpdateStall.setName("SerialLog::syncUpdateStall");
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	writeError = false;
 	windowBuffers = MAX(database->configuration->serialLogWindows, SRL_MIN_WINDOWS);
 	tableSpaceInfo = NULL;
@@ -124,7 +127,6 @@ SerialLog::SerialLog(Database *db, JString schedule, int maxTransactionBacklog) 
 	syncSections.setName("SerialLog::syncSections");
 	syncIndexes.setName("SerialLog::syncIndexes");
 	syncGopher.setName("SerialLog::syncGopher");
-	syncUpdateStall.setName("SerialLog::syncUpdateStall");
 	pending.syncObject.setName("SerialLog::pending.syncObject");
 	inactions.syncObject.setName("SerialLog::inactions.syncObject");
 	running.syncObject.setName("SerialLog::running.syncObject");
@@ -646,8 +648,10 @@ void SerialLog::shutdown()
 	Sync sync(&syncGopher, "SerialLog::shutdown");
 	sync.lock(Exclusive);
 
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	if (blocking)
 		unblockUpdates();
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 
 	checkpoint(false);
 	
@@ -1207,6 +1211,56 @@ void SerialLog::putVersion()
 
 void SerialLog::wakeupFlushQueue(Thread *ourThread)
 {
+#if PERFORMANCE_TREE_SERIALLOG_GOPHER_WAKEUP_VERSION == 1
+	Thread *thread, *prior;
+	writer = NULL;
+
+	// remove us from the head of the list (if we are there)
+	if (srlQueue == ourThread)
+		{
+		srlQueue = ourThread->srlQueue;
+		if (endSrlQueue == ourThread)
+			endSrlQueue = NULL;
+		}
+
+	prior = NULL;
+	thread = srlQueue;
+	while (thread)
+		{
+		// remove us from the middle/end
+		if (thread->srlQueue == ourThread)
+			{
+			thread->srlQueue = ourThread->srlQueue;
+			if (ourThread->srlQueue == NULL)
+				endSrlQueue = thread;
+			}
+
+		// if this thread can continue
+		if (thread->commitBlockNumber <= highWaterBlock)
+			{
+			if (prior != NULL)
+				prior->srlQueue = thread->srlQueue;
+			else
+				srlQueue = thread->srlQueue;
+			if (endSrlQueue == thread)
+				endSrlQueue = prior;
+
+			thread->eventNumber = ++eventNumber;
+			thread->wakeupType = Shared;
+			thread->wake();
+			thread = thread->srlQueue;
+			continue;
+			}
+		prior = thread;
+		thread = thread->srlQueue;
+		} // while more in list
+	if (endSrlQueue != NULL)
+		{
+		writer = endSrlQueue;
+		writer->wakeupType = Exclusive;
+		writer->wake();
+		}
+#else //  PERFORMANCE_TREE_SERIALLOG_GOPHER_WAKEUP_VERSION == 1
 	//ASSERT(syncWrite.getExclusiveThread() == Thread::getThread("SerialLog::wakeupFlushQueue"));
 	writer = NULL;
 	Thread *thread = srlQueue;
@@ -1248,6 +1302,7 @@ void SerialLog::wakeupFlushQueue(Thread *ourThread)
 
 	if (!srlQueue)
 		endSrlQueue = NULL;
+#endif //  PERFORMANCE_TREE_SERIALLOG_GOPHER_WAKEUP_VERSION == 1
 }
 
 void SerialLog::setSectionActive(int id, int tableSpaceId)
@@ -1366,7 +1421,11 @@ void SerialLog::reportStatistics(void)
 	priorWindowWrites = windowWrites;
 	int windows = maxWindows;
 	int commits = commitsComplete - priorCommitsComplete;
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	int stalls = backlogStalls - priorBacklogStalls;
+#else // PERFORMANCE_TREE_SERIALLOG_STALL == 1
+	int stalls = -1;
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	priorCommitsComplete = commitsComplete;
 	maxWindows = 0;
 	sync.unlock();
@@ -1379,7 +1438,9 @@ void SerialLog::reportStatistics(void)
 		priorCount = count;
 		priorDelta = delta;
 		priorWrites = writes;
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 		priorBacklogStalls = backlogStalls;
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 		}	
 }
 
@@ -1543,11 +1604,13 @@ void SerialLog::updateIndexUseVector(uint indexId, int tableSpaceId, int delta)
 
 void SerialLog::preUpdate(void)
 {
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	if (!blocking)
 		return;
 	
 	Sync sync(&syncUpdateStall, "SerialLog::preUpdate");
 	sync.lock(Shared);
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 }
 
 uint64 SerialLog::getWriteBlockNumber(void)
@@ -1560,11 +1623,13 @@ void SerialLog::unblockUpdates(void)
 	Sync sync(&pending.syncObject, "SerialLog::unblockUpdates");
 	sync.lock(Exclusive);
 	
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	if (blocking)
 		{
 		blocking = false;
 		syncUpdateStall.unlock();
 		}
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 }
 
 void SerialLog::blockUpdates(void)
@@ -1572,12 +1637,14 @@ void SerialLog::blockUpdates(void)
 	Sync sync(&pending.syncObject, "SerialLog::blockUpdates");
 	sync.lock(Exclusive);
 	
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 	if (!blocking)
 		{
 		blocking = true;
 		syncUpdateStall.lock(NULL, Exclusive);
 		++backlogStalls;
 		}
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 }
 
 int SerialLog::getBlockSize(void)

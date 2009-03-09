@@ -50,8 +50,10 @@ void Gopher::gopherThread(void)
 		{
 		if (!log->pending.first || !log->pending.first->isRipe())
 			{
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 			if (log->blocking)
 				log->unblockUpdates();
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 
 			syncPending.unlock();
 			active = false;
@@ -75,8 +77,10 @@ void Gopher::gopherThread(void)
 
 		log->inactions.append(transaction);
 		
+#if PERFORMANCE_TREE_SERIALLOG_STALL == 1
 		if (log->pending.count > log->maxTransactions && !log->blocking)
 			log->blockUpdates();
+#endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 		}
 
 	active = false;
