@@ -176,11 +176,15 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 		bdbToAdd->cache = this;
 	}
 
+#ifdef PERFORMANCE_TREE_PAGE_CACHE_ALLOC_ALL_BDBS_AT_STARTUP
 	while (curBdbs < maxBdbs) {
-		if (allocMoreBuffers(curBdbs + maxBdbs / 8) == 0) {
+		if (allocMoreBuffers(curBdbs + (maxBdbs / 8)) == 0) {
 			break;
 		}
 	}
+#else // PERFORMANCE_TREE_PAGE_CACHE_ALLOC_ALL_BDBS_AT_STARTUP
+	allocMoreBuffers(curBdbs + (maxBdbs / 8));
+#endif // PERFORMANCE_TREE_PAGE_CACHE_ALLOC_ALL_BDBS_AT_STARTUP
 
 	validateCache();
 
@@ -207,6 +211,53 @@ Cache::~Cache()
 
 		delete[] bufferHunks;
 		}
+}
+
+int Cache::evictAllPages(void)
+{
+	Sync bufferQueueLock (&bufferQueue.syncObject, "Cache::evictAllPages");
+	unsigned int stillActive=0;
+	Bdb *bdb;
+
+	flush(QUAD_CONSTANT(0x1968196819681968));
+	flushWait();
+	// walk all bdbs... evicting if not in use
+	bufferQueueLock.lock (Exclusive);
+	for (bdb = bufferQueue.last; bdb ; bdb = bdb->prior)
+		{
+		if (bdb->pageNumber >= 0)
+			{
+			if (bdb->useCount == 0)
+				{
+				int	slotRemove = PAGENUM_2_SLOT(bdb->pageNumber);
+				Sync lockHashRemove (&syncHashTable[PAGENUM_2_LOCK_INDEX(bdb->pageNumber, slotRemove)], "Cache::evictAllPages");
+				lockHashRemove.lock(Exclusive);
+
+				if (bdb->useCount == 0)
+					{
+					if (bdb->isDirty)
+						writePage (bdb, WRITE_TYPE_REUSE);
+
+					// remove it
+					hashTableRemove(bdb, slotRemove);
+					// set page number and type to invalid
+					bdb->setPageHeader(-1, -1);
+					bdb->dbb = NULL;
+					}
+					else
+					{
+					// we lost a race
+					stillActive ++;
+					Log::log(LogMysqlInfo, "PageCache::evictAllPages(): Page %d busy\n", bdb->pageNumber);
+					}
+				}
+				else
+				{
+					stillActive ++;
+				}
+			}
+		} // for all of the LRU
+	return(stillActive);
 }
 
 int Cache::getNumberBuffers(void)
@@ -668,6 +719,11 @@ Bdb* Cache::getFreeBuffer(void)
 	Sync bufferQueueLock (&bufferQueue.syncObject, "Cache::getFreeBuffer");
 	unsigned int count;
 	Bdb *bdb;
+
+	if (curBdbs < maxBdbs)
+		// peeking at the last element in the buffer queue WithOUT a lock
+		if (bufferQueue.last->pageNumber != -1)
+			allocMoreBuffers(curBdbs + (maxBdbs / 8));
 
 	// Find a candidate BDB.
 	for (;;)
@@ -1181,7 +1237,6 @@ void Cache::ioThread(void)
 
 				try
 					{
-					priority.schedule(PRIORITY_LOW);
 					curDBD->writePages(pageNumber, length, startBuffer, WRITE_TYPE_FLUSH);
 					}
 				catch (SQLException& exception)
@@ -1226,10 +1281,11 @@ void Cache::ioThread(void)
 							if (exception2.getSqlcode() != DEVICE_FULL)
 								throw;
 							}
+						priority.finished();
 						}
 					}
-
 				priority.finished();
+
 				Bdb *next;
 
 				for (Bdb *releaseBDB = bdbList; releaseBDB; releaseBDB = next)
@@ -1282,9 +1338,16 @@ void Cache::ioThread(void)
 			if (thread->shutdownInProgress)
 				break;
 
+#ifdef PERFORMANCE_TREE_PAGE_CACHE_KEEP_CLEAN
+			thread->sleep(15000);
+#else // PERFORMANCE_TREE_PAGE_CACHE_KEEP_CLEAN
 			thread->sleep();
+#endif // PERFORMANCE_TREE_PAGE_CACHE_KEEP_CLEAN
 
 			flushLock.lock(Exclusive);
+#ifdef PERFORMANCE_TREE_PAGE_CACHE_KEEP_CLEAN
+			updateFlushBitmap();
+#endif // PERFORMANCE_TREE_PAGE_CACHE_KEEP_CLEAN
 			}
 		} // for ever
 

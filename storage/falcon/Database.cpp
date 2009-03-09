@@ -64,6 +64,7 @@
 #include "Configuration.h"
 #include "SerialLog.h"
 #include "SerialLogControl.h"
+#include "SerialLogTransaction.h"
 #include "PageWriter.h"
 #include "Trigger.h"
 #include "TransactionManager.h"
@@ -2585,30 +2586,49 @@ void Database::forceRecordScavenge(void)
 void Database::debugTrace(void)
 {
 #ifdef STORAGE_ENGINE
-	if (falcon_debug_trace & FALC0N_TRACE_TRANSACTIONS)
+	if (falcon_debug_trace & FALC0N_TRACE_TRANSACTIONS) // 1
 		transactionManager->printBlockage();
 
-	if (falcon_debug_trace & FALC0N_SYNC_TEST)
+	if (falcon_debug_trace & FALC0N_SYNC_TEST) // 2
 		{
 		SyncTest syncTest;
 		syncTest.test();
 		}
 	
-	if (falcon_debug_trace & FALC0N_SYNC_OBJECTS)
+	if (falcon_debug_trace & FALC0N_SYNC_OBJECTS) // 4
 		SyncObject::dump();
 	
-	if (falcon_debug_trace & FALC0N_SYNC_HANDLER)
+	if (falcon_debug_trace & FALC0N_SYNC_HANDLER) // 32
 		if (syncHandler) 
 			syncHandler->dump();
 
-	if (falcon_debug_trace & FALC0N_REPORT_WRITES)
+	if (falcon_debug_trace & FALC0N_REPORT_WRITES) // 16
 		tableSpaceManager->reportWrites();
 	
-	if (falcon_debug_trace & FALC0N_FREEZE)
+	if (falcon_debug_trace & FALC0N_FREEZE) // 8
 		Synchronize::freezeSystem();
 	
-	if (falcon_debug_trace & FALC0N_TEST_BITMAP)
+	if (falcon_debug_trace & FALC0N_TEST_BITMAP) // 64
 		Bitmap::unitTest();
+
+	if (falcon_debug_trace & FALC0N_PAGE_CACHE_EVICT) // 128
+		{
+		int count, missed = -1;
+		Thread *thread = Thread::getThread("Database::debugTrace(FALC0N_PAGE_CACHE_EVICT)");
+		for (count = 100 ; count > 0 ; count --)
+			{
+			if (!serialLog->pending.first || !serialLog->pending.first->isRipe())
+				break;
+			thread->sleep(100);
+			}
+		if (count == 0)
+			{
+			Log::log (LogMysqlInfo, "WARNING: Page Cache Evict. serialLog->pending still has entries\n");
+			}
+		if (cache)
+			missed = cache->evictAllPages();
+		Log::log (LogMysqlInfo,"Page Cache Evict. %d Pages busy/remaining.\n",missed);
+		}
 
 	falcon_debug_trace = 0;
 #endif

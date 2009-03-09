@@ -52,6 +52,7 @@ static const int FALC0N_FREEZE				= 8;
 static const int FALC0N_REPORT_WRITES		= 16;
 static const int FALC0N_SYNC_HANDLER		= 32;
 static const int FALC0N_TEST_BITMAP			= 64;
+static const int FALC0N_PAGE_CACHE_EVICT	= 128;
 
 #define TABLE_HASH_SIZE		101
 

@@ -84,6 +84,7 @@ public:
 	Cache(Database *db, int64 pageSizeIn, int64 cacheSizeIn);
 	virtual ~Cache();
 	int getNumberBuffers(void);
+	int evictAllPages(void);
 
 	SyncObject	syncObject;
 	PageWriter	*pageWriter;
