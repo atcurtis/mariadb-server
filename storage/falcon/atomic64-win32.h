@@ -3,7 +3,7 @@
 
 #include <windows.h>
 
-#ifdef _MSC_VER >= 1400
+#if _MSC_VER >= 1400
 typedef struct { volatile LONGLONG counter; } atomic64_t;
 
 #define ATOMIC64_INIT(i)	{ (i) }
