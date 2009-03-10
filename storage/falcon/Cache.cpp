@@ -207,7 +207,10 @@ Cache::~Cache()
 		{
 		for (int n = 0; n < curHunks; ++n)
 			if (bufferHunks[n] != NULL)
+				{
 				delete [] bufferHunks[n];
+				bufferHunks[n] = NULL;
+				}
 
 		delete[] bufferHunks;
 		}
@@ -280,6 +283,8 @@ int Cache::allocMoreBuffers(int curBdbsDesired)
 		curBdbsDesired = maxBdbs;
 	}
 	while (curBdbs < curBdbsDesired) {
+		if (curHunks >= maxHunks)
+			break;
 		if ((curBdbs + bdbsPerHunk) < maxBdbs) {
 			bdbsThisHunk = bdbsPerHunk;
 		} else {
@@ -326,7 +331,7 @@ int Cache::allocMoreBuffers(int curBdbsDesired)
 		if (nextBuffer < rawBufferStart)
 			nextBuffer += DISK_BUFFER_ALIGNMENT;
 
-		while (nextBuffer < rawBufferEnd) {
+		while ((nextBuffer + pageSize) < rawBufferEnd) {
 			if (curBdbs < maxBdbs) {
 				bdbToAdd = &(bdbs[curBdbs]);
 				curBdbs ++;
