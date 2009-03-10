@@ -63,7 +63,7 @@ static FILE			*traceFile;
 #endif // CACHE_TRACE_FILE
 
 #define NUM_HASH_COLLISIONS	(8)
-static const uint64 cacheHunkSize		= 128 * 1024 * 1024;
+static uint64 cacheHunkSize		= 128 * 1024 * 1024;
 static const int	ASYNC_BUFFER_SIZE	= 1024 * 1024;
 //#define DISK_BUFFER_ALIGNMENT			512
 #define DISK_BUFFER_ALIGNMENT			4096
@@ -268,9 +268,10 @@ int Cache::getNumberBuffers(void)
 int Cache::allocMoreBuffers(int curBdbsDesired)
 {
 	int64 bdbsPerHunk, bdbsThisHunk, bytesThisHunk;
+	int createCount=0;
 	char *rawBufferStart, *rawBufferEnd, *nextBuffer;
 	Bdb *bdbToAdd;
-	Sync bufferQueueLock (&bufferQueue.syncObject, "Cache::moveToHead");
+	Sync bufferQueueLock (&bufferQueue.syncObject, "Cache::allocMoreBuffers");
 
 	bdbsPerHunk = (int) (cacheHunkSize / pageSize);
 
@@ -298,15 +299,20 @@ int Cache::allocMoreBuffers(int curBdbsDesired)
 				delete rawBufferStart;
 				maxBdbs = curBdbs;
 				bufferQueueLock.unlock();
-				return(0);
+				return(createCount);
 			}
 #endif // PERFORMANCE_TREE_PAGE_CACHE_MLOCK_FAILURE_IGNORES_PAGE_GROWTH
 #endif // PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
 		} catch(...) {
+			if (curBdbs == 0) {
+				cacheHunkSize /= 2;
+				if (cacheHunkSize > pageSize)
+					continue;
+			}
 			maxBdbs = curBdbs;
 			// not enough memory. so we'll lock our page cache at the current size
 			bufferQueueLock.unlock();
-			return(0);
+			return(createCount);
 		}
 		rawBufferEnd = rawBufferStart + bytesThisHunk;
 
@@ -324,6 +330,7 @@ int Cache::allocMoreBuffers(int curBdbsDesired)
 			if (curBdbs < maxBdbs) {
 				bdbToAdd = &(bdbs[curBdbs]);
 				curBdbs ++;
+				createCount ++;
 				bdbToAdd->buffer = (Page*) nextBuffer;
 				nextBuffer += pageSize;
 				// put this bdb in the list
@@ -335,7 +342,7 @@ int Cache::allocMoreBuffers(int curBdbsDesired)
 		upperFraction = curBdbs / 4;
 	} // while not at desired limit yet
 	bufferQueueLock.unlock();
-	return(1);
+	return(createCount);
 }
 
 void Cache::hashTableAdd(Bdb *bdbAddMe, int slot)
@@ -723,7 +730,7 @@ Bdb* Cache::getFreeBuffer(void)
 	if (curBdbs < maxBdbs)
 		// peeking at the last element in the buffer queue WithOUT a lock
 		if (bufferQueue.last->pageNumber != -1)
-			allocMoreBuffers(curBdbs + (maxBdbs / 8));
+			allocMoreBuffers(curBdbs + (maxBdbs / 32));
 
 	// Find a candidate BDB.
 	for (;;)
