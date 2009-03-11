@@ -19,7 +19,7 @@
 #include "Sync.h"
 #include "Thread.h"
 #include "Threads.h"
-#include "atomic64.h"
+#include "atomicfast.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -42,9 +42,9 @@ static const char THIS_FILE[]=__FILE__;
 static const int MAX_THREADS    = 16;
 static const int TEST_TIME	= 5000;
 static call_param_t Params[MAX_THREADS];
-static atomic64_t StartReady;
+static atomicfast_t StartReady;
 #ifdef SYNC_TEST_VERIFY_CORRECT
-static atomic64_t ExclNum;
+static atomicfast_t ExclNum;
 #endif // SYNC_TEST_VERIFY_CORRECT
 
 #ifdef _WIN32
@@ -80,16 +80,16 @@ static inline int WAIT_FOR_START(void)
 
 static inline void ZERO_START_READY(void)
 {
-	atomic64_set(&StartReady, 0);
+	atomicfast_set(&StartReady, 0);
 }
 static inline void INC_START_READY(void)
 {
-	atomic64_inc(&StartReady);
+	atomicfast_inc(&StartReady);
 }
 static inline int64 READ_START_READY(void)
 {
 	int64 Ret;
-	Ret = atomic64_read(&StartReady);
+	Ret = atomicfast_read(&StartReady);
 	return(Ret);
 }
 
@@ -189,7 +189,7 @@ void SyncTest::oneRun(const char *const comment)
 		st_stop = false;
 #ifdef SYNC_TEST_VERIFY_CORRECT
 		st_num = 0;
-		atomic64_set(&ExclNum,0);
+		atomicfast_set(&ExclNum,0);
 #endif // SYNC_TEST_VERIFY_CORRECT
 
 		ZERO_START_READY();
@@ -304,7 +304,7 @@ void SyncTest::sharedTestThread(void)
 		++st_count;
 		sync.lock(Shared);
 #ifdef SYNC_TEST_VERIFY_CORRECT
-		ASSERT(parent->st_num == atomic64_read(&ExclNum));
+		ASSERT(parent->st_num == atomicfast_read(&ExclNum));
 #endif // SYNC_TEST_VERIFY_CORRECT
 		sync.unlock();
 		}
@@ -326,7 +326,7 @@ void SyncTest::exclusiveTestThread(void)
 		sync.lock(Exclusive);
 #ifdef SYNC_TEST_VERIFY_CORRECT
 		// the order of these increments is important
-		atomic64_inc(&ExclNum);
+		atomicfast_inc(&ExclNum);
 		parent->st_num ++;
 #endif // SYNC_TEST_VERIFY_CORRECT
 		sync.unlock();

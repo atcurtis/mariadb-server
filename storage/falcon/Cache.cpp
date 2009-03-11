@@ -63,7 +63,7 @@ static FILE			*traceFile;
 #endif // CACHE_TRACE_FILE
 
 #define NUM_HASH_COLLISIONS	(8)
-static uint64 cacheHunkSize		= 128 * 1024 * 1024;
+static int64 cacheHunkSize		= 128 * 1024 * 1024;
 static const int	ASYNC_BUFFER_SIZE	= 1024 * 1024;
 //#define DISK_BUFFER_ALIGNMENT			512
 #define DISK_BUFFER_ALIGNMENT			4096
