@@ -170,7 +170,7 @@ extern int recordMemoryPoolAgeShift;
 #    define RECORD_POOL_CHECK_SCAVENGE(_db) { \
 			if (recordMemoryPoolCheck) { \
 				recordMemoryPoolCheck = 0; \
-				_db->scavengerCheck(); \
+				_db->checkRecordScavenge(); \
 			} \
 			if (recordMemoryPoolAgeShift) { \
 				recordMemoryPoolAgeShift = 0; \
@@ -181,7 +181,7 @@ extern int recordMemoryPoolAgeShift;
 #    define RECORD_POOL_CHECK_SCAVENGE(_db) { \
 			if (recordMemoryPoolCheck) { \
 				recordMemoryPoolCheck = 0; \
-				_db->scavengerCheck(); \
+				_db->checkRecordScavenge(); \
 			} \
 		}
 #  endif // PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE == 1
@@ -199,7 +199,7 @@ struct MemObject;
 
 #  define RECORD_POOL_CHECK_SCAVENGE(_db) \
 		if ((recordPoolAllocCount++ & 0xFF) == 0) \
-			_db->scavengerCheck();
+			_db->checkRecordScavenge();
 
 static const int MemMgrPoolGeneral		= 0;
 static const int MemMgrPoolRecordData	= 1;

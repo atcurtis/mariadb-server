@@ -193,6 +193,12 @@ void MemMgr::release(void* releaseMemAddr)
 }
 
 /* ******* ******* ******* */
+size_t MemMgr::blockSize(void const* sizeMemAddr)
+{
+	return(MemMgrV0GetSize(sizeMemAddr));
+}
+
+/* ******* ******* ******* */
 void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted)
 {
 	return (pool->allocate(Wanted));
@@ -285,5 +291,21 @@ size_t MemMgrV0Release(void const* releaseMemAddr)
 	}
 	return(Bytes);
 }
+
+size_t MemMgrV0GetSize(void const* sizeMemAddr)
+{
+	size_t Bytes;
+
+	if (sizeMemAddr != NULL) {
+		mem_header_t *memHeader;
+
+		memHeader = (mem_header_t *) &(((unsigned char *)sizeMemAddr)[-sizeof(mem_header_t)]);
+		Bytes = memHeader->BytesUsed;
+	} else {
+		Bytes = 0;
+	}
+	return(Bytes);
+}
+
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 

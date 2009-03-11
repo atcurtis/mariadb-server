@@ -1,7 +1,7 @@
 #ifndef _MEMMGR_H_
 #define _MEMMGR_H_
 
-/* Copyright (C) 2006 MySQL AB
+/* Copyright (C) 2006 MySQL AB, 2008 Sun Microsystems, Inc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -95,6 +95,7 @@ class MemControl;
 #include "atomic64.h"
 void *MemMgrV0Allocate(size_t Size, size_t *Received);
 size_t MemMgrV0Release(const void * releaseMemAddr);
+size_t MemMgrV0GetSize(void const* sizeMemAddr);
 class InfoTable;
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 0
 
@@ -119,6 +120,7 @@ public:
 public:
 	MemMgr(size_t rounding=defaultRounding, size_t cutoff=defaultCutoff, 
 		size_t minAllocation=defaultAllocation, bool *alive = NULL);
+	static int		blockSize(void *object);
 	uint64			currentMemory;
 	uint64			activeMemory;
 	MemControl		*memControl;
@@ -165,6 +167,7 @@ public:
 #else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1
 public:
 	MemMgr(void);
+	static size_t blockSize(void const* sizeMemAddr);
 	void	analyze(InfoTable *summaryTable, InfoTable *detailTable);
 	uint64				memoryLimit;
 	atomic64_t			activeBytes;
