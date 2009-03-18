@@ -40,7 +40,7 @@ noinst_HEADERS =
 
 EXTRA_LTLIBRARIES =	psm_example.la
 pkgplugin_LTLIBRARIES =	@plugin_psmlang_example_shared_target@
-psm_example_la_LDFLAGS =-module -rpath $(MYSQLLIBdir)
+psm_example_la_LDFLAGS =-module -rpath $(pkgplugindir)
 psm_example_la_LIBADD = $(LDADD) $(LIBMYSQLCLIENT_LA)
 psm_example_la_CXXFLAGS=$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN
 psm_example_la_CFLAGS =	$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN

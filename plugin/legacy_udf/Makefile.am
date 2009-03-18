@@ -34,7 +34,7 @@ noinst_HEADERS=
 
 EXTRA_LTLIBRARIES=	psm_udf.la
 pkgplugin_LTLIBRARIES=	@plugin_myudf_shared_target@
-psm_udf_la_LDFLAGS=	-module -rpath $(MYSQLLIBdir)
+psm_udf_la_LDFLAGS=	-module -rpath $(pkgplugindir)
 psm_udf_la_CXXFLAGS=	$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN
 psm_udf_la_CFLAGS=	$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN
 psm_udf_la_SOURCES=	psm_udf.c

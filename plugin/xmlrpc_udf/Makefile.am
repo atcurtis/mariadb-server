@@ -34,7 +34,7 @@ noinst_HEADERS =
 
 EXTRA_LTLIBRARIES =	psm_xmlrpc.la
 pkgplugin_LTLIBRARIES =	@plugin_xmlrpc_shared_target@
-psm_xmlrpc_la_LDFLAGS =-module -rpath $(MYSQLLIBdir) $(XMLRPC_LDOPTS)
+psm_xmlrpc_la_LDFLAGS =-module -rpath $(pkgplugindir) $(XMLRPC_LDOPTS)
 psm_xmlrpc_la_CFLAGS =	$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN $(XMLRPC_CCOPTS)
 psm_xmlrpc_la_SOURCES =xmlrpc.c
 

@@ -57,7 +57,7 @@ java_udf_source=	java_udf.cc java_context.cc jbyte_array.cc \
 
 EXTRA_LTLIBRARIES=	psm_java.la
 pkgplugin_LTLIBRARIES=	@plugin_java_udf_shared_target@
-psm_java_la_LDFLAGS=	-module -rpath $(MYSQLLIBdir) $(JAVA_LDFLAGS)
+psm_java_la_LDFLAGS=	-module -rpath $(pkgplugindir) $(JAVA_LDFLAGS)
 psm_java_la_CXXFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) $(DEFAULTS) -DMYSQL_DYNAMIC_PLUGIN
 psm_java_la_CFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) $(DEFAULTS) -DMYSQL_DYNAMIC_PLUGIN
 psm_java_la_SOURCES=	$(java_udf_source)

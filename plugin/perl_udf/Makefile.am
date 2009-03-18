@@ -42,7 +42,7 @@ BUILT_SOURCES =		perlxsi.cc perl_udf.cc
 pkgperl_DATA =		MySQLUDF.pm
 
 pkgplugin_LTLIBRARIES=	psm_perl.la
-psm_perl_la_LDFLAGS=	-module $(PERL_LDFLAGS)
+psm_perl_la_LDFLAGS=	-module -rpath $(pkgplugindir) $(PERL_LDFLAGS)
 psm_perl_la_CXXFLAGS=	$(AM_CFLAGS) $(PERL_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN
 psm_perl_la_CFLAGS=	$(AM_CFLAGS) $(PERL_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN
 psm_perl_la_SOURCES=	perl_udf.cc perl_init.cc perlxsi.cc

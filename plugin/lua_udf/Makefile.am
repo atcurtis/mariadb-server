@@ -34,7 +34,7 @@ noinst_HEADERS =
 
 EXTRA_LTLIBRARIES =	psm_lua.la
 pkgplugin_LTLIBRARIES =	@plugin_lua_shared_target@
-psm_lua_la_LDFLAGS =	-module -rpath $(MYSQLLIBdir) $(LUA_LDOPTS)
+psm_lua_la_LDFLAGS =	-module -rpath $(pkgplugindir) $(LUA_LDOPTS)
 psm_lua_la_CFLAGS =	$(AM_CFLAGS) -DMYSQL_DYNAMIC_PLUGIN $(LUA_CCOPTS)
 psm_lua_la_SOURCES =	xmlrpc.c
 
