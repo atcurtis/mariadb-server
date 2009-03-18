@@ -530,6 +530,9 @@ AC_MSG_RESULT("$CHECK_PID")
 # We need an ANSI C compiler
 AM_PROG_CC_STDC
 
+# We would like per-target flags
+AM_PROG_CC_C_O
+
 # We need an assembler, too
 AM_PROG_AS
 CCASFLAGS="$CCASFLAGS $ASFLAGS"
