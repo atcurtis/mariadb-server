@@ -60,7 +60,7 @@ clean-local:
 	-rm $(BUILT_SOURCES)
 
 EXTRA_DIST =		plug.in perl_udf.xs typemap \
-			MyUDFExample.pm MyDBIExample.pm
+			MySQLUDF.pm MyUDFExample.pm MyDBIExample.pm
 
 # Don't update the files from bitkeeper
 %::SCCS/s.%
