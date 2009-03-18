@@ -33,5 +33,18 @@ if test -z "$JAVA_HOME" -o \
 fi
 
 MYSQL_PLUGIN_ACTIONS(java_udf, [
-  AC_CONFIG_FILES([plugin/java_udf/jvm_options.cnf])
+  AC_CONFIG_FILES(dnl
+    plugin/java_udf/jvm_options.cnf dnl
+    plugin/java_udf/org/Makefile dnl
+    plugin/java_udf/org/example/Makefile dnl
+    plugin/java_udf/org/example/mysql/Makefile dnl
+    plugin/java_udf/org/example/mysql/udf/Makefile dnl
+    plugin/java_udf/com/Makefile dnl
+    plugin/java_udf/com/mysql/Makefile dnl
+    plugin/java_udf/com/mysql/jnitest/Makefile dnl
+    plugin/java_udf/com/mysql/udf/Makefile dnl
+    plugin/java_udf/com/mysql/udf/test/Makefile dnl
+    plugin/java_udf/com/mysql/udf/test/util/Makefile dnl
+    plugin/java_udf/com/mysql/udf/util/Makefile dnl
+  )
 ])

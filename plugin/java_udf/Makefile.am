@@ -15,20 +15,23 @@
 
 #called from the top level Makefile
 
+SUBDIRS =		com org
+
 MYSQLDATAdir =          $(localstatedir)
 MYSQLSHAREdir =         $(pkgdatadir)
 MYSQLBASEdir=           $(prefix)
 MYSQLLIBdir=            $(pkglibdir)
 pkgplugindir=           $(pkglibdir)/plugin
+pkgjavadir=		$(pkgplugindir)/java
 INCLUDES =              -I$(top_srcdir)/include -I$(top_builddir)/include \
 			-I$(top_srcdir)/regex \
 			-I$(top_srcdir)/sql \
                         -I$(srcdir)
+JAVAROOT =		$(builddir)
 WRAPLIBS=
 
-sourcesdir=		$(srcdir)
-SOURCEPATH=		-sourcepath $(srcdir)
-CLASSPATH=		-classpath $(builddir):$(srcdir)/mysql-connector-java-6.0-nightly-bin.jar
+SOURCEPATH =		-sourcepath $(srcdir)
+CLASSPATH =		-classpath .:$(builddir):$(srcdir)/mysql-connector-java-6.0-nightly-bin.jar
 JAR=			$(JAVA_BIN)/jar
 
 LDADD =
@@ -38,7 +41,8 @@ DEFAULTS=		-DDEFAULT_JVM_OPTIONS_FILE="\"$(pkglibdir)/java/jvm_options.cnf\""
 
 #noinst_PROGRAMS =       jbyte_array_test jvm_singleton_test native_jvm_test \
 #                        java_context_test
-noinst_PROGRAMS =	java_udf.jar java_udf_util.jar java_udf_example.jar
+pkgjava_DATA =		jvm_options.cnf \
+			java_udf.jar java_udf_util.jar java_udf_example.jar
 noinst_HEADERS =	java_context.h jbyte_array.h jvm_singleton.h \
 			java_object_parameter.h jobject_wrapper.h \
 			native_jvm.h java_util_arraylist.h \
@@ -58,9 +62,6 @@ psm_java_la_CXXFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) $(DEFAULTS) -DMYSQL_DYNAMIC_
 psm_java_la_CFLAGS=	$(AM_CFLAGS) $(JAVA_CXXFLAGS) $(DEFAULTS) -DMYSQL_DYNAMIC_PLUGIN
 psm_java_la_SOURCES=	$(java_udf_source)
 
-
-EXTRA_DIST =		plug.in jvm_options.cnf.in grokjni.pl
-BUILT_SOURCES=		jnilinkage.h jnicallback.h
 
 java_udf_example_jar_sources=	\
 	org/example/mysql/udf/Primes.java \
@@ -91,7 +92,7 @@ java_udf_jar_sources=	\
 	com/mysql/udf/UDFModule.java \
 	com/mysql/udf/LifeCycle.java
 
-sources_JAVA=	\
+noinst_JAVA=	\
 	$(udf_java_jar_sources) $(udf_java_util_jar_sources) \
 	$(udf_java_example_jar_sources)
 
@@ -118,6 +119,12 @@ java_udf_example.jar: $(java_udf_example_jar_classes)
 jnilinkage.h: jnicallback.h
 	$(PERL) $(srcdir)/grokjni.pl < $< > $@
 
+EXTRA_DIST =		plug.in jvm_options.cnf.in grokjni.pl \
+			junit.jar mysql-connector-java-6.0-nightly-bin.jar
+BUILT_SOURCES=		jnilinkage.h jnicallback.h \
+			java_udf.jar java_udf_util.jar java_udf_example.jar
+
+
 test:	jbyte_array_test jvm_singleton_test native_jvm_test java_context_test
 	./jbyte_array_test
 	./jvm_singleton_test 
@@ -131,17 +138,9 @@ test:	jbyte_array_test jvm_singleton_test native_jvm_test java_context_test
 	$(JAVA) $(CLASSPATH) junit.textui.TestRunner com.mysql.udf.test.ParsedFunctionTest
 	$(JAVA) $(CLASSPATH) junit.textui.TestRunner com.mysql.udf.test.QuickAffirmationsTest
 
-install-sourcesJAVA: classsources.stamp
-	$(INSTALL) -c -d "$(DESTDIR)$(pkglibdir)/java"
-	$(INSTALL_DATA) jvm_options.cnf "$(DESTDIR)$(pkglibdir)/java/"
-	$(INSTALL_DATA) java_udf.jar "$(DESTDIR)$(pkglibdir)/java/"
-	$(INSTALL_DATA) java_udf_util.jar "$(DESTDIR)$(pkglibdir)/java/"
-	$(INSTALL_DATA) java_udf_example.jar "$(DESTDIR)$(pkglibdir)/java/"
-
-
 clean-local:
 	-find $(builddir) -name '*.class' | xargs rm
-	-rm -f $(BUILT_SOURCES) $(noinst_PROGRAMS)
+	-rm -f $(BUILT_SOURCES)
 
 # Don't update the files from bitkeeper
 %::SCCS/s.%

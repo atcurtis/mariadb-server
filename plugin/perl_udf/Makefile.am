@@ -21,6 +21,7 @@ pkglibdir=              $(libdir)/mysql
 my_srcdir=              $(top_srcdir)/../..
 my_builddir=            $(top_builddir)/../..
 pkgplugindir=		$(pkglibdir)/plugin
+pkgperldir=		$(pkgplugindir)/perl
 INCLUDES =              -I$(my_srcdir)/include -I$(my_builddir)/include \
 			-I$(my_srcdir)/regex \
 			-I$(my_srcdir)/sql \
@@ -36,9 +37,9 @@ WRAPLIBS=
 LDADD =
 
 DEFS =                  @DEFS@
-noinst_HEADERS =	
-BUILT_SOURCES=		perlxsi.cc perl_udf.cc
-
+noinst_HEADERS =	perl_init.h
+BUILT_SOURCES =		perlxsi.cc perl_udf.cc
+pkgperl_DATA =		MySQLUDF.pm
 
 pkgplugin_LTLIBRARIES=	psm_perl.la
 psm_perl_la_LDFLAGS=	-module $(PERL_LDFLAGS)
@@ -55,13 +56,11 @@ perl_udf.cc: typemap perl_udf.xs
 	cp $@.tmp $@
 	rm -f $@.tmp
 
-install-exec-local:
-	$(INSTALL) -c -d "$(DESTDIR)$(pkglibdir)/perl"
-	$(INSTALL) -c "$(srcdir)/MySQLUDF.pm" "$(DESTDIR)$(pkglibdir)/perl/MySQLUDF.pm"
-
 clean-local:
 	-rm $(BUILT_SOURCES)
 
-EXTRA_DIST =		plug.in
+EXTRA_DIST =		plug.in perl_udf.xs typemap \
+			MyUDFExample.pm MyDBIExample.pm
+
 # Don't update the files from bitkeeper
 %::SCCS/s.%
