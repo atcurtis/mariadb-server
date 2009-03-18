@@ -218,7 +218,7 @@ static int udf_find_routine(st_perl_thread *thread,
         udf_report_error(errmsg);
       else
       {
-	    char ebuff[ERRMSGSIZE+20];
+	    char ebuff[MYSQL_ERRMSG_SIZE + 20];
         my_snprintf(ebuff, sizeof(ebuff), "Cannot find routine '%*s'", 
                     name_length, name);
         udf_report_error(ebuff);
@@ -362,7 +362,7 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
         udf_report_error(errmsg);
       else
       {
-        char ebuff[ERRMSGSIZE+20];
+        char ebuff[MYSQL_ERRMSG_SIZE + 20];
         my_snprintf(ebuff, sizeof(ebuff), "Failed to execute routine '%*s'", 
                     handle->name_length, handle->name);
         udf_report_error(ebuff);
