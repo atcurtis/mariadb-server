@@ -82,6 +82,7 @@ Cache::Cache(Database *db, int64 pageSizeIn, int64 cacheSizeIn)
 
 	openTraceFile();
 	database = db;
+	shuttingDown = false;
 	panicShutdown = false;
 	pageSize = pageSizeIn;
 
@@ -706,7 +707,8 @@ void Cache::flush(int64 arg)
 	Sync flushLock(&syncFlush, "Cache::flush(1)");
 
 	flushLock.lock(Exclusive);
-	if (flushing)
+
+	if (flushing || shuttingDown)
 		return;
 	flushing = true;
 	flushStart = database->timestamp;
@@ -1360,6 +1362,27 @@ void Cache::ioThread(void)
 #ifdef PERFORMANCE_TREE_PAGE_CACHE_KEEP_CLEAN
 			updateFlushBitmap();
 #endif // PERFORMANCE_TREE_PAGE_CACHE_KEEP_CLEAN
+			if (!flushing) 
+				{
+				// Check whether we have been requested to exit the IO thread.
+				// Note that this is neccessary to hold the flush lock when
+				// checking the shutdown status to avoid that a new 
+				// flush request arriving just before the shutdown command is
+				// overlooked.
+
+				if (thread->shutdownInProgress)
+					{
+					flushLock.unlock();
+					break;
+					}
+				flushLock.unlock();
+
+				// No pending flush request so lets sleep
+
+				thread->sleep();				
+
+				flushLock.lock(Exclusive);
+				}
 			}
 		} // for ever
 
@@ -1370,9 +1393,15 @@ void Cache::shutdown(void)
 {
 	flush(QUAD_CONSTANT(0x1969196919691969));
 	flushWait();
-	shutdownThreads();
+	// To avoid new flush requests we set status to shuttingDown
 
-	Sync sync (&syncDirty, "Cache::shutdown");
+	Sync flushLock(&syncFlush, "Cache::shutdown(1)");
+	flushLock.lock(Exclusive);
+	shuttingDown = true;
+	flushLock.unlock();
+
+	shutdownThreads();
+	Sync sync (&syncDirty, "Cache::shutdown(2)");
 	sync.lock (Exclusive);
 
 	for (Bdb *bdb = firstDirty; bdb; bdb = bdb->nextDirty)
@@ -1389,7 +1418,7 @@ void Cache::shutdownThreads(void)
 {
 	for (int n = 0; n < numberIoThreads; ++n)
 		{
-		ioThreads[n]->shutdown();
+		database->threads->shutdown(ioThreads[n]);
 		ioThreads[n] = 0;
 		}
 

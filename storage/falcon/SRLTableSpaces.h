@@ -1,4 +1,4 @@
-/* Copyright (C) 2006 MySQL AB
+/* Copyright 2009 Sun Microsystems, Inc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -11,16 +11,27 @@
 
    You should have received a copy of the GNU General Public License
    along with this program; if not, write to the Free Software
-   Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
+   Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA 
+*/
 
-// SyncWait.cpp: implementation of the SyncWait class.
-//
-//////////////////////////////////////////////////////////////////////
+#ifndef SRL_TABLESPACES_H
+#define SRL_TABLESPACES_H
 
-#include "Engine.h"
-#include "SyncWait.h"
+#include "SerialLogRecord.h"
+class TableSpaceManager;
 
-//////////////////////////////////////////////////////////////////////
-// Construction/Destruction
-//////////////////////////////////////////////////////////////////////
+class SRLTableSpaces : public SerialLogRecord
+{
+public:
+	virtual void print();
+	void append(TableSpaceManager *manager);
+	virtual void read();
+	SRLTableSpaces();
+	virtual ~SRLTableSpaces();
 
+	// Return the most recent tablespace list 
+	// found in serialLog
+	static TableSpaceManager *getTableSpaceManager();
+};
+
+#endif

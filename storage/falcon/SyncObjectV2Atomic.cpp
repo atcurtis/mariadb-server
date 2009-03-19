@@ -89,7 +89,7 @@ const long ExclusiveValue = -8192;
 //////////////////////////////////////////////////////////////////////
 
 /*********************************************************************/
-SyncObject::SyncObject()
+SyncObject::SyncObject() : queueMutex("SyncObject::mutex")
 {
 	atomicfast_set(&(threadsSharing), 0);
 	

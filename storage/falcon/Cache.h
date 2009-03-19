@@ -89,6 +89,7 @@ public:
 	SyncObject	syncObject;
 	PageWriter	*pageWriter;
 	Database	*database;
+	bool		shuttingDown;
 	bool		panicShutdown;
 	bool		flushing;
 	bool		recovering;
