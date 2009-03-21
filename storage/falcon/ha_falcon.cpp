@@ -4029,7 +4029,7 @@ static MYSQL_SYSVAR_STR(serial_log_dir, falcon_serial_log_dir,
 static MYSQL_SYSVAR_STR(checkpoint_schedule, falcon_checkpoint_schedule,
   PLUGIN_VAR_RQCMDARG| PLUGIN_VAR_READONLY | PLUGIN_VAR_MEMALLOC,
   "Falcon checkpoint schedule.",
-  NULL, NULL, "7 * * * * *");
+  NULL, NULL, "7,37 * * * * *");
 
 static MYSQL_SYSVAR_STR(scavenge_schedule, falcon_scavenge_schedule,
   PLUGIN_VAR_RQCMDARG| PLUGIN_VAR_READONLY | PLUGIN_VAR_MEMALLOC,
@@ -4053,7 +4053,7 @@ static MYSQL_SYSVAR_STR(scavenge_schedule, falcon_scavenge_schedule,
 static MYSQL_SYSVAR_ULONGLONG(record_memory_max, falcon_record_memory_max,
   PLUGIN_VAR_RQCMDARG, // | PLUGIN_VAR_READONLY,
   "The maximum size of the record memory cache.",
-  NULL, StorageInterface::updateRecordMemoryMax, LL(1)<<30, 0, (ulonglong) max_memory_address, LL(1)<<20);
+  NULL, StorageInterface::updateRecordMemoryMax, LL(1)<<30, LL(1)<<22, (ulonglong) max_memory_address, LL(1)<<20);
 
 static MYSQL_SYSVAR_ULONGLONG(serial_log_file_size, falcon_serial_log_file_size,
   PLUGIN_VAR_RQCMDARG,
@@ -4070,7 +4070,7 @@ static MYSQL_SYSVAR_UINT(allocation_extent, falcon_allocation_extent,
 static MYSQL_SYSVAR_ULONGLONG(page_cache_size, falcon_page_cache_size,
   PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_READONLY,
   "The amount of memory to be used for the database page cache.",
-  NULL, NULL, LL(4)<<20, LL(2)<<30, (ulonglong) ~0, LL(1)<<20);
+  NULL, NULL, LL(2)<<30, LL(1)<<22, (ulonglong) ~0, LL(1)<<20);
 
 static MYSQL_THDVAR_BOOL(consistent_read, PLUGIN_VAR_OPCMDARG,
    "Enable Consistent Read Mode for Repeatable Reads",
