@@ -55,18 +55,10 @@
 #  define ALLOCATOR_STATS_DEF_ARG(_arg)
 #endif // PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
 
-#define STDSYS_CACHE_AGE_CHANGE_BYTES ((128 * 1024 * 1024))
-
 /******* global variables *******/
 MemMgr		generalMemoryPool;
 MemMgr		recordMemoryPool;
-#if PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
 int			recordMemoryPoolAgeShift=0;
-static int	recordMemoryCurAgeGroup=0;
-static int	recordMemoryLastAgeGroup=0;
-#endif // PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
-static atomicfast_t	recordMemoryPoolAllocCount;
-int			recordMemoryPoolCheck=0;
 
 #if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 static uint64 recordMemoryPoolAllocMax=0; // only used if LIMIT is NOT used
@@ -91,8 +83,9 @@ MemMgr::~MemMgr(void)
 	setlinebuf(finalMemMgrFile);
 	{
 		uint64 ActMem=atomic64_read(&(activeBytes));
-		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu activeBytes=%llu\n",
-				recordMemoryPool.memoryLimit, ActMem);
+		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu groupByteMask=%llu activeBytes=%llu\n",
+				recordMemoryPool.memoryLimit,
+				recordMemoryPool.groupByteMask, ActMem);
 		fprintf(finalMemMgrFile, "RecordMemoryPool: RecPoolMax=%llu\n",
 				recordMemoryPoolAllocMax);
 		fclose(finalMemMgrFile);
@@ -141,21 +134,6 @@ void* MemMgr::allocate(size_t Size)
 	void *returnMemAddr;
 	size_t Received;
 
-	// see if it is time to trigger a scavenger run
-	if (this == &recordMemoryPool) {
-		uint64 Count;
-		Count = atomicfast_inc_return(&(recordMemoryPoolAllocCount));
-		if ((Count & 0xFF) == 0) {
-			recordMemoryPoolCheck ++;
-		}
-#if PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
-			recordMemoryCurAgeGroup = atomicfast_read(&(recordMemoryPool.totalAllocBytes)) / STDSYS_CACHE_AGE_CHANGE_BYTES;
-			if (recordMemoryCurAgeGroup != recordMemoryLastAgeGroup) {
-				recordMemoryPoolAgeShift ++;
-			}
-#endif // PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE > 0
-	}
-
 	// see if we are limiting memory
 	if (memoryLimit != 0) {
 		uint64 ActMem=atomic64_read(&(activeBytes));
@@ -181,6 +159,15 @@ void* MemMgr::allocate(size_t Size)
 	// update status of manager for the new allocate
 	if (returnMemAddr != NULL) {
 		atomic64_add(Received, &(activeBytes));
+	}
+
+	// see if it is time to trigger a scavenger run
+	if (this == &recordMemoryPool) {
+		uint64 CurTotal;
+		CurTotal = atomicfast_add_return(Received, &(recordMemoryPool.totalAllocBytes));
+		if ((CurTotal & groupByteMask) != ((CurTotal - Received) & groupByteMask)) {
+			recordMemoryPoolAgeShift ++;
+		}
 	}
 
 	return(returnMemAddr);
@@ -235,10 +222,30 @@ size_t MemMgr::blockSize(void const* sizeMemAddr)
 }
 
 /* ******* ******* ******* */
-void MemMgrSetMaxRecordMember (long long Size)
+void MemMgrSetMaxRecordMember(long long Size)
 {
+	unsigned long long BytesPerGroup, highBit;
+
 	recordMemoryPool.memoryLimit = Size;
-	atomicfast_set(&(recordMemoryPoolAllocCount),0);
+
+	// calculate the group size
+	BytesPerGroup = Size / AGE_GROUPS;
+
+	// enforce a minimum group size
+	if (BytesPerGroup < QUAD_CONSTANT(1024))
+		BytesPerGroup = QUAD_CONSTANT(1024);
+
+	// find the largest power of two for this hash size
+	for (highBit=(QUAD_CONSTANT(0x01) << (sizeof(long long) * 8 - 1)); !(highBit & BytesPerGroup); highBit = highBit >> 1)
+	{ }
+
+	if ((BytesPerGroup - highBit) < ((highBit << 1) - BytesPerGroup)) {
+		// use truncated power of two
+		recordMemoryPool.groupByteMask = ~(highBit - 1);
+	} else {
+		// use next highest power of two
+		recordMemoryPool.groupByteMask = ~((highBit << 1) - 1);
+	}
 }
 
 /* ******* ******* ******* */

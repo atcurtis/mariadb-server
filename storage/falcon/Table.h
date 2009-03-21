@@ -260,6 +260,10 @@ public:
 	TableSpace		*tableSpace;
 	uint64			cardinality;
 	uint64			priorCardinality;
+	uint64			lastChangeGeneration;
+	uint64			priorPruneGeneration;
+	uint64			priorRetireGeneration;
+	uint64			priorCardinalityGeneration;
 	int				tableId;
 	int				dataSectionId;
 	int				blobSectionId;
@@ -273,7 +277,6 @@ public:
 	bool			alterIsActive;
 	bool			deleting;					// dropping or truncating.
 	int32			highWater;
-	int32			ageGroup;
 	uint32			debugThawedRecords;
 	uint64			debugThawedBytes;
 

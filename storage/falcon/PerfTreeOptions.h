@@ -17,10 +17,6 @@
 // 2: use atomic variables to keep exact stats
 #define PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS 0
 
-// 0: do NOT increment the database age group
-// 1: DO increment the database age group
-#define PERFORMANCE_TREE_MEM_MGR_CONTROLS_AGE 0
-
 // 0: use CAS for SyncObject
 // 1: use atomic for SyncObject with Readers having precedence
 #define PERFORMANCE_TREE_SYNC_OBJECT_VERSION 1

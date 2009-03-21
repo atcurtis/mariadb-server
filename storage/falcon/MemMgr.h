@@ -170,6 +170,7 @@ public:
 	static size_t blockSize(void const* sizeMemAddr);
 	void	analyze(InfoTable *summaryTable, InfoTable *detailTable);
 	uint64				memoryLimit;
+	uint64				groupByteMask;
 	atomicfast_t			activeBytes;
 	atomicfast_t			maxActiveBytes;
 	atomicfast_t			totalAllocBytes;

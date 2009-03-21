@@ -43,29 +43,9 @@ Scavenger::~Scavenger()
 
 }
 
-
-void Scavenger::scavenge()
-{
-	switch (type)
-		{
-#ifndef STORAGE_ENGINE
-		case scvJava:
-			database->java->garbageCollect();
-			break;
-#endif
-
-		case scvRecords:
-			database->scavenge();
-			break;
-		
-		default:
-			break;
-		}
-}
-
 void Scavenger::execute(Scheduler * scheduler)
 {
-	database->scavengerThreadWakeup();
+	database->checkRecordScavenge(true);
 	getNextEvent();
 	scheduler->addEvent (this);
 }

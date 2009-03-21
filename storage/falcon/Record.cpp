@@ -954,14 +954,15 @@ char* Record::allocRecordData(int length)
 			}
 		catch (SQLException& exception)
 			{
-			// If the error was out-of-memory, signal the scavenger,
-			// sleep(10),and try again. But try a limited number of times.
+			// If the error was out-of-memory, force a scavenger run,
+			// sleep(SomeTime),and try again.
+			// But try a limited number of times.
 
 			if (   exception.getSqlcode() != OUT_OF_RECORD_MEMORY_ERROR
 				|| n > OUT_OF_RECORD_MEMORY_RETRIES)
 				throw;
 			
-			format->table->database->signalScavenger(true);
+			format->table->database->checkRecordScavenge(true);
 
 			// Give the scavenger thread a chance to release memory.
 			// Increase the wait time per iteration.
