@@ -266,7 +266,7 @@ int Cache::evictAllPages(void)
 
 int Cache::getNumberBuffers(void)
 {
-	return(maxBdbs);
+	return(curBdbs);
 }
 
 int Cache::allocMoreBuffers(int curBdbsDesired)
@@ -400,7 +400,6 @@ void Cache::moveToHeadAlreadyLocked(Bdb * bdb)
 	bdb->age = bufferAge++;
 	bufferQueue.remove(bdb);
 	bufferQueue.prepend(bdb);
-	//validateUnique (bdb);
 }
 
 void Cache::moveToTail(Bdb * bdb)
@@ -732,7 +731,7 @@ Bdb* Cache::getFreeBuffer(void)
 {
 	Sync bufferQueueLock (&bufferQueue.syncObject, "Cache::getFreeBuffer");
 	unsigned int count;
-	Bdb *bdb;
+	Bdb *bdb, *bdbPrior;
 
 	if (curBdbs < maxBdbs)
 		// peeking at the last element in the buffer queue WithOUT a lock
@@ -744,8 +743,9 @@ Bdb* Cache::getFreeBuffer(void)
 		{
 		bufferQueueLock.lock (Exclusive);
 		// find a candidate that is NOT in use and NOT dirty and in the tail fraction of the LRU
-		for (count = 0, bdb = bufferQueue.last; bdb ; bdb = bdb->prior, count++)
+		for (count = 0, bdb = bufferQueue.last; bdb ; count++)
 			{
+			bdbPrior = bdb->prior; // save this as we may move this bdb to a different list or the front of this list
 			if (count >= upperFraction)
 				{
 				bdb = NULL;
@@ -774,6 +774,7 @@ Bdb* Cache::getFreeBuffer(void)
 					}
 #endif // CHECK_STALLED_BDB
 				}
+				bdb = bdbPrior;
 			} // for a fraction of the LRU
 		if (!bdb)
 			{
