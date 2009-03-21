@@ -908,6 +908,8 @@ void Cache::writePage(Bdb *bdb, int type)
 
 	try
 		{
+		INTERLOCKED_INCREMENT(dbb->dbbWrites);
+		INTERLOCKED_INCREMENT(dbb->dbbPageWrites);
 		dbb->writePage(bdb, type);
 		}
 	catch (SQLException& exception)
@@ -930,6 +932,8 @@ void Cache::writePage(Bdb *bdb, int type)
 			try
 				{
 				priority.schedule(PRIORITY_MEDIUM);
+				INTERLOCKED_INCREMENT(dbb->dbbWrites);
+				INTERLOCKED_INCREMENT(dbb->dbbPageWrites);
 				dbb->writePage(bdb, type);
 				error = false;
 				database->clearIOError();
@@ -1112,7 +1116,7 @@ Bdb* Cache::trialFetch(Dbb* dbb, int32 pageNumber, LockType lockType)
 void Cache::syncFile(Dbb *dbb, const char *text)
 {
 	const char *fileName = dbb->fileName;
-	int writes = dbb->writesSinceSync;
+	int writes = dbb->dbbWritesSinceSync;
 	time_t start = database->timestamp;
 	dbb->sync();
 
@@ -1252,6 +1256,8 @@ void Cache::ioThread(void)
 
 				try
 					{
+					INTERLOCKED_INCREMENT(curDBD->dbbWrites);
+					INTERLOCKED_ADD(&(curDBD->dbbPageWrites), count);
 					curDBD->writePages(pageNumber, length, startBuffer, WRITE_TYPE_FLUSH);
 					}
 				catch (SQLException& exception)
@@ -1285,6 +1291,8 @@ void Cache::ioThread(void)
 						try
 							{
 							priority.schedule(PRIORITY_LOW);
+							INTERLOCKED_INCREMENT(curDBD->dbbWrites);
+							INTERLOCKED_ADD(&(curDBD->dbbPageWrites), count);
 							curDBD->writePages(pageNumber, length, startBuffer, WRITE_TYPE_FLUSH);
 							error = false;
 							database->clearIOError();
@@ -1406,7 +1414,11 @@ void Cache::shutdown(void)
 	sync.lock (Exclusive);
 
 	for (Bdb *bdb = firstDirty; bdb; bdb = bdb->nextDirty)
+		{
+		INTERLOCKED_INCREMENT(bdb->dbb->dbbWrites);
+		INTERLOCKED_INCREMENT(bdb->dbb->dbbPageWrites);
 		bdb->dbb->writePage(bdb, WRITE_TYPE_SHUTDOWN);
+		}
 }
 
 void Cache::shutdownNow(void)

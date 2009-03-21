@@ -27,6 +27,7 @@
 #include "JString.h"
 #include "SyncObject.h"
 
+#include "Interlock.h"
 
 static const int WRITE_TYPE_FORCE		= 0;
 static const int WRITE_TYPE_REUSE		= 1;
@@ -92,13 +93,15 @@ public:
 	SyncObject	syncObject;
 	int			fileId;
 	int			pageSize;
-	uint		reads;
-	uint		writes;
-	uint		flushWrites;
-	uint		writesSinceSync;
-	uint		fetches;
-	uint		fakes;
+    volatile INTERLOCK_TYPE dbbReads;
+	volatile INTERLOCK_TYPE	dbbPageWrites;
+	volatile INTERLOCK_TYPE	dbbWrites;
+	uint		dbbFlushWrites;
+	uint		dbbWritesSinceSync;
+	uint		dbbFetches;
+	uint		dbbFakes;
 	uint		priorReads;
+	uint		priorPageWrites;
 	uint		priorWrites;
 	uint		priorFlushWrites;
 	uint		priorFetches;

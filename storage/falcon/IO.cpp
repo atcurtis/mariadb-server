@@ -143,9 +143,9 @@ static const char THIS_FILE[]=__FILE__;
 IO::IO()
 {
 	fileId = -1;
-	reads = writes = fetches = fakes = flushWrites = 0;
+	dbbReads = dbbPageWrites = dbbWrites = dbbFetches = dbbFakes = dbbFlushWrites = 0;
 	priorReads = priorWrites = priorFetches = priorFakes = priorFlushWrites = 0;
-	writesSinceSync = 0;
+	dbbWritesSinceSync = 0;
 	dbb = NULL;
 	forceFsync = true;
 	fatalError = false;
@@ -304,7 +304,7 @@ void IO::readPage(Bdb * bdb)
 			}
 		}
 
-	++reads;
+	//++dbbReads;
 
 	if(falcon_checksums)
 		validateChecksum(bdb->buffer, pageSize, offset);
@@ -337,7 +337,7 @@ bool IO::trialRead(Bdb *bdb)
 		return false;
 		}
 
-	++reads;
+	//++dbbReads;
 	return true;
 }
 
@@ -387,8 +387,8 @@ void IO::writePages(int32 pageNumber, int length, const UCHAR* data, int type)
 				(const char*) fileName, strerror (errno), errno);
 		}
 
-	++flushWrites;
-	++writesSinceSync;
+	++dbbFlushWrites;
+	++dbbWritesSinceSync;
 	++writeTypes[type];
 }
 
@@ -399,6 +399,7 @@ void IO::readHeader(Hdr * header)
 	UCHAR temp[maxPageSize + sectorSize];
 	UCHAR *buffer = ALIGN(temp, sectorSize);
 	int n = lseek (fileId, 0, SEEK_SET);
+	INTERLOCKED_INCREMENT(dbbReads);
 	n = ::read (fileId, buffer, maxPageSize);
 
 	if (n < (int) sizeof (Hdr))
@@ -569,6 +570,7 @@ void IO::write(uint32 length, const UCHAR *data)
 
 int IO::read(int length, UCHAR *buffer)
 {
+	INTERLOCKED_INCREMENT(dbbReads);
 	return ::read(fileId, buffer, length);
 }
 
@@ -592,8 +594,10 @@ int IO::pread(int64 offset, int length, UCHAR* buffer)
 	int ret;
 
 #if defined(HAVE_PREAD) && !defined(HAVE_BROKEN_PREAD)
+	INTERLOCKED_INCREMENT(dbbReads);
 	ret = ::pread (fileId, buffer, length, offset);
 #elif defined(_WIN32)
+	INTERLOCKED_INCREMENT(dbbReads);
 	HANDLE hFile = (HANDLE)_get_osfhandle(fileId);
 	OVERLAPPED overlapped = {0};
 	LARGE_INTEGER pos;
@@ -697,7 +701,7 @@ void IO::sync(void)
 	fsync(fileId);
 #endif
 
-	writesSinceSync = 0;
+	dbbWritesSinceSync = 0;
 	
 	if (traceFile)
 		traceOperation(TRACE_SYNC_END);

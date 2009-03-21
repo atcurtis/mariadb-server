@@ -2467,10 +2467,11 @@ void Database::getIOInfo(InfoTable* infoTable)
 	infoTable->putString(n++, name);
 	infoTable->putInt(n++, dbb->pageSize);
 	infoTable->putInt(n++, dbb->cache->getNumberBuffers());
-	infoTable->putInt(n++, dbb->reads);
-	infoTable->putInt(n++, dbb->writes);
-	infoTable->putInt(n++, dbb->fetches);
-	infoTable->putInt(n++, dbb->fakes);
+	infoTable->putInt(n++, dbb->dbbReads);
+	infoTable->putInt(n++, dbb->dbbWrites);
+	infoTable->putInt(n++, dbb->dbbPageWrites);
+	infoTable->putInt(n++, dbb->dbbFetches);
+	infoTable->putInt(n++, dbb->dbbFakes);
 	infoTable->putRecord();
 }
 

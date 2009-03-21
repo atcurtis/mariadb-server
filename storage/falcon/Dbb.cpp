@@ -208,13 +208,13 @@ void Dbb::initRepository(Hdr *header)
 
 Bdb* Dbb::fakePage(int32 pageNumber, PageType pageType, TransId transId)
 {
-	++fakes;
+	++dbbFakes;
 	return cache->fakePage (this, pageNumber, pageType, transId);
 }
 
 Bdb* Dbb::fetchPage(int32 pageNumber, PageType pageType, LockType lockType)
 {
-	++fetches;
+	++dbbFetches;
 
 	return cache->fetchPage (this, pageNumber, pageType, lockType);
 }
@@ -226,7 +226,7 @@ Bdb* Dbb::trialFetch(int32 pageNumber, PageType pageType, LockType lockType)
 	
 	if (bdb)
 		{
-		++fetches;
+		++dbbFetches;
 		
 		return bdb;
 		}
@@ -1151,23 +1151,25 @@ void Dbb::reportStatistics()
 	if (!Log::isActive(LogInfo))
 		return;
 		
-	int deltaReads = reads - priorReads;
-	int deltaWrites = writes - priorWrites;
-	int deltaFlushWrites = flushWrites - priorFlushWrites;
-	int deltaFetches = fetches - priorFetches;
+	int deltaReads = dbbReads - priorReads;
+	int deltaPageWrites = dbbPageWrites - priorPageWrites;
+	int deltaWrites = dbbWrites - priorWrites;
+	int deltaFlushWrites = dbbFlushWrites - priorFlushWrites;
+	int deltaFetches = dbbFetches - priorFetches;
 	//int deltaFakes = reads - priorFakes;
 
 	if (!deltaReads && !deltaWrites && !deltaFetches)
 		return;
 
-	Log::log (LogInfo, "%d: Activity on %s: %d fetches, %d reads, %d writes, %d flushWrites\n", database->deltaTime,
-				(const char*) fileName, deltaFetches, deltaReads, deltaWrites, deltaFlushWrites);
+	Log::log (LogInfo, "%d: Activity on %s: %d fetches, %d reads, %d pg writes, %d writes, %d flushWrites\n", database->deltaTime,
+				(const char*) fileName, deltaFetches, deltaReads, deltaPageWrites, deltaWrites, deltaFlushWrites);
 	
-	priorReads = reads;
-	priorWrites = writes;
-	priorFetches = fetches;
-	priorFakes = fakes;
-	priorFlushWrites = flushWrites;
+	priorReads = dbbReads;
+	priorPageWrites = dbbPageWrites;
+	priorWrites = dbbWrites;
+	priorFetches = dbbFetches;
+	priorFakes = dbbFakes;
+	priorFlushWrites = dbbFlushWrites;
 }
 
 void Dbb::enableSerialLog()
