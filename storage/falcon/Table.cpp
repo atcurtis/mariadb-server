@@ -102,8 +102,6 @@ Table::Table(Database *db, const char * schema, const char * tableName, int id, 
 	formatVersion = version;
 	priorCardinality = numberRecords;
 	cardinality = numberRecords;
-	priorCardinalityGeneration = 0;
-	lastChangeGeneration = 0;
 }
 
 Table::~Table()
@@ -886,6 +884,8 @@ void Table::init(int id, const char *schema, const char *tableName, TableSpace *
 	debugThawedBytes = 0;
 	cardinality = 0;
 	priorCardinality = 0;
+	priorCardinalityGeneration = 0;
+	lastChangeGeneration = 0;
 	alterIsActive = false;
 	syncObject.setName("Table::syncObject");
 	syncTriggers.setName("Table::syncTriggers");
