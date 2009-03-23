@@ -170,10 +170,13 @@ public:
 	static size_t blockSize(void const* sizeMemAddr);
 	void	analyze(InfoTable *summaryTable, InfoTable *detailTable);
 	uint64				memoryLimit;
+	uint64				dualStallLimit;
+	uint64				stallLimit;
+	atomicfast_t		stallCount;
 	uint64				groupByteMask;
-	atomicfast_t			activeBytes;
-	atomicfast_t			maxActiveBytes;
-	atomicfast_t			totalAllocBytes;
+	uint64				bytesPerGroup;
+	atomicfast_t		activeBytes;
+	atomicfast_t		totalAllocBytes;
 #if PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS > 0
 #  if PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS == 1
 #    define stats_type uint64

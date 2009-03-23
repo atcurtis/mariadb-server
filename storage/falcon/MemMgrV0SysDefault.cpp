@@ -34,6 +34,7 @@
 #include "MemMgr.h"
 #include "InfoTable.h"
 #include "SQLError.h"
+#include "Thread.h"
 
 /******* global defines *******/
 #define SYSTEM_CACHE_STATIC static
@@ -83,8 +84,10 @@ MemMgr::~MemMgr(void)
 	setlinebuf(finalMemMgrFile);
 	{
 		uint64 ActMem=atomic64_read(&(activeBytes));
-		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu groupByteMask=%llu activeBytes=%llu\n",
+		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu dualStallLimit=%llu stallLimit=%llu groupByteMask=%llu activeBytes=%llu\n",
 				recordMemoryPool.memoryLimit,
+				recordMemoryPool.dualStallLimit,
+				recordMemoryPool.stallLimit,
 				recordMemoryPool.groupByteMask, ActMem);
 		fprintf(finalMemMgrFile, "RecordMemoryPool: RecPoolMax=%llu\n",
 				recordMemoryPoolAllocMax);
@@ -101,19 +104,19 @@ void MemMgr::analyze(InfoTable *summaryTable, InfoTable *detailTable)
 		int n = 0;
 uint64 ActMem=atomic64_read(&(activeBytes));
 uint64 TotMem=atomicfast_read(&(totalAllocBytes));
-uint64 MaxMem=ALLOCATOR_STATS_READ(&(maxActiveBytes));
 
+uint64 StallCnt=atomicfast_read(&(stallCount));
 uint64 AllocCnt=ALLOCATOR_STATS_READ(&(allocCount));
 uint64 DeAllocCnt=ALLOCATOR_STATS_READ(&(deAllocCount));
 uint64 MissedAllocCnt=ALLOCATOR_STATS_READ(&(missedAllocCount));
 uint64 MissedDeAllocCnt=ALLOCATOR_STATS_READ(&(missedDeAllocCount));
 uint64 LargeBypassCnt=ALLOCATOR_STATS_READ(&(largeBypassAllocCount));
 
+		summaryTable->putInt64(n++, ActMem); // current bytes
 		summaryTable->putInt64(n++, ActMem);
-		summaryTable->putInt64(n++, ActMem);
-		summaryTable->putInt64(n++, MaxMem);
-		summaryTable->putInt64(n++, 0);
 		summaryTable->putInt64(n++, TotMem);
+		summaryTable->putInt64(n++, StallCnt);
+		summaryTable->putInt64(n++, 0); // overhead bytes
 		summaryTable->putInt64(n++, AllocCnt);
 		summaryTable->putInt64(n++, DeAllocCnt);
 		summaryTable->putInt64(n++, MissedAllocCnt);
@@ -121,7 +124,6 @@ uint64 LargeBypassCnt=ALLOCATOR_STATS_READ(&(largeBypassAllocCount));
 		summaryTable->putInt64(n++, LargeBypassCnt);
 		summaryTable->putRecord();
 		}
-
 }
 
 /* ******* ******* ******* */
@@ -133,24 +135,27 @@ void* MemMgr::allocate(size_t Size)
 {
 	void *returnMemAddr;
 	size_t Received;
+	uint64 ActMem, NextMem;
 
 	// see if we are limiting memory
 	if (memoryLimit != 0) {
-		uint64 ActMem=atomic64_read(&(activeBytes));
+		ActMem=atomic64_read(&(activeBytes));
+		NextMem = ActMem + Size;
 
 #if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 		if (ActMem > recordMemoryPoolAllocMax) {
 			recordMemoryPoolAllocMax = ActMem;
 		}
 #endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
-
-		if ( ActMem + Size > memoryLimit) {
+		if (NextMem > memoryLimit) {
 			static char MsgBuf[100];
 			snprintf(MsgBuf,90, "record memory is exhausted %llu (%llu + %zu) > %llu",
-						ActMem + Size,
+						NextMem,
 						ActMem, Size, memoryLimit);
 			throw SQLError(OUT_OF_RECORD_MEMORY_ERROR, MsgBuf);
 		}
+	} else {
+		NextMem = 0;
 	}
 
 	// get the memory
@@ -163,10 +168,22 @@ void* MemMgr::allocate(size_t Size)
 
 	// see if it is time to trigger a scavenger run
 	if (this == &recordMemoryPool) {
-		uint64 CurTotal;
-		CurTotal = atomicfast_add_return(Received, &(recordMemoryPool.totalAllocBytes));
-		if ((CurTotal & groupByteMask) != ((CurTotal - Received) & groupByteMask)) {
+		uint64 NewTotal;
+		NewTotal = atomicfast_add_return(Received, &(recordMemoryPool.totalAllocBytes));
+		if ((NewTotal & groupByteMask) != ((NewTotal - Received) & groupByteMask)) {
 			recordMemoryPoolAgeShift ++;
+		}
+	}
+	if (memoryLimit != 0) {
+		if (NextMem > stallLimit) {
+			Thread *thread = Thread::getThread("MemMgr::allocate");
+			atomicfast_inc(&(stallCount));
+			if (NextMem > dualStallLimit) {
+				atomicfast_inc(&(stallCount)); // this one counts as two
+				thread->sleepNano(200 * 1000); // micro-seconds
+			} else {
+				thread->sleepNano(100 * 1000); // micro-seconds
+			}
 		}
 	}
 
@@ -224,28 +241,31 @@ size_t MemMgr::blockSize(void const* sizeMemAddr)
 /* ******* ******* ******* */
 void MemMgrSetMaxRecordMember(long long Size)
 {
-	unsigned long long BytesPerGroup, highBit;
+	unsigned long long highBit;
 
 	recordMemoryPool.memoryLimit = Size;
 
 	// calculate the group size
-	BytesPerGroup = Size / AGE_GROUPS;
+	recordMemoryPool.bytesPerGroup = Size / AGE_GROUPS;
 
 	// enforce a minimum group size
-	if (BytesPerGroup < QUAD_CONSTANT(1024))
-		BytesPerGroup = QUAD_CONSTANT(1024);
+	if (recordMemoryPool.bytesPerGroup < QUAD_CONSTANT(1024))
+		recordMemoryPool.bytesPerGroup = QUAD_CONSTANT(1024);
 
 	// find the largest power of two for this hash size
-	for (highBit=(QUAD_CONSTANT(0x01) << (sizeof(long long) * 8 - 1)); !(highBit & BytesPerGroup); highBit = highBit >> 1)
+	for (highBit=(QUAD_CONSTANT(0x01) << (sizeof(long long) * 8 - 1)); !(highBit & recordMemoryPool.bytesPerGroup); highBit = highBit >> 1)
 	{ }
 
-	if ((BytesPerGroup - highBit) < ((highBit << 1) - BytesPerGroup)) {
+	if ((recordMemoryPool.bytesPerGroup - highBit) < ((highBit << 1) - recordMemoryPool.bytesPerGroup)) {
 		// use truncated power of two
 		recordMemoryPool.groupByteMask = ~(highBit - 1);
 	} else {
 		// use next highest power of two
 		recordMemoryPool.groupByteMask = ~((highBit << 1) - 1);
 	}
+	recordMemoryPool.dualStallLimit = recordMemoryPool.memoryLimit - (1 * recordMemoryPool.bytesPerGroup);
+	recordMemoryPool.stallLimit = recordMemoryPool.memoryLimit - (2 * recordMemoryPool.bytesPerGroup);
+
 }
 
 /* ******* ******* ******* */

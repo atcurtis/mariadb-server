@@ -210,19 +210,17 @@ Record* RecordScavenge::inventoryRecord(Record* record)
 
 		if (rec == record)
 			{
-			int64 age = (int64) baseGeneration - (int64) rec->generation;
+			int64 age = (int64) baseGeneration - (int64) rec->generation + 1;
 
 			// While this inventory is happening, newer records could be
 			// created that are a later generation than our baseGeneration.
 			// So check for age < 0.
 
-			if (age < 0)
+			if (age < 1)
 				ageGroups[0] += size;
-			else if (age < 1)
-				ageGroups[0] += size;
-			else if (age < (int64) AGE_GROUPS)
+			else if (age < (int64) RETIRE_AGE_GROUPS)
 				ageGroups[age] += size;
-			else	// age >= AGE_GROUPS
+			else	// age >= RETIRE_AGE_GROUPS
 				{
 				veryOldRecords++;
 				veryOldRecordSpace += size;
@@ -235,7 +233,7 @@ Record* RecordScavenge::inventoryRecord(Record* record)
 
 uint64 RecordScavenge::computeThreshold(uint64 spaceToRetire)
 {
-	uint64 totalSpace = veryOldRecordSpace;
+	uint64 reclaimableSpace = veryOldRecordSpace;
 	scavengeGeneration = 0;
 
 	// The baseGeneration is the currentGeneration when the scavenge started
@@ -243,12 +241,15 @@ uint64 RecordScavenge::computeThreshold(uint64 spaceToRetire)
 	// Find the youngest generation to start scavenging.
 	// Scavenge that scavengeGeneration and older.
 
-	for (int n = AGE_GROUPS - 1; n && !scavengeGeneration; n--)
+	for (int n = RETIRE_AGE_GROUPS - 1; n > 0; n--)
 		{
-		totalSpace += ageGroups[n];
+		reclaimableSpace += ageGroups[n];
 
-		if (totalSpace >= spaceToRetire)
+		if (reclaimableSpace >= spaceToRetire)
+			{
 			scavengeGeneration = baseGeneration - n;
+			break;
+			}
 		}
 
 	// We still may want to scavenge even if the age group total is
@@ -269,7 +270,7 @@ void RecordScavenge::print(void)
 
 	// Find the maximum age group represented
 
-	for (max = AGE_GROUPS - 1; max > 0; --max)
+	for (max = RETIRE_AGE_GROUPS - 1; max > 0; --max)
 		if (ageGroups[max])
 			break;
 

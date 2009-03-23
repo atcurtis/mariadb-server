@@ -242,17 +242,16 @@ public:
 	void			setLowMemory(void);
 	void			clearLowMemory(void);
 
-	void			checkRecordScavenge(bool requestForced);
+	void			scavengerThreadWakeup(bool requestForced);
 	void			increaseGeneration(void);
 	uint64			scavengeCycle;
 private:
-	void			scavengerThreadWakeup(void);
 	static void		scavengerThreadMain(void * database);
 	void			scavengerThreadMain(void);
 	void			scavenge(void);
 	void			scavengeRecords(bool forcedThisCycle);
 	void			pruneRecords(RecordScavenge* recordScavenge);
-	void			retireRecords(RecordScavenge* recordScavenge);
+	void			retireRecords(RecordScavenge* recordScavenge, bool forcedThisCycle);
 	Scavenger		*scavenger;
 	Thread			*scavengerThread;
 	uint64			scavengeGeneration;
@@ -343,9 +342,7 @@ public:
 	volatile INTERLOCK_TYPE	currentGeneration;
 	uint64				recordMemoryMax;
 	uint64				recordScavengeThreshold;
-	uint64				recordScavengeMaxGroupSize;
 	uint64				recordScavengeFloor;
-	uint64				recordPoolAllocCount;
 	time_t				creationTime;
 private:
 	CompiledStatement* compileStatement (Connection *connection, JString sqlString);

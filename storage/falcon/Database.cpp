@@ -421,7 +421,6 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	recordMemoryMax = configuration->recordMemoryMax;
 	recordScavengeFloor = configuration->recordScavengeFloor;
 	recordScavengeThreshold = configuration->recordScavengeThreshold;
-	recordPoolAllocCount = 0;
 	utf8 = false;
 	stepNumber = 0;
 	shuttingDown = false;
@@ -1746,26 +1745,33 @@ void Database::scavengerThreadMain(void)
 		{
 		try
 			{
-			if ((MemMgrGetRecordPoolSize() < recordScavengeThreshold) &&
-				(scavengeForced == scavengeForcedLast))
-				{
-				thread->sleep(1000);
-				}
-			else
+			if ((MemMgrGetRecordPoolSize() > recordScavengeThreshold) ||
+				(scavengeForced != scavengeForcedLast))
 				{
 				scavenge();
 				}
+			else
+				{
+				// within limits ... do nothing
+				thread->sleep();
+				}
 			}
-			catch (SQLException &exception)
+		catch (SQLException &exception)
 			{
 				Log::log("Falcon Scavenger Catch %s\n",exception.getText());
 			}
 		}
 }
 
-// Signal the scavenger thread
-void Database::scavengerThreadWakeup(void)
+// How frequent to call updateCardinalities()
+static const int CARDINALITY_MASK = (0x01 << 03) - 1;
+#define MAX_SCAVENGE_PER_CYCLE 128
+
+void Database::scavengerThreadWakeup(bool requestForced)
 {
+	if (requestForced)
+		INTERLOCKED_INCREMENT(scavengeForced);
+
 	if (scavengerThread != NULL)
 		{
 		scavengerThread->wake();
@@ -1776,58 +1782,19 @@ void Database::scavengerThreadWakeup(void)
 		}
 }
 
-// How frequent to call updateCardinalities()
-static const int CARDINALITY_MASK = (0x01 << 05) - 1;
-// How frequent to call scavenge()
-static const int SCAVENGE_MASK = (0x01 << 02) - 1;
-#define MAX_SCAVENGE_PER_CYCLE 128
-
 void Database::increaseGeneration(void)
 {
 	uint64 curGen;
 
 	curGen = INTERLOCKED_INCREMENT(currentGeneration);
 
-	// don't run the scavenger on every generation
-	if ((curGen & SCAVENGE_MASK) == 0)
-		checkRecordScavenge(false);
+	// run the scavenger on every generation
+	scavengerThreadWakeup(false);
 
 	// Signal the cardinality task
 	if ((curGen & CARDINALITY_MASK) == 0)
 		cardinalityThreadWakeup();
 }
-
-void Database::checkRecordScavenge(bool requestForced)
-{
-	if (requestForced)
-		{
-		INTERLOCKED_INCREMENT(scavengeForced);
-		if (scavengerThread->isSleeping())
-			scavengerThreadWakeup();
-		return;
-		}
-
-	if (scavengerThread->isSleeping())
-		{
-		uint64 curRecMemBytes;
-		curRecMemBytes = MemMgrGetRecordPoolSize();
-		if (curRecMemBytes > recordScavengeThreshold)
-			{
-			// Let the scavenger run to prune records.  
-			// It will also retire records if needed.
-			scavengerThreadWakeup();
-			}
-		else
-			{
-			// within limits ... do nothing
-			}
-		}
-	else
-		{
-		// scavenger is already active
-		}
-}
-
 void Database::scavenge(void)
 {
 	bool forcedThisCycle;
@@ -1924,24 +1891,23 @@ void Database::scavengeRecords(bool forcedThisCycle)
 
 	// Create an object to track this record scavenge cycle. Scavenge up to and
 	// including the current generation.
-
 	RecordScavenge recordScavenge(this, scavengeGeneration, forcedThisCycle);
 	
 	// Take inventory of the record cache and prune invisible record versions
-
 	pruneRecords(&recordScavenge);
 	recordScavenge.prunedActiveMemory = MemMgrGetRecordPoolSize();
 	recordScavenge.pruneStop = deltaTime;
 
 	// Retire visible records with no dependencies in the oldest age groups
+	if ((forcedThisCycle == true) ||
+		(MemMgrGetRecordPoolSize() > recordScavengeThreshold))
+		retireRecords(&recordScavenge, forcedThisCycle);
 
-	retireRecords(&recordScavenge);
 	recordScavenge.retiredActiveMemory = MemMgrGetRecordPoolSize();
 	recordScavenge.retireStop = deltaTime;
 
 #ifdef PERFORMANCE_TREE_USE_BROKEN_BACKLOGGING
 	// Enable backlogging if memory is low
-
 	if (recordScavenge.retiredActiveMemory > recordScavengeFloor)
 		setLowMemory();
 	else
@@ -1957,73 +1923,45 @@ void Database::scavengeRecords(bool forcedThisCycle)
 void Database::pruneRecords(RecordScavenge *recordScavenge)
 {
 	Sync syncTbl(&syncTables, "Database::pruneRecords");
-	int Count;
 
-	do
-		{
-		Count=0;
 		syncTbl.lock(Shared);
 		for (Table *table = tableList; table; table = table->next)
 			{
-			if (table->lastChangeGeneration != table->priorPruneGeneration)
+			try
 				{
-				try
-					{
-					table->priorPruneGeneration = table->lastChangeGeneration;
-					table->pruneRecords(recordScavenge);
-					}
-				catch (SQLException &exception)
-					{
-					Log::debug ("Exception during pruning of table %s.%s: %s\n",
-							table->schemaName, table->name, exception.getText());
-					}
-				Count ++;
-				break;
+				table->pruneRecords(recordScavenge);
+				}
+			catch (SQLException &exception)
+				{
+				Log::debug ("Exception during pruning of table %s.%s: %s\n",
+						table->schemaName, table->name, exception.getText());
 				}
 			} // for all tables
 		syncTbl.unlock();
-		}
-	while (Count > 0);
 
 }
 
-void Database::retireRecords(RecordScavenge *recordScavenge)
+void Database::retireRecords(RecordScavenge *recordScavenge, bool forcedThisCycle)
 {
 	Sync syncTbl(&syncTables, "Database::retireRecords");
-	int Count;
-
-	if (MemMgrGetRecordPoolSize() < recordScavengeThreshold
-		&& !recordScavenge->forced)
-		return;
-
 	uint64 spaceToRetire = MemMgrGetRecordPoolSize() - recordScavengeFloor;
+
 	recordScavenge->computeThreshold(spaceToRetire);
 
-	do
+	syncTbl.lock(Shared);
+	for (Table *table = tableList; table; table = table->next)
 		{
-		Count=0;
-		syncTbl.lock(Shared);
-		for (Table *table = tableList; table; table = table->next)
+		try
 			{
-			if (table->lastChangeGeneration != table->priorRetireGeneration)
-				{
-				try
-					{
-					table->priorRetireGeneration = table->lastChangeGeneration;
-					table->retireRecords(recordScavenge);
-					}
-				catch (SQLException &exception)
-					{
-					Log::debug ("Exception during retire of table %s.%s: %s\n",
-						table->schemaName, table->name, exception.getText());
-					}
-				Count ++;
-				break;
-				}
-			} // for all tables
-		syncTbl.unlock();
-		}
-	while (Count > 0);
+			table->retireRecords(recordScavenge);
+			}
+		catch (SQLException &exception)
+			{
+			Log::debug ("Exception during retire of table %s.%s: %s\n",
+				table->schemaName, table->name, exception.getText());
+			}
+		} // for all tables
+	syncTbl.unlock();
 }
 
 int Database::createSequence(int64 initialValue)
@@ -2037,7 +1975,6 @@ int64 Database::updateSequence(int sequenceId, int64 delta, Transaction *transac
 {
 	return dbb->updateSequence (sequenceId, delta, TRANSACTION_ID(transaction));
 }
-
 
 Transaction* Database::getSystemTransaction()
 {

@@ -3402,9 +3402,9 @@ ST_FIELD_INFO perfSystemMemorySummaryFieldInfo[]=
 {
 	{"CURRENT_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Current Bytes", SKIP_OPEN_TABLE},
 	{"ACTIVE_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Active Bytes", SKIP_OPEN_TABLE},
-	{"MAX_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Max Bytes", SKIP_OPEN_TABLE},
-	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
 	{"TOTAL_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Bytes", SKIP_OPEN_TABLE},
+	{"STALL_COUNT",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Stall Count", SKIP_OPEN_TABLE},
+	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
 
 	{"ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Alloc Count", SKIP_OPEN_TABLE},
 	{"DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "DeAlloc Count", SKIP_OPEN_TABLE},
@@ -3450,9 +3450,9 @@ ST_FIELD_INFO perfRecordMemorySummaryFieldInfo[]=
 {
 	{"CURRENT_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Current Bytes", SKIP_OPEN_TABLE},
 	{"ACTIVE_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Active Bytes", SKIP_OPEN_TABLE},
-	{"MAX_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Max Bytes", SKIP_OPEN_TABLE},
-	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
 	{"TOTAL_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Bytes", SKIP_OPEN_TABLE},
+	{"STALL_COUNT",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Stall Count", SKIP_OPEN_TABLE},
+	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
 
 	{"ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Alloc Count", SKIP_OPEN_TABLE},
 	{"DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "DeAlloc Count", SKIP_OPEN_TABLE},
@@ -4030,7 +4030,7 @@ static MYSQL_SYSVAR_STR(serial_log_dir, falcon_serial_log_dir,
 static MYSQL_SYSVAR_STR(checkpoint_schedule, falcon_checkpoint_schedule,
   PLUGIN_VAR_RQCMDARG| PLUGIN_VAR_READONLY | PLUGIN_VAR_MEMALLOC,
   "Falcon checkpoint schedule.",
-  NULL, NULL, "7,37 * * * * *");
+  NULL, NULL, "7 * * * * *");
 
 static MYSQL_SYSVAR_STR(scavenge_schedule, falcon_scavenge_schedule,
   PLUGIN_VAR_RQCMDARG| PLUGIN_VAR_READONLY | PLUGIN_VAR_MEMALLOC,

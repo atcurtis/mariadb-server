@@ -937,11 +937,6 @@ void Record::validateData(void)
 }
 
 // Allocate a record data buffer from the record cache.
-// Use an non-thread-safe increment of recordPoolAllocCount.  It allows 
-// full concurrency by multiple threads but it may miss a check every 
-// now and then.  This keeps the code from doing this check every time.
-// It is done about every 128 allocations from the record cache.
-
 char* Record::allocRecordData(int length)
 {
 	for (int n = 1;; ++n)
@@ -962,7 +957,7 @@ char* Record::allocRecordData(int length)
 				|| n > OUT_OF_RECORD_MEMORY_RETRIES)
 				throw;
 			
-			format->table->database->checkRecordScavenge(true);
+			format->table->database->scavengerThreadWakeup(true);
 
 			// Give the scavenger thread a chance to release memory.
 			// Increase the wait time per iteration.

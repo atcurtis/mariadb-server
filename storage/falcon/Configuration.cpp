@@ -107,7 +107,7 @@ static const uint64 MAX_TRANSACTION_BACKLOG	= 1000;
 
 Configuration::Configuration(const char *configFile)
 {
-	checkpointSchedule = "7,37 * * * * *";
+	checkpointSchedule = "7 * * * * *";
 	scavengeSchedule = "15,45 * * * * *";
 	serialLogBlockSize			= falcon_serial_log_block_size;
 #if PERFORMANCE_TREE_SERIALLOG_STALL == 1

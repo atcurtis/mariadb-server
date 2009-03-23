@@ -52,6 +52,7 @@ enum MemMgrWhat {
 extern class MemMgr generalMemoryPool;
 extern class MemMgr recordMemoryPool;
 #define AGE_GROUPS 128
+#define RETIRE_AGE_GROUPS (AGE_GROUPS * 2)
 
 /////////////////////////////////////////////////////////////////////
 ///////  COMMON ROUTINES
@@ -185,8 +186,10 @@ struct MemObject;
 
 #  define RECORD_POOL_CHECK_SCAVENGE(_db) \
 		if ((recordPoolAllocCount++ & 0xFF) == 0) \
+			{ \
 			_db->increaseGeneration(); \
-			_db->checkRecordScavenge(false);
+			_db->scavengerThreadWakeup(false);
+			} \
 
 static const int MemMgrPoolGeneral		= 0;
 static const int MemMgrPoolRecordData	= 1;

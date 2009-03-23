@@ -26,7 +26,7 @@ class Record;
 class RecordScavenge
 {
 public:
-	RecordScavenge(Database *db, uint64 generation, bool forceScavenge = false);
+	RecordScavenge(Database *db, uint64 generation, bool forceScavenge);
 	~RecordScavenge(void);
 
 	bool     canBeRetired(Record* record);
@@ -66,7 +66,7 @@ public:
 	uint64		unScavengeableRecords;
 	uint64		unScavengeableSpace;
 	uint64		maxChainLength;
-	uint64		ageGroups[AGE_GROUPS];
+	uint64		ageGroups[RETIRE_AGE_GROUPS];
 	uint64		veryOldRecords;
 	uint64		veryOldRecordSpace;
 	

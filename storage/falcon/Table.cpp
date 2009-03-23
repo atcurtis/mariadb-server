@@ -102,9 +102,8 @@ Table::Table(Database *db, const char * schema, const char * tableName, int id, 
 	formatVersion = version;
 	priorCardinality = numberRecords;
 	cardinality = numberRecords;
-	priorPruneGeneration = 0;
-	priorRetireGeneration = 0;
 	priorCardinalityGeneration = 0;
+	lastChangeGeneration = 0;
 }
 
 Table::~Table()
@@ -3667,11 +3666,6 @@ bool Table::setAlter(void)
 #undef new
 
 // Allocate a RecordVersion object from the record cache.
-// Use an non-thread-safe increment of recordPoolAllocCount.  It allows 
-// full concurrency by multiple threads but it may miss a check every 
-// now and then.  This keeps the code from doing this check every time.
-// It is done about every 128 allocations from the record cache.
-
 RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transaction, Record* priorVersion)
 {
 	lastChangeGeneration = database->currentGeneration;
@@ -3691,7 +3685,7 @@ RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transactio
 				|| n > OUT_OF_RECORD_MEMORY_RETRIES)
 				throw;
 
-			database->checkRecordScavenge(true);
+			database->scavengerThreadWakeup(true);
 
 			// Give the scavenger thread a chance to release memory.
 			// Increase the wait time per iteration.
@@ -3705,11 +3699,6 @@ RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transactio
 }
 
 // Allocate a Record object from the record cache.
-// Use an non-thread-safe increment of recordPoolAllocCount.  It allows 
-// full concurrency by multiple threads but it may miss a check every 
-// now and then.  This keeps the code from doing this check every time.
-// It is done about every 128 allocations from the record cache.
-
 Record* Table::allocRecord(int recordNumber, Stream* stream)
 {
 	lastChangeGeneration = database->currentGeneration;
@@ -3729,7 +3718,7 @@ Record* Table::allocRecord(int recordNumber, Stream* stream)
 				|| n > OUT_OF_RECORD_MEMORY_RETRIES)
 				throw;
 
-			database->checkRecordScavenge(true);
+			database->scavengerThreadWakeup(true);
 
 			// Give the scavenger thread a chance to release memory.
 			// Increase the wait time per iteration.

@@ -45,7 +45,7 @@ Scavenger::~Scavenger()
 
 void Scavenger::execute(Scheduler * scheduler)
 {
-	database->checkRecordScavenge(true);
+	database->scavengerThreadWakeup(true);
 	getNextEvent();
 	scheduler->addEvent (this);
 }

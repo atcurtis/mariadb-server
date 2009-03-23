@@ -261,8 +261,6 @@ public:
 	uint64			cardinality;
 	uint64			priorCardinality;
 	uint64			lastChangeGeneration;
-	uint64			priorPruneGeneration;
-	uint64			priorRetireGeneration;
 	uint64			priorCardinalityGeneration;
 	int				tableId;
 	int				dataSectionId;
