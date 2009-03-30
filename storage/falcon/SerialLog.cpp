@@ -195,9 +195,7 @@ void SerialLog::open(JString fileRoot, bool createFlag)
 	int len = windowBuffers * SRL_WINDOW_SIZE + sectorSize;
 	bufferSpace = new UCHAR[len];
 
-#ifdef HAVE_purify
-	bzero(bufferSpace, len);
-#endif
+	memset(bufferSpace, 0x00, len);
 
 	UCHAR *space = (UCHAR*) (((UIPTR) bufferSpace + sectorSize - 1) / sectorSize * sectorSize);
 
