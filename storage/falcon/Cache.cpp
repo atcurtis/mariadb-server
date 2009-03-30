@@ -295,7 +295,7 @@ int Cache::allocMoreBuffers(int curBdbsDesired)
 		bytesThisHunk = (pageSize * bdbsThisHunk) + DISK_BUFFER_ALIGNMENT;
 		try {
 			// get a buffer that we can align
-			rawBufferStart = new char[bytesThisHunk];
+			rawBufferStart = new char[(unsigned int)bytesThisHunk];
 #ifdef PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
 			// this REQUIRES a privileged account
 			int sysRetVal;
@@ -681,7 +681,7 @@ Bdb* Cache::fakePage(Dbb *dbb, int32 pageNumber, PageType pageType, TransId tran
 	if (!dbb->isReadOnly)
 		bdb->mark(transId);
 
-	memset(bdb->buffer, 0, pageSize);
+	memset(bdb->buffer, 0, (size_t)pageSize);
 	bdb->setPageHeader(pageType, pageNumber);
 
 	return bdb;
@@ -1218,7 +1218,7 @@ void Cache::ioThread(void)
 				while (curBuf < endBuffer)
 					{
 					dirtyBDB->addRef(Shared  COMMA_ADD_HISTORY);
-					memcpy(curBuf, dirtyBDB->buffer, pageSize);
+					memcpy(curBuf, dirtyBDB->buffer, (size_t)pageSize);
 					markClean(dirtyBDB);
 					dirtyBDB->flushIt = false;
 					dirtyBDB->isDirty = false;
