@@ -45,7 +45,15 @@ Scavenger::~Scavenger()
 
 void Scavenger::execute(Scheduler * scheduler)
 {
-	database->scavengerThreadWakeup(true);
+	if (database->lastForceScavengeGeneration != (uint64)database->currentDBGeneration)
+		{
+		database->lastForceScavengeGeneration = (uint64)database->currentDBGeneration;
+		database->scavengerThreadWakeup(true);
+		}
+		else
+		{
+		database->scavengerThreadWakeup(false);
+		}
 	getNextEvent();
 	scheduler->addEvent (this);
 }

@@ -58,11 +58,12 @@
 
 /******* global variables *******/
 MemMgr		generalMemoryPool;
-MemMgr		recordMemoryPool;
-int			recordMemoryPoolAgeShift=0;
+MemMgr		recordMetaDataMemoryPool;
+MemMgr		recordDataMemoryPool;
+int			recordDataMemoryPoolAgeShift=0;
 
 #if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
-static uint64 recordMemoryPoolAllocMax=0; // only used if LIMIT is NOT used
+static uint64 recordDataMemoryPoolAllocMax=0; // only used if LIMIT is NOT used
 #endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 
 MemMgr::MemMgr(void)
@@ -84,13 +85,20 @@ MemMgr::~MemMgr(void)
 	setlinebuf(finalMemMgrFile);
 	{
 		uint64 ActMem=atomic64_read(&(activeBytes));
-		fprintf(finalMemMgrFile, "RecordMemoryPool: memoryLimit=%llu dualStallLimit=%llu stallLimit=%llu groupByteMask=%llu activeBytes=%llu\n",
-				recordMemoryPool.memoryLimit,
-				recordMemoryPool.dualStallLimit,
-				recordMemoryPool.stallLimit,
-				recordMemoryPool.groupByteMask, ActMem);
-		fprintf(finalMemMgrFile, "RecordMemoryPool: RecPoolMax=%llu\n",
-				recordMemoryPoolAllocMax);
+		fprintf(finalMemMgrFile, "RecordMetaDataMemoryPool: memoryLimit=%llu dualStallLimit=%llu stallLimit=%llu groupByteMask=%llu activeBytes=%llu\n",
+				recordMetaDataMemoryPool.memoryLimit,
+				recordMetaDataMemoryPool.dualStallLimit,
+				recordMetaDataMemoryPool.stallLimit,
+				recordMetaDataMemoryPool.groupByteMask, ActMem);
+		fprintf(finalMemMgrFile, "RecordMetaDataMemoryPool: RecPoolMax=%llu\n",
+				recordMetaDataMemoryPoolAllocMax);
+		fprintf(finalMemMgrFile, "RecordDataMemoryPool: memoryLimit=%llu dualStallLimit=%llu stallLimit=%llu groupByteMask=%llu activeBytes=%llu\n",
+				recordDataMemoryPool.memoryLimit,
+				recordDataMemoryPool.dualStallLimit,
+				recordDataMemoryPool.stallLimit,
+				recordDataMemoryPool.groupByteMask, ActMem);
+		fprintf(finalMemMgrFile, "RecordDataMemoryPool: RecPoolMax=%llu\n",
+				recordDataMemoryPoolAllocMax);
 		fclose(finalMemMgrFile);
 	}
 #endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
@@ -143,8 +151,8 @@ void* MemMgr::allocate(size_t Size)
 		NextMem = ActMem + Size;
 
 #if DEBUG_STDSYS_CACHE_FINALFILEIO > 0
-		if (ActMem > recordMemoryPoolAllocMax) {
-			recordMemoryPoolAllocMax = ActMem;
+		if (ActMem > recordDataMemoryPoolAllocMax) {
+			recordDataMemoryPoolAllocMax = ActMem;
 		}
 #endif // DEBUG_STDSYS_CACHE_FINALFILEIO > 0
 		if (NextMem > memoryLimit) {
@@ -159,7 +167,7 @@ void* MemMgr::allocate(size_t Size)
 	}
 
 	// get the memory
-	returnMemAddr = MemMgrV0Allocate(Size, &Received);
+	returnMemAddr = MemMgrV0Allocate(this, Size, &Received);
 
 	// update status of manager for the new allocate
 	if (returnMemAddr != NULL) {
@@ -167,11 +175,11 @@ void* MemMgr::allocate(size_t Size)
 	}
 
 	// see if it is time to trigger a scavenger run
-	if (this == &recordMemoryPool) {
+	if (this == &recordDataMemoryPool) {
 		uint64 NewTotal;
-		NewTotal = atomicfast_add_return(Received, &(recordMemoryPool.totalAllocBytes));
+		NewTotal = atomicfast_add_return(Received, &(totalAllocBytes));
 		if ((NewTotal & groupByteMask) != ((NewTotal - Received) & groupByteMask)) {
-			recordMemoryPoolAgeShift ++;
+			recordDataMemoryPoolAgeShift ++;
 		}
 	}
 	if (memoryLimit != 0) {
@@ -198,7 +206,7 @@ void MemMgr::release(void* releaseMemAddr)
 #endif // MEM_DEBUG
 {
 	size_t Bytes;
-	Bytes = MemMgrV0Release(releaseMemAddr);
+	Bytes = MemMgrV0Release(this, releaseMemAddr);
 	if (Bytes != 0) {
 		atomic64_sub(Bytes, &(activeBytes));
 	}
@@ -243,35 +251,35 @@ void MemMgrSetMaxRecordMember(long long Size)
 {
 	unsigned long long highBit;
 
-	recordMemoryPool.memoryLimit = Size;
+	recordDataMemoryPool.memoryLimit = Size;
 
 	// calculate the group size
-	recordMemoryPool.bytesPerGroup = Size / AGE_GROUPS;
+	recordDataMemoryPool.bytesPerGroup = Size / AGE_GROUPS;
 
 	// enforce a minimum group size
-	if (recordMemoryPool.bytesPerGroup < QUAD_CONSTANT(1024))
-		recordMemoryPool.bytesPerGroup = QUAD_CONSTANT(1024);
+	if (recordDataMemoryPool.bytesPerGroup < QUAD_CONSTANT(1024))
+		recordDataMemoryPool.bytesPerGroup = QUAD_CONSTANT(1024);
 
 	// find the largest power of two for this hash size
-	for (highBit=(QUAD_CONSTANT(0x01) << (sizeof(long long) * 8 - 1)); !(highBit & recordMemoryPool.bytesPerGroup); highBit = highBit >> 1)
+	for (highBit=(QUAD_CONSTANT(0x01) << (sizeof(long long) * 8 - 1)); !(highBit & recordDataMemoryPool.bytesPerGroup); highBit = highBit >> 1)
 	{ }
 
-	if ((recordMemoryPool.bytesPerGroup - highBit) < ((highBit << 1) - recordMemoryPool.bytesPerGroup)) {
+	if ((recordDataMemoryPool.bytesPerGroup - highBit) < ((highBit << 1) - recordDataMemoryPool.bytesPerGroup)) {
 		// use truncated power of two
-		recordMemoryPool.groupByteMask = ~(highBit - 1);
+		recordDataMemoryPool.groupByteMask = ~(highBit - 1);
 	} else {
 		// use next highest power of two
-		recordMemoryPool.groupByteMask = ~((highBit << 1) - 1);
+		recordDataMemoryPool.groupByteMask = ~((highBit << 1) - 1);
 	}
-	recordMemoryPool.dualStallLimit = recordMemoryPool.memoryLimit - (1 * recordMemoryPool.bytesPerGroup);
-	recordMemoryPool.stallLimit = recordMemoryPool.memoryLimit - (2 * recordMemoryPool.bytesPerGroup);
+	recordDataMemoryPool.dualStallLimit = recordDataMemoryPool.memoryLimit - (1 * recordDataMemoryPool.bytesPerGroup);
+	recordDataMemoryPool.stallLimit = recordDataMemoryPool.memoryLimit - (2 * recordDataMemoryPool.bytesPerGroup);
 
 }
 
 /* ******* ******* ******* */
-uint64 MemMgrGetRecordPoolSize(void)
+uint64 MemMgrGetRecordDataPoolSize(void)
 {
-	return(atomic64_read(&(recordMemoryPool.activeBytes)));
+	return(atomic64_read(&(recordDataMemoryPool.activeBytes)));
 }
 
 /* ******* ******* ******* */
@@ -289,11 +297,13 @@ void MemMgrAnalyze(MemMgrWhat what, InfoTable *infoTable)
 
 
 		case MemMgrRecordSummary:
-			recordMemoryPool.analyze(infoTable, NULL);
+			recordMetaDataMemoryPool.analyze(infoTable, NULL);
+			recordDataMemoryPool.analyze(infoTable, NULL);
 			break;
 
 		case MemMgrRecordDetail:
-			recordMemoryPool.analyze(NULL, infoTable);
+			recordMetaDataMemoryPool.analyze(NULL, infoTable);
+			recordDataMemoryPool.analyze(NULL, infoTable);
 			break;
 		}
 }
@@ -302,10 +312,11 @@ void MemMgrAnalyze(MemMgrWhat what, InfoTable *infoTable)
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 #include <stdlib.h>
 typedef struct _mem_header_s {
+    void * Pool;
     size_t BytesUsed;
 } mem_header_t;
 
-void *MemMgrV0Allocate(size_t Size, size_t *Received)
+void *MemMgrV0Allocate(void *Pool, size_t Size, size_t *Received)
 {
 	void *returnMemAddr;
 	size_t Bytes;
@@ -317,6 +328,7 @@ void *MemMgrV0Allocate(size_t Size, size_t *Received)
 	memHeader = (mem_header_t *)malloc(Bytes);
 	if (memHeader != NULL) {
 		*Received = Bytes;
+		memHeader->Pool = Pool;
 		memHeader->BytesUsed = Bytes;
 		returnMemAddr = (void *) &(((unsigned char *)memHeader)[sizeof(mem_header_t)]);
 	} else {
@@ -326,7 +338,7 @@ void *MemMgrV0Allocate(size_t Size, size_t *Received)
 	return(returnMemAddr);
 }
 
-size_t MemMgrV0Release(void const* releaseMemAddr)
+size_t MemMgrV0Release(void *Pool, void const* releaseMemAddr)
 {
 	size_t Bytes;
 
@@ -335,6 +347,7 @@ size_t MemMgrV0Release(void const* releaseMemAddr)
 
 		int offset=sizeof(mem_header_t);
 		memHeader = (mem_header_t *) &(((unsigned char *)releaseMemAddr)[-offset]);
+		ASSERT(memHeader->Pool == Pool);
 		Bytes = memHeader->BytesUsed;
 		free(memHeader);
 	} else {

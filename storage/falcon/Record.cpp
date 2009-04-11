@@ -1,4 +1,4 @@
-/* Copyright (C) 2006 MySQL AB, 2008 Sun Microsystems, Inc.
+/* Copyright © 2006-2008 MySQL AB, 2008-2009 Sun Microsystems, Inc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -39,6 +39,7 @@
 #include "Serialize.h"
 #include "MemMgr.h"
 #include "Thread.h"
+#include "Sync.h"
 #undef new
 
 #ifdef _DEBUG
@@ -70,10 +71,8 @@ Record::Record(Table *table, int32 recordNum, Stream *stream)
 	recordNumber = recordNum;
 	const short *p = (short*) stream->segments->address;
 	size = getSize();
-	generation = table->database->currentGeneration;
-#ifdef CHECK_RECORD_ACTIVITY
-	active = false;
-#endif
+	generation = table->database->currentDBGeneration;
+	SET_THIS_RECORD_ACTIVE(false);
 
 	if (*p > 0)
 		{
@@ -98,6 +97,12 @@ Record::Record(Table *table, int32 recordNum, Stream *stream)
 		data.record = NULL;
 		setEncodedRecord(stream, false);
 		}
+
+#ifdef COLLECT_RECORD_HISTORY
+	syncHistory.setName("Record::syncHistory");
+	historyCount = 0;
+	memset(history, 0, sizeof(history));
+#endif
 }
 
 // This constructor is called from the constructor for RecordVersion
@@ -113,12 +118,15 @@ Record::Record(Table * tbl, Format *fmt)
 	size = sizeof (RecordVersion);
 	encoding = noEncoding;
 	state = recData;
-	generation = format->table->database->currentGeneration;
-	
-#ifdef CHECK_RECORD_ACTIVITY
-	active = false;
+	generation = format->table->database->currentDBGeneration;
+	SET_THIS_RECORD_ACTIVE(false);
+
+#ifdef COLLECT_RECORD_HISTORY
+	syncHistory.setName("Record::syncHistory");
+	historyCount = 0;
+	memset(history, 0, sizeof(history));
 #endif
-	
+
 	/*
 		Do not allocate a data.record buffer here since every time a 
 		Recordversion is created, the record buffer is allocated in setEncodedRecord()
@@ -141,12 +149,15 @@ Record::Record(Database *database, Serialize* stream)
 	size = stream->getInt();
 	int len = stream->getDataLength();
 	highWater = 0;
-	generation = database->currentGeneration;
-	
-#ifdef CHECK_RECORD_ACTIVITY
-	active = true;
+	generation = database->currentDBGeneration;
+	SET_THIS_RECORD_ACTIVE(true);
+
+#ifdef COLLECT_RECORD_HISTORY
+	syncHistory.setName("Record::syncHistory");
+	historyCount = 0;
+	memset(history, 0, sizeof(history));
 #endif
-	
+
 	if (len)
 		{
 		encoding = shortVector;
@@ -169,7 +180,7 @@ Record::~Record()
 	deleteData();
 }
 
-void Record::setValue(Transaction * transaction, int id, Value * value, bool cloneFlag, bool copyFlag)
+void Record::setValue(TransactionState * transaction, int id, Value * value, bool cloneFlag, bool copyFlag)
 {
 	ASSERT (id < format->maxId);
 
@@ -177,7 +188,7 @@ void Record::setValue(Transaction * transaction, int id, Value * value, bool clo
 		{
 		case noEncoding:
 			if (data.record != NULL)
-				DELETE_RECORD (data.record);
+				RECORD_DATA_POOL_DELETE (data.record);
 
 			// this is NOT counted against the record cache because we don't
 			// implement a "placement delete" see MemoryManger.h for
@@ -200,7 +211,7 @@ void Record::setValue(Transaction * transaction, int id, Value * value, bool clo
 
 	if (value->isNull ((Type) ff->type))
 		{
-		data.record [NULL_BYTE (ff)] &= ~NULL_BIT (ff);
+		data.record[NULL_BYTE (ff)] &= ~NULL_BIT (ff);
 		memset(ptr, 0, ff->length);
 		
 		return;
@@ -219,7 +230,7 @@ void Record::setValue(Transaction * transaction, int id, Value * value, bool clo
 			break;
 
 		case Varchar:
-			*(short*) ptr = value->getString (ff->length - 2, ptr + 2);
+			*(short*) ptr = value->getString(ff->length - 2, ptr + 2);
 			break;
 
 		case Short:
@@ -240,7 +251,7 @@ void Record::setValue(Transaction * transaction, int id, Value * value, bool clo
 
 		case Asciiblob:
 		case Binaryblob:
-			*(int32*) ptr = format->table->getBlobId (value, *(int32*) ptr, cloneFlag, transaction);
+			*(int32*) ptr = format->table->getBlobId(value, *(int32*) ptr, cloneFlag, transaction);
 			break;
 
 		case Date:
@@ -495,9 +506,9 @@ bool Record::retire(RecordScavenge *recordScavenge)
 		{
 		recordScavenge->spaceRetired += getMemUsage();
 		++recordScavenge->recordsRetired;
-#ifdef CHECK_RECORD_ACTIVITY
-		active = false;
-#endif
+		SET_THIS_RECORD_ACTIVE(false);
+		RECORD_HISTORY(this);
+
 		release();
 		return true;
 		}
@@ -523,7 +534,14 @@ void Record::setSuperceded(bool flag)
 
 }
 
+/***
 Transaction* Record::getTransaction()
+{
+	return NULL;
+}
+***/
+
+TransactionState* Record::getTransactionState() const
 {
 	return NULL;
 }
@@ -717,7 +735,7 @@ int Record::setEncodedRecord(Stream *stream, bool interlocked)
 			// AN implementation
 			delete [] (Value*) data.record;
 		else
-			DELETE_RECORD (data.record);
+			RECORD_DATA_POOL_DELETE (data.record);
 		
 		data.record = NULL;
 		}
@@ -732,7 +750,7 @@ int Record::setEncodedRecord(Stream *stream, bool interlocked)
 	
 	highWater = 0;
 	size +=  vectorLength + stream->totalLength;
-	generation = format->table->database->currentGeneration;
+	generation = format->table->database->currentDBGeneration;
 
 	if (interlocked)
 		{
@@ -742,7 +760,7 @@ int Record::setEncodedRecord(Stream *stream, bool interlocked)
 		
 		if (!COMPARE_EXCHANGE_POINTER(ptr, NULL, dataBuffer))
 			{
-			DELETE_RECORD(dataBuffer);
+			RECORD_DATA_POOL_DELETE(dataBuffer);
 			totalLength = 0;
 			}
 		}
@@ -846,7 +864,7 @@ bool Record::isNull(int fieldId)
 
 void Record::poke()
 {
-	uint64 gen = format->table->database->currentGeneration;
+	uint64 gen = format->table->database->currentDBGeneration;
 	
 	if (generation != gen)
 		generation = gen;
@@ -890,7 +908,7 @@ int Record::setRecordData(const UCHAR * dataIn, int dataLength)
 	
 	if (!COMPARE_EXCHANGE_POINTER(ptr, NULL, dataBuffer))
 		{
-		DELETE_RECORD(dataBuffer);
+		RECORD_DATA_POOL_DELETE(dataBuffer);
 		totalLength = 0;
 		}
 		
@@ -912,7 +930,7 @@ void Record::deleteData(void)
 				break;
 
 			default:
-				DELETE_RECORD (data.record);
+				RECORD_DATA_POOL_DELETE (data.record);
 			}
 		
 		data.record = NULL;
@@ -943,8 +961,8 @@ char* Record::allocRecordData(int length)
 		try
 			{
 			char *retMe;
-			retMe = (char *)ALLOCATE_RECORD(length);
-			RECORD_POOL_CHECK_SCAVENGE(format->table->database);
+			retMe = (char *) RECORD_DATA_POOL_NEW(length);
+			RECORD_DATA_POOL_CHECK_SCAVENGE(format->table->database);
 			return retMe;
 			}
 		catch (SQLException& exception)
@@ -1009,13 +1027,92 @@ int Record::getMemUsage(void)
 	return objectSize + getDataMemUsage();
 }
 
-
+/***
 SyncObject* Record::getSyncPrior(void)
 {
 	return format->table->getSyncPrior(this);
 }
+***/
 
 SyncObject* Record::getSyncThaw(void)
 {
 	return format->table->getSyncThaw(this);
+}
+
+#ifdef COLLECT_RECORD_HISTORY
+void Record::addRef(const char *file, int line)
+{
+	addHistory(+1, file, line);
+	addRef();
+}
+
+void Record::release(const char *file, int line)
+{
+	addHistory(-1, file, line);
+	release();
+}
+
+void Record::addHistory(int delta, const char *file, int line)
+{
+	Sync sync (&syncHistory, "Record::addHistory");
+	sync.lock (Exclusive);
+	unsigned int historyOffset = historyCount % MAX_RECORD_HISTORY;
+
+	#ifdef _WIN32
+	history[historyOffset].threadId = (unsigned long) GetCurrentThreadId();
+	#endif
+	#ifdef _PTHREADS
+	history[historyOffset].threadId = (unsigned long) pthread_self();
+	#endif
+
+	history[historyOffset].counter = historyCount;
+	history[historyOffset].useCount = useCount;
+	history[historyOffset].delta  = delta;
+	strncpy(history[historyOffset].file, file, RECORD_HISTORY_FILE_LEN - 1);
+	history[historyOffset].line = line;
+
+	historyCount++;
+}
+
+void Record::ShowHistory(void)
+{
+	int historyOffset = (historyCount - 1) % MAX_RECORD_HISTORY;
+	Log::log("RecordNumber=%d  state=%d  historyCount=%d  historyOffset=%d\n",
+		recordNumber, state, historyCount, historyOffset);
+
+	for (int a = historyOffset; a >= 0; a--)
+		{
+		if (history[a].threadId == 0)
+			break;
+		Log::log("%d ThreadId=%d  useCount=%d+(%d)=%d  File=%s Line=%d\n",
+			history[a].counter, 
+			history[a].threadId, 
+			history[a].useCount, 
+			history[a].delta, 
+			history[a].useCount + history[a].delta, 
+			history[a].file, 
+			history[a].line);
+		}
+
+	for (int a = MAX_RECORD_HISTORY -1; a > historyOffset; a--)
+		{
+		if (history[a].threadId == 0)
+			break;
+		Log::log("%d ThreadId=%d  useCount=%d+(%d)=%d  File=%s Line=%d\n",
+			history[a].counter, 
+			history[a].threadId, 
+			history[a].useCount, 
+			history[a].delta, 
+			history[a].useCount + history[a].delta, 
+			history[a].file, 
+			history[a].line);
+		}
+}
+#endif
+
+void Record::queueForDelete(void)
+{
+	ASSERT(state != recQueuedForDelete);
+	state = recQueuedForDelete;
+	format->table->queueForDelete(this);
 }

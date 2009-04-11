@@ -111,7 +111,7 @@ Configuration::Configuration(const char *configFile)
 	scavengeSchedule = "15,45 * * * * *";
 	serialLogBlockSize			= falcon_serial_log_block_size;
 #if PERFORMANCE_TREE_SERIALLOG_STALL == 1
-	maxTransactionBacklog		        = MAX_TRANSACTION_BACKLOG;
+	maxTransactionBacklog		= MAX_TRANSACTION_BACKLOG;
 #endif // PERFORMANCE_TREE_SERIALLOG_STALL == 1
 
 #ifdef STORAGE_ENGINE

@@ -86,6 +86,10 @@ public:
 	int getNumberBuffers(void);
 	int evictAllPages(void);
 
+private:
+	void	startThreads();
+
+public:
 	SyncObject	syncObject;
 	PageWriter	*pageWriter;
 	Database	*database;
@@ -138,7 +142,9 @@ protected:
 	int			numberIoThreads;
 	volatile uint64 bufferAge;
 
+private:
 	SyncObject	syncThreads;
+	int			numberIoThreadsStarted;
 
 public:
 	void flushWait(void);

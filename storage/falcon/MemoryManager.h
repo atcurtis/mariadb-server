@@ -17,7 +17,8 @@
 
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 #  define generalMemoryPool memoryManager
-#  define recordMemoryPool  recordManager
+#  define recordDataMemoryPool  recordManager
+#  define recordMetaDataMemoryPool  recordManager
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 
 #ifdef _WIN32
@@ -41,6 +42,72 @@
 
 // forward definition
 class MemMgr;
+#ifdef POSSIBLE
+class MemControl;
+struct MemObject;
+
+#ifdef _DEBUG
+	extern void* MemMgrAllocateDebug (size_t s, const char *file, int line);
+	extern void* MemMgrPoolAllocateDebug (MemMgr *pool, size_t s, const char *file, int line);
+	
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s) THROWS_BAD_ALLOC
+		{ return MemMgrAllocateDebug (s, __FILE__, __LINE__); }
+		
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s, const int  &n) 
+		{ return MemMgrAllocateDebug (s, __FILE__, __LINE__); }
+		
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s, const char *file, int line) 
+		{ return MemMgrAllocateDebug (s, file, line); }
+		
+	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s) THROWS_BAD_ALLOC
+		{ return MemMgrAllocateDebug (s, __FILE__, __LINE__); }
+		
+	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s, const char *file, int line) THROWS_BAD_ALLOC
+		{ return MemMgrAllocateDebug (s, file, line); }
+
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s, MemMgr *pool) THROWS_BAD_ALLOC
+		{ return MemMgrPoolAllocateDebug (pool, s, __FILE__, __LINE__); }
+
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s, MemMgr *pool, const char *file, int line) 
+		{ return MemMgrPoolAllocateDebug (pool, s, file, line); }
+		
+	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s, MemMgr *pool) THROWS_BAD_ALLOC
+		{ return MemMgrPoolAllocateDebug (pool, (unsigned int) s, __FILE__, __LINE__); }
+
+	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s, MemMgr *pool, const char *file, int line) 
+		{ return MemMgrPoolAllocateDebug (pool,  s, file, line); }
+
+#define POOL_NEW(arg) new(arg, THIS_FILE, __LINE__)
+#define NEW	new (THIS_FILE, __LINE__)
+
+#ifndef new
+#define new NEW
+#endif
+
+#else
+	extern void* MemMgrAllocate (size_t s);
+	extern void* MemMgrPoolAllocate (MemMgr *pool, size_t s);
+	
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s) THROWS_BAD_ALLOC
+		{ return MemMgrAllocate (s); }
+
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s, MemMgr *pool) THROWS_BAD_ALLOC
+		{ return ::MemMgrPoolAllocate (pool, s); }
+
+	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s, MemMgr *pool) THROWS_BAD_ALLOC
+		{ return ::MemMgrPoolAllocate (pool,s); }
+
+	WINSTATIC ALWAYS_INLINE void* operator new(size_t s, const int &n) THROWS_BAD_ALLOC
+		{ return ::MemMgrAllocate (s); }
+
+	WINSTATIC ALWAYS_INLINE void* operator new[](size_t s) THROWS_BAD_ALLOC
+		{ return ::MemMgrAllocate (s); }
+		
+#define POOL_NEW(arg) new(arg)
+#define NEW new
+#endif
+#endif // POSSIBLE
+
 enum MemMgrWhat {
 	MemMgrSystemSummary,
 	MemMgrSystemDetail,
@@ -50,7 +117,8 @@ enum MemMgrWhat {
 
 // public variables/objects
 extern class MemMgr generalMemoryPool;
-extern class MemMgr recordMemoryPool;
+extern class MemMgr recordMetaDataMemoryPool;
+extern class MemMgr recordDataMemoryPool;
 #define AGE_GROUPS 128
 #define RETIRE_AGE_GROUPS (AGE_GROUPS * 2)
 
@@ -95,8 +163,8 @@ template<class T> void MemMgrDestory(T* _obj, MemMgr *_pool)
 	}
 }
 
-#define ALLOCATE_RECORD(_size)	MemMgrPoolAllocate(&recordMemoryPool, _size, __FILE__ , __LINE__)
-#define DELETE_RECORD(_address)	MemMgrPoolRelease(&recordMemoryPool, _address, __FILE__ , __LINE__)
+#define RECORD_DATA_POOL_NEW(_size)	MemMgrPoolAllocate(&recordDataMemoryPool, _size, __FILE__ , __LINE__)
+#define RECORD_DATA_POOL_DELETE(_address)	MemMgrPoolRelease(&recordDataMemoryPool, _address, __FILE__ , __LINE__)
 #else // MEM_DEBUG
 
 /////////////////////////// NON-DEBUG VERSIONS ARE FASTER
@@ -135,21 +203,27 @@ template<class T> void MemMgrDestory(T* _obj, MemMgr *_pool)
 	}
 }
 
-#define ALLOCATE_RECORD(_size)	MemMgrPoolAllocate(&recordMemoryPool, _size)
-#define DELETE_RECORD(_address)	MemMgrPoolRelease(&recordMemoryPool, _address)
+#define RECORD_DATA_POOL_NEW(_size)	MemMgrPoolAllocate(&recordDataMemoryPool, _size)
+#define RECORD_DATA_POOL_DELETE(_address)	MemMgrPoolRelease(&recordDataMemoryPool, _address)
 #endif // MEM_DEBUG
 
 extern void   MemMgrAnalyze(MemMgrWhat what, InfoTable *infoTable);
 extern void   MemMgrSetMaxRecordMember (long long size);
-extern uint64 MemMgrGetRecordPoolSize(void);
+extern uint64 MemMgrGetRecordDataPoolSize(void);
 
 // implement the macros that do all the magic
 // NEW is used to add file/line if we are debugging memory
 #define NEW new
 
 // "placement" macros
-#define RECORD_POOL_NEW new(&recordMemoryPool)
-#define RECORD_POOL_DELETE(_obj) MemMgrDestory(_obj, &recordMemoryPool)
+#define RECORD_POOL_NEW new(&recordMetaDataMemoryPool)
+#define RECORD_POOL_DELETE(_obj) MemMgrDestory(_obj, &recordMetaDataMemoryPool)
+
+#define RECORD_VERSION_POOL_NEW new(&recordMetaDataMemoryPool)
+#define RECORD_VERSION_POOL_DELETE(_obj) MemMgrDestory(_obj, &recordMetaDataMemoryPool)
+
+//#define RECORD_DATA_POOL_NEW new(&recordDataMemoryPool)
+//#define RECORD_DATA_POOL_DELETE(_obj) MemMgrDestory(_obj, &recordDataMemoryPool)
 
 /////////////////////////////////////////////////////////////////////
 ///////  VERSION 0 --- STANDARD SYSTEM ALLOCATOR
@@ -160,16 +234,18 @@ extern uint64 MemMgrGetRecordPoolSize(void);
 #  include <stdlib.h>
 
 // public variables/objects
-extern int recordMemoryPoolAgeShift;
+extern int recordDataMemoryPoolAgeShift;
 
 // NO-OP functions
 #  define MemMgrLogDump() {}
 
 // see if we need to do cleanup and do it
-#  define RECORD_POOL_CHECK_SCAVENGE(_db) { \
-	if (recordMemoryPoolAgeShift) { \
-		recordMemoryPoolAgeShift = 0; \
-		_db->increaseGeneration(); \
+#  define RECORD_POOL_CHECK_SCAVENGE {}
+#  define RECORD_VERSION_POOL_CHECK_SCAVENGE {}
+#  define RECORD_DATA_POOL_CHECK_SCAVENGE(_db) { \
+	if (recordDataMemoryPoolAgeShift) { \
+		recordDataMemoryPoolAgeShift = 0; \
+		_db->increaseDBGeneration(); \
 	} \
 }
 
@@ -184,20 +260,32 @@ extern int recordMemoryPoolAgeShift;
 extern uint64 recordPoolAllocCount;
 struct MemObject;
 
-#  define RECORD_POOL_CHECK_SCAVENGE(_db) \
-		if ((recordPoolAllocCount++ & 0xFF) == 0) \
+#  define RECORD_POOL_CHECK_SCAVENGE {}
+#  define RECORD_VERSION_POOL_CHECK_SCAVENGE {}
+#  define RECORD_DATA_POOL_CHECK_SCAVENGE(_db) \
+		if ((recordDataMemoryPoolAllocCount++ & 0xFF) == 0) \
 			{ \
-			_db->increaseGeneration(); \
+			_db->increaseDBGeneration(); \
 			_db->scavengerThreadWakeup(false);
 			} \
 
-static const int MemMgrPoolGeneral		= 0;
-static const int MemMgrPoolRecordData	= 1;
-static const int MemMgrPoolRecordObject	= 2;
+// Memory pool identifiers
+static const int MemMgrPoolDefault		 = 1;
+static const int MemMgrPoolGeneral		 = 2;
+static const int MemMgrPoolRecordData	 = 4;
+static const int MemMgrPoolRecord		 = 8;
+static const int MemMgrPoolRecordVersion = 16;
+static const int MemMgrPoolAllPools		 = -1;
+
+// Memory pool group identifiers
+
+static const int MemMgrControlGeneral = 0; // general memory pool
+static const int MemMgrControlRecord  = 1; // record and object memory pools
 
 extern void		MemMgrValidate (void *object);
 extern void		MemMgrAnalyze(int mask, Stream *stream);
 extern MemMgr*	MemMgrGetFixedPool (int id);
+extern MemControl* MemMgrGetControl (int id);
 
 extern MemObject* MemMgrFindPriorBlock (void *block);
 

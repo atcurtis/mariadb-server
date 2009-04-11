@@ -54,7 +54,7 @@
 #undef PARAMETER_BOOL
 extern uint falcon_io_threads;
 
-//#define STOP_PAGE		55
+//#define STOP_PAGE		15380
 //#define CACHE_TRACE_FILE	"cache.trace"
 //#define CACHE_TRACE_FILE	"/tmp/cache.trace"
 
@@ -189,8 +189,7 @@ fprintf(traceFile, "Cache::Cache hashSize=%d (%x) hashMask=%d (%x)\n",
 
 	validateCache();
 
-	for (int n = 0; n < numberIoThreads; ++n)
-		ioThreads[n] = database->threads->start("Cache::Cache", &Cache::ioThread, this);
+	startThreads();
 }
 
 Cache::~Cache()
@@ -1188,6 +1187,10 @@ void Cache::ioThread(void)
 	endBuffer = startBuffer + pageSize * ((ASYNC_BUFFER_SIZE) / pageSize);
 
 	flushLock.lock(Exclusive);
+	
+	// Update that a new IO thread has started. Use flushLock to protect this.
+
+	numberIoThreadsStarted++;
 
 	// This is the main loop.  Write blocks until there's nothing to do, then sleep
 	for (;;)
@@ -1521,6 +1524,40 @@ void Cache::closeTraceFile(void)
 {
 }
 #endif // CACHE_TRACE_FILE
+
+void Cache::startThreads()
+{
+	// Allocate memory for array with pointers to the IO threads
+
+	ioThreads = new Thread*[numberIoThreads];
+	memset(ioThreads, 0, numberIoThreads * sizeof(ioThreads[0]));
+	numberIoThreadsStarted = 0;
+
+	// Start the IO threads
+
+	for (int n = 0; n < numberIoThreads; ++n)
+		ioThreads[n] = database->threads->start("Cache::Cache", 
+												&Cache::ioThread, this);
+
+	// Wait for the IO threads to start
+
+	while (true)
+		{
+		// numberIoThreadsStarted is protected by using syncFlush
+
+		Sync sync(&syncFlush, "Cache::startThreads");
+		sync.lock(Exclusive);
+
+		if (numberIoThreadsStarted == numberIoThreads)
+			break;
+
+		sync.unlock();
+
+		// Take a short sleep to avoid busy-waiting
+
+		Thread::getThread("Cache::startThreads")->sleep(1);
+		}
+}
 
 void Cache::flushWait(void)
 {

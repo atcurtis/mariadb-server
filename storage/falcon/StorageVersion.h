@@ -14,5 +14,5 @@
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
 
-#define FALCON_VERSION	"T1.3-8-PerfTree-V0.2"
-#define FALCON_DATE		"09 December, 2008"
+#define FALCON_VERSION	"T1.5-4" "-PerfTree-V0.2"
+#define FALCON_DATE		"31 March, 2009"

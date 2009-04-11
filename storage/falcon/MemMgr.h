@@ -30,14 +30,19 @@
 
 void  MemMgrLogDump(void);
 
-class MemMgr;
-class Stream;
-class InfoTable;
-
 static const int defaultRounding = 8;
 static const int defaultCutoff = 4096;
 static const int defaultAllocation = 65536;
 static const int defaultSignature = 12345678;
+
+// Limit of the total memory for the pools within a MemControl group
+
+static const uint64 MaxTotalMemory = 0xffffffffffffffffLL;
+
+class MemMgr;
+class Stream;
+class InfoTable;
+class MemControl;
 
 class MemHeader 
 {
@@ -89,12 +94,12 @@ public:
 	size_t			length;
 	MemBigHeader	blocks;
 };
-class MemControl;
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1
+
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 #include "atomicfast.h"
-void *MemMgrV0Allocate(size_t Size, size_t *Received);
-size_t MemMgrV0Release(const void * releaseMemAddr);
+void *MemMgrV0Allocate(void *Pool, size_t Size, size_t *Received);
+size_t MemMgrV0Release(void *Pool, const void * releaseMemAddr);
 size_t MemMgrV0GetSize(void const* sizeMemAddr);
 class InfoTable;
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 0
@@ -105,6 +110,7 @@ public:
 	MemMgr(void* arg1, void* arg2);
 	virtual ~MemMgr(void);
 
+	int				id;
 	int				signature;	
 
 public:
@@ -118,6 +124,13 @@ public:
 
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 public:
+	MemMgr(	int mgrId = MemMgrPoolDefault,
+			size_t rounding = defaultRounding,
+			size_t cutoff = defaultCutoff, 
+			size_t minAllocation = defaultAllocation,
+			bool *alive = NULL,
+			MemControl *memCtrl = NULL);
+	
 	MemMgr(size_t rounding=defaultRounding, size_t cutoff=defaultCutoff, 
 		size_t minAllocation=defaultAllocation, bool *alive = NULL);
 	static int		blockSize(void *object);
@@ -138,6 +151,9 @@ private:
 	MemFreeBlock	freeBlockTree;
 	MemFreeBlock	junk;
 	Mutex			mutex;		// Win32 critical regions are faster than SyncObject
+	//int64			currentMemory;
+	//uint64			activeMemory;
+	//uint64			maxMemory;
 	int				blocksAllocated;
 	int				blocksActive;
 

@@ -47,6 +47,7 @@ class SyncObject;
 class SyncWait;
 class LinkedList;
 class JavaThread;
+class CycleLock;
 
 struct TimeZone;
 
@@ -113,6 +114,7 @@ public:
 	const char		*description;
 	const char		*where;
 	const TimeZone	*defaultTimeZone;
+	CycleLock		*cycleLock;
 	uint64			commitBlockNumber;
 
 #if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0

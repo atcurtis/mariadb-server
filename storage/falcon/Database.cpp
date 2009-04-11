@@ -1,4 +1,4 @@
-/* Copyright (C) 2006 MySQL AB, 2008 Sun Microsystems, Inc.
+/* Copyright (C) 2006-2008 MySQL AB, 2008-2009 Sun Microsystems, Inc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -73,6 +73,7 @@
 #include "InfoTable.h"
 #include "MemoryManager.h"
 #include "MemMgr.h"
+#include "MemControl.h"
 #include "RecordScavenge.h"
 #include "RecordSection.h"
 #include "LogStream.h"
@@ -82,6 +83,8 @@
 #include "Sequence.h"
 #include "BackLog.h"
 #include "Bitmap.h"
+#include "CycleManager.h"
+#include "CycleLock.h"
 
 #ifdef _WIN32
 #define PATH_MAX			_MAX_PATH
@@ -118,6 +121,7 @@ static const char THIS_FILE[]=__FILE__;
 
 #define STATEMENT_RETIREMENT_AGE	60
 #define RECORD_RETIREMENT_AGE		60
+#define MAX_LOW_MEMORY				10
 
 extern uint falcon_debug_trace;
 
@@ -416,7 +420,8 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	memset(tablesModId, 0, sizeof (tablesModId));
 	memset(unTables, 0, sizeof (unTables));
 	memset(schemas, 0, sizeof (schemas));
-	currentGeneration = 1;
+	currentDBGeneration = 1;
+	lastForceScavengeGeneration = 0;
 	tableList = NULL;
 	recordMemoryMax = configuration->recordMemoryMax;
 	recordScavengeFloor = configuration->recordScavengeFloor;
@@ -424,7 +429,10 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	utf8 = false;
 	stepNumber = 0;
 	shuttingDown = false;
+#if ENABLE_BACKLOGING
 	lowMemory = false;
+	lowMemoryCount = 0;
+#endif	// ENABLE_BACKLOGING
 	pendingIOErrors = 0;
 	noSchedule = 0;
 	//noSchedule = 1;
@@ -462,6 +470,7 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	sessionManager = NULL;
 	filterSetManager = NULL;
 	tableSpaceManager = NULL;
+	cycleManager = NULL;
 	timestamp = time (NULL);
 	tickerThread = NULL;
 	cardinalityThread = NULL;
@@ -475,6 +484,10 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	ioScheduler = new PriorityScheduler;
 	serialLogBlockSize = configuration->serialLogBlockSize;
 	longSync = false;
+	//recordMemoryControl = MemMgrGetControl(MemMgrControlRecord);
+	//recordPool = MemMgrGetFixedPool(MemMgrRecord);
+	//recordVersionPool = MemMgrGetFixedPool(MemMgrRecordVersion);
+	//recordDataPool = MemMgrGetFixedPool(MemMgrRecordData);
 	syncObject.setName("Database::syncObject");
 	syncTables.setName("Database::syncTables");
 	syncStatements.setName("Database::syncStatements");
@@ -485,9 +498,9 @@ Database::Database(const char *dbName, Configuration *config, Threads *parent)
 	IO::deleteFile(BACKLOG_FILE);
 }
 
-
 void Database::start()
 {
+	cycleManager = new CycleManager(this);
 	symbolManager = new SymbolManager;
 
 #ifdef LICENSE
@@ -526,6 +539,7 @@ void Database::start()
 	internalScheduler->addEvent(serialLog);
 	pageWriter->start();
 	cache->setPageWriter(pageWriter);
+	cycleManager->start();
 }
 
 Database::~Database()
@@ -605,6 +619,7 @@ Database::~Database()
 	delete serialLog;
 	delete pageWriter;
 	delete tableSpaceManager;
+	delete cycleManager;
 	delete cache;
 	delete roleModel;
 	delete symbolManager;
@@ -721,6 +736,7 @@ void Database::openDatabase(const char * filename)
 			{
 			if (dbb->logLength)
 				serialLog->copyClone(dbb->logRoot, dbb->logOffset, dbb->logLength);
+				
 			serialLog->open(dbb->logRoot, false);
 
 			try 
@@ -731,6 +747,7 @@ void Database::openDatabase(const char * filename)
 				{
 				throw SQLError(RECOVERY_ERROR, "Recovery failed: %s",e.getText());
 				}
+				
 			tableSpaceManager->postRecovery();
 			serialLog->start();
 			}
@@ -1597,7 +1614,7 @@ void Database::shutdown()
 
 	if (systemConnection && 
 		systemConnection->transaction && 
-		systemConnection->transaction->state == Active)
+		systemConnection->transaction->getState() == Active)
 		systemConnection->commit();
 
 	if (repositoryManager)
@@ -1608,6 +1625,9 @@ void Database::shutdown()
 	serialLog->shutdown();
 	cache->shutdown();
 
+	if (cycleManager)
+		cycleManager->shutdown();
+		
 	if (threads)
 		{
 		threads->shutdownAll();
@@ -1745,7 +1765,7 @@ void Database::scavengerThreadMain(void)
 		{
 		try
 			{
-			if ((MemMgrGetRecordPoolSize() > recordScavengeThreshold) ||
+			if ((MemMgrGetRecordDataPoolSize() > recordScavengeThreshold) ||
 				(scavengeForced != scavengeForcedLast))
 				{
 				scavenge();
@@ -1782,11 +1802,11 @@ void Database::scavengerThreadWakeup(bool requestForced)
 		}
 }
 
-void Database::increaseGeneration(void)
+void Database::increaseDBGeneration(void)
 {
 	uint64 curGen;
 
-	curGen = INTERLOCKED_INCREMENT(currentGeneration);
+	curGen = INTERLOCKED_INCREMENT(currentDBGeneration);
 
 	// run the scavenger on every generation
 	scavengerThreadWakeup(false);
@@ -1795,6 +1815,7 @@ void Database::increaseGeneration(void)
 	if ((curGen & CARDINALITY_MASK) == 0)
 		cardinalityThreadWakeup();
 }
+
 void Database::scavenge(void)
 {
 	bool forcedThisCycle;
@@ -1811,39 +1832,11 @@ void Database::scavenge(void)
 		scavengeForcedLast = scavengeForced;
 		forcedThisCycle = true;
 		}
-	scavengeGeneration = currentGeneration;
+	scavengeGeneration = currentDBGeneration;
 
 	// Start by scavenging compiled statements.
-	// If they're moldy and not in use, off with their heads!
 
-	{ // start of compiled statement scavenge section
-	Sync syncStmt(&syncStatements, "Database::scavenge");
-	CompiledStatement *statementsToScavenge[MAX_SCAVENGE_PER_CYCLE];
-	int Count,Loop;
-	
-	time_t threshold = timestamp - STATEMENT_RETIREMENT_AGE;
-
-	do
-		{
-		Count=0;
-		syncStmt.lock (Exclusive);
-		for (CompiledStatement *statement, **ptr = &compiledStatements; (statement = *ptr);)
-			if (statement->useCount > 1 || statement->lastUse > threshold)
-				ptr = &statement->next;
-			else
-				{
-				*ptr = statement->next;
-				statementsToScavenge[Count++] = statement;
-				if (Count >= 128)
-					break;
-				}
-		syncStmt.unlock();
-
-		for (Loop = 0; Loop < Count; Loop ++)
-			statementsToScavenge[Loop]->release();
-		}
-	while (Count > 0);
-	} // end of compiled statement scavenge section
+	scavengeCompiledStatements();
 
 	// purgeTransactions will release records that are  attached to old 
 	// transactions, thus freeing up old invisible records to be pruned 
@@ -1874,16 +1867,48 @@ void Database::scavenge(void)
 	if (serialLog)
 		{
 		serialLog->reportStatistics();
-		if (!serialLog->recovering)
+		
+		if (tableSpaceManager && !serialLog->recovering)
 			tableSpaceManager->reportStatistics();
 		}	
 
 	dbb->reportStatistics();
-
 	repositoryManager->reportStatistics();
 
 	if (backLog)
 		backLog->reportStatistics();
+}
+
+void Database::scavengeCompiledStatements(void)
+{
+	{ // start of compiled statement scavenge section
+	Sync syncStmt(&syncStatements, "Database::scavenge");
+	CompiledStatement *statementsToScavenge[MAX_SCAVENGE_PER_CYCLE];
+	int Count,Loop;
+	
+	time_t threshold = timestamp - STATEMENT_RETIREMENT_AGE;
+
+	do
+		{
+		Count=0;
+		syncStmt.lock (Exclusive);
+		for (CompiledStatement *statement, **ptr = &compiledStatements; (statement = *ptr);)
+			if (statement->useCount > 1 || statement->lastUse > threshold)
+				ptr = &statement->next;
+			else
+				{
+				*ptr = statement->next;
+				statementsToScavenge[Count++] = statement;
+				if (Count >= 128)
+					break;
+				}
+		syncStmt.unlock();
+
+		for (Loop = 0; Loop < Count; Loop ++)
+			statementsToScavenge[Loop]->release();
+		}
+	while (Count > 0);
+	} // end of compiled statement scavenge section
 }
 
 void Database::scavengeRecords(bool forcedThisCycle)
@@ -1895,24 +1920,31 @@ void Database::scavengeRecords(bool forcedThisCycle)
 	
 	// Take inventory of the record cache and prune invisible record versions
 	pruneRecords(&recordScavenge);
-	recordScavenge.prunedActiveMemory = MemMgrGetRecordPoolSize();
+	recordScavenge.prunedActiveMemory = MemMgrGetRecordDataPoolSize();
 	recordScavenge.pruneStop = deltaTime;
 
 	// Retire visible records with no dependencies in the oldest age groups
 	if ((forcedThisCycle == true) ||
-		(MemMgrGetRecordPoolSize() > recordScavengeThreshold))
+		(MemMgrGetRecordDataPoolSize() > recordScavengeThreshold))
 		retireRecords(&recordScavenge, forcedThisCycle);
 
-	recordScavenge.retiredActiveMemory = MemMgrGetRecordPoolSize();
+	recordScavenge.retiredActiveMemory = MemMgrGetRecordDataPoolSize();
 	recordScavenge.retireStop = deltaTime;
 
-#ifdef PERFORMANCE_TREE_USE_BROKEN_BACKLOGGING
+	// Backlogging disabled: Bug#43504 "Falcon DBT2 crash in Table::rollbackRecord()"
+
+#if ENABLE_BACKLOGING
 	// Enable backlogging if memory is low
 	if (recordScavenge.retiredActiveMemory > recordScavengeFloor)
-		setLowMemory();
+		if (!lowMemory)
+			setLowMemory(recordScavenge.retiredActiveMemory - recordScavengeFloor);
 	else
-		clearLowMemory();
-#endif // PERFORMANCE_TREE_USE_BROKEN_BACKLOGGING
+		{
+		if (lowMemoryCount)
+			if (--lowMemoryCount == 0)
+				clearLowMemory();
+		}
+#endif	// ENABLE_BACKLOGING
 
 	recordScavenge.print();
 	// Log::log(analyze(analyzeRecordLeafs));
@@ -1925,6 +1957,7 @@ void Database::pruneRecords(RecordScavenge *recordScavenge)
 	Sync syncTbl(&syncTables, "Database::pruneRecords");
 
 		syncTbl.lock(Shared);
+		CycleLock cyleLock(this);
 		for (Table *table = tableList; table; table = table->next)
 			{
 			try
@@ -1944,7 +1977,7 @@ void Database::pruneRecords(RecordScavenge *recordScavenge)
 void Database::retireRecords(RecordScavenge *recordScavenge, bool forcedThisCycle)
 {
 	Sync syncTbl(&syncTables, "Database::retireRecords");
-	uint64 spaceToRetire = MemMgrGetRecordPoolSize() - recordScavengeFloor;
+	uint64 spaceToRetire = MemMgrGetRecordDataPoolSize() - recordScavengeFloor;
 
 	recordScavenge->computeThreshold(spaceToRetire);
 
@@ -2451,7 +2484,7 @@ void Database::cardinalityThreadMain(void)
 		{
 		try
 			{
-			if (cardinalityGeneration == (uint64)currentGeneration)
+			if (cardinalityGeneration == (uint64)currentDBGeneration)
 				{
 				thread->sleep();
 				}
@@ -2488,7 +2521,7 @@ void Database::updateCardinalities(void)
 	Log::log("Update cardinalities\n");
 
 	syncDDL.lock(Shared); // TODO: WHY do we need this lock?
-	cardinalityGeneration = (uint64)currentGeneration;
+	cardinalityGeneration = (uint64)currentDBGeneration;
 	do
 		{
 		Count=0;
@@ -2720,7 +2753,8 @@ void Database::flushWait(void)
 	cache->flushWait();
 	}
 
-void Database::setLowMemory(void)
+#if ENABLE_BACKLOGING
+void Database::setLowMemory(uint64 spaceNeeded)
 {
 	if (!backLog)
 		{	
@@ -2729,9 +2763,13 @@ void Database::setLowMemory(void)
 		}
 
 	lowMemory = true;
+	lowMemoryCount = MAX_LOW_MEMORY;
+//	this->transactionManager->setLowMemory(spaceNeeded);
 }
 
 void Database::clearLowMemory(void)
 {
+//	this->transactionManager->clearLowMemory();
 	lowMemory = false;
 }
+#endif	// ENABLE_BACKLOGING

@@ -1,4 +1,4 @@
-/* Copyright (C) 2006 MySQL AB, 2008 Sun Microsystems, Inc.
+/* Copyright (C) 2006-2008 MySQL AB, 2008-2009 Sun Microsystems, Inc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -58,6 +58,8 @@
 #include "Section.h"
 #include "BackLog.h"
 #include "Thread.h"
+#include "CycleLock.h"
+#include "CycleManager.h"
 
 #ifndef STORAGE_ENGINE
 #include "Trigger.h"
@@ -170,6 +172,7 @@ Table::~Table()
 
 Field* Table::findField(const char * fieldName)
 {
+	//const char *name = database->getSymbol(fieldName);
 	const char *name = database->getString(fieldName);
 	Sync sync(&syncObject, "Table::findField");
 	sync.lock(Shared);
@@ -204,7 +207,7 @@ Index* Table::addIndex(const char * name, int numberFields, int type)
 	Sync sync(&syncObject, "Table::addIndex");
 	sync.lock(Exclusive);
 
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	Index *index = NEW Index(this, name, numberFields, type);
 	addIndex(index);
 
@@ -219,7 +222,7 @@ void Table::dropIndex(const char* indexName, Transaction* transaction)
 	Sync sync(&syncObject, "Table::dropIndex");
 	sync.lock(Exclusive);
 	
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	Index *index = findIndex(indexName);
 		
 	if (index)
@@ -323,8 +326,9 @@ void Table::save()
 
 void Table::insert(Transaction *transaction, int count, Field **fieldVector, Value **values)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
+	CycleLock cycleLock(database);
 	
 	if (view)
 		{
@@ -352,7 +356,7 @@ void Table::insert(Transaction *transaction, int count, Field **fieldVector, Val
 
 		FOR_FIELDS(field, this)
 			if (field->defaultValue)
-				record->setValue(transaction, field->id, field->defaultValue, false, false);
+				record->setValue(transaction->transactionState, field->id, field->defaultValue, false, false);
 		END_FOR;
 
 		// Copy field values into record
@@ -367,7 +371,7 @@ void Table::insert(Transaction *transaction, int count, Field **fieldVector, Val
 			if(field->repository)
 				value = field->repository->defaultRepository(field, value, &temp);
 
-			record->setValue(transaction, field->id, value, false, false);
+			record->setValue(transaction->transactionState, field->id, value, false, false);
 			}
 
 		fireTriggers(transaction, PreInsert, NULL, record);
@@ -385,7 +389,7 @@ void Table::insert(Transaction *transaction, int count, Field **fieldVector, Val
 
 		// Make insert/update atomic, then check for unique index duplicats
 		
-		recordNumber = record->recordNumber = dbb->insertStub(dataSection, transaction);
+		recordNumber = record->recordNumber = dbb->insertStub(dataSection, transaction->transactionState);
 
 		checkNullable(record);  // Verify that record is valid
 
@@ -396,7 +400,7 @@ void Table::insert(Transaction *transaction, int count, Field **fieldVector, Val
 		updateInversion(record, transaction);
 		fireTriggers(transaction, PostInsert, NULL, record);
 		record->state = recData;
-		record->release();
+		record->release(REC_HISTORY);
 		}
 	catch (...)
 		{
@@ -408,7 +412,7 @@ void Table::insert(Transaction *transaction, int count, Field **fieldVector, Val
 
 		if (recordNumber >= 0)
 			{
-			dbb->updateRecord(dataSection, recordNumber, NULL, transaction, false);
+			dbb->updateRecord(dataSection, recordNumber, NULL, transaction->transactionState, false);
 			dataSection->expungeRecord(recordNumber);
 			record->recordNumber = -1;
 			}
@@ -417,10 +421,8 @@ void Table::insert(Transaction *transaction, int count, Field **fieldVector, Val
 
 		if (record)
 			{
-#ifdef CHECK_RECORD_ACTIVITY
-			record->active = false;
-#endif
-			record->release();
+			SET_RECORD_ACTIVE(record, false);
+			record->queueForDelete();
 			}
 
 		throw;
@@ -486,7 +488,7 @@ void Table::reformat()
 
 void Table::updateRecord (RecordVersion * record)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	FOR_OBJECTS (TableAttachment*, attachment, &attachments)
 		if (attachment->mask & POST_COMMIT)
 			attachment->postCommit(this, record);
@@ -498,9 +500,17 @@ int Table::numberFields()
 	return fieldCount;
 }
 
+// fetchNext(int32 start) finds the next record in the database
+// using sequential access.  It uses and balances 3 different 
+// ways to find the next record.  It does this concurrently.
+// 1) recordBitmap is the first place it checks. It is assumed to 
+//    have a bit set for every record known below its highwater mark.
+// 2) Record Tree;  accessed by fetch(). tracks ecords in cache.
+// 3) RecordLocatorPages; accessed by databaseFetch & dbb->findNextRecord
+
 Record* Table::fetchNext(int32 start)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (view)
 		throw SQLEXCEPTION(BUG_CHECK, "attempted physical access to view");
 
@@ -518,25 +528,25 @@ Record* Table::fetchNext(int32 start)
 		int32 bitNumber = recordBitmap->nextSet(recordNumber);
 
 		// If no bit and we've seen the end of the table, we're done
-		
+
 		if (bitNumber < 0)
 			{
 			if (eof)
 				return NULL;
-			
-			recordNumber = highWater;
+
+			recordNumber = recordBitmapHighWater;
 			}
-		else if (eof || bitNumber < highWater)
+		else if (eof || bitNumber < recordBitmapHighWater)
 			{
 			// Record should exist somewhere
-			
+
 			if (records && (record = records->fetch(bitNumber)))
 				{
 				// Don't bother with a record that is half-way inserted.
 
 				if (record->state == recInserting)
 					{
-					record->release();
+					record->release(REC_HISTORY);
 					recordNumber = bitNumber + 1;
 					continue;
 					}
@@ -549,6 +559,12 @@ Record* Table::fetchNext(int32 start)
 
 			sync.unlock();
 
+			// The bit is set below the highwater mark,
+			// but the record is not found in the tree.
+			// Look for it in the record cache.  If found,
+			// add it to the tree, allowing for concurrency.
+			// Try this three times before giving up.
+
 			for (int n = 0; (record = databaseFetch(bitNumber)); ++n)
 				{
 				if (insertIntoTree(record, NULL, bitNumber))
@@ -558,51 +574,64 @@ Record* Table::fetchNext(int32 start)
 					return record;
 					}
 
-#ifdef CHECK_RECORD_ACTIVITY
-				record->active = false;
-#endif
-				record->release();
+				SET_RECORD_ACTIVE(record, false);
+				record->release(REC_HISTORY);
+
 				sync.lock(Shared);
-				
 				if ((record = records->fetch(bitNumber)))
 					{
 					record->poke();
-					
+
 					return record;
 					}
-				
 				sync.unlock();
-				ASSERT(n < 2);
+
+				ASSERT(n < 3);
 				}
+
+			// Table::databaseFetch returned NULL.  That bit should no longer be set.
+			// But Table::syncObject is not currently locked.  
+			// While you are reading this, another thread may be adding this record 
+			// and setting the bit.  So get an exclusive lock and double check that it
+			// is not in the tree.
 			
-			// Record has gotten lost; no serious cause for concern
-			
-			sync.lock(Shared);
+			sync.lock(Exclusive);
+			if ((record = records->fetch(bitNumber)))
+				{
+				record->poke();		// Whoops, there it is!
+				return record;
+				}
+
+			// The record did not re-appear.  Clear the bit and try the next bit.
+
+			recordBitmap->clear(bitNumber);
 			recordNumber = bitNumber + 1;
-			
+			sync.unlock();
+			sync.lock(Shared);
+
 			continue;
 			}
 
 		// We're above the high water mark; let's find the next record in the database
-		
+
 		int32 recNumber = dbb->findNextRecord(dataSection, recordNumber, &stream);
-		
+
 		// If we didn't find anything else, mark table as read and try again
-		
+
 		if (recNumber < 0)
 			{
 			eof = true;
-			
+
 			if (bitNumber < 0)
 				return NULL;
 
 			continue;
 			}
 
-		highWater = recNumber + 1;
+		recordBitmapHighWater = recNumber + 1;
 
 		// If we've got that record in memory, use it instead
-		
+
 		if (records && (record = records->fetch(recNumber)))
 			{
 			if (recNumber <= bitNumber)
@@ -635,10 +664,8 @@ Record* Table::fetchNext(int32 start)
 				}
 			else
 				{
-#ifdef CHECK_RECORD_ACTIVITY
-				record->active = false;
-#endif
-				record->release();
+				SET_RECORD_ACTIVE(record, false);
+				record->release(REC_HISTORY);
 				}
 			
 			sync.lock(Shared);
@@ -664,7 +691,7 @@ Record* Table::fetchNext(int32 start)
 Record* Table::databaseFetch(int32 recordNumber)
 {
 	Stream stream;
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 
 	if (!dataSection)
 		findSections();
@@ -718,7 +745,7 @@ Record* Table::databaseFetch(int32 recordNumber)
 
 void Table::deleteIndex(Index * index, Transaction *transaction)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (index == primaryKey)
 		primaryKey = NULL;
 
@@ -843,7 +870,7 @@ void Table::loadIndexes()
 
 void Table::init(int id, const char *schema, const char *tableName, TableSpace *tblSpace)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 
 	if ( (tableSpace = tblSpace) )
 		dbb = tableSpace->dbb;
@@ -869,7 +896,7 @@ void Table::init(int id, const char *schema, const char *tableName, TableSpace *
 	deleting = false;
 	foreignKeys = NULL;
 	records = NULL;
-	highWater = 0;
+	recordBitmapHighWater = 0;
 	eof = false;
 	markedForDelete = false;
 	primaryKey = NULL;
@@ -891,8 +918,10 @@ void Table::init(int id, const char *schema, const char *tableName, TableSpace *
 	syncTriggers.setName("Table::syncTriggers");
 	syncAlter.setName("Table::syncAlter");
 	
+	/***
 	for (int n = 0; n < SYNC_VERSIONS_SIZE; n++)
 		syncPriorVersions[n].setName("Table::syncPriorVersions");
+	***/
 	
 	for (int n = 0; n < SYNC_THAW_SIZE; n++)
 		syncThaw[n].setName("Table::syncThaw");
@@ -904,7 +933,7 @@ Record* Table::fetch(int32 recordNumber)
 	sync.lock (Shared);
 	Record *record;
 	
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	for (;;)
 		{
 		if (records)
@@ -937,21 +966,19 @@ Record* Table::fetch(int32 recordNumber)
 		if (backloggedRecords)
 			{
 			int32 backlogId = backloggedRecords->get(recordNumber);
-			
+
 			if (backlogId)
 				{
 				sync.unlock();
 				sync.lock(Exclusive);
 				record = database->backLog->fetch(backlogId);
-				
+
 				if (insertIntoTree(record, NULL, recordNumber))
 					return record;
-				
-#ifdef CHECK_RECORD_ACTIVITY
-				record->active = false;
-#endif
-				record->release();
-				
+
+				SET_RECORD_ACTIVE(record, false);
+				record->release(REC_HISTORY);
+
 				continue;
 				}
 			}
@@ -966,10 +993,8 @@ Record* Table::fetch(int32 recordNumber)
 		if (insertIntoTree(record, NULL, recordNumber))
 			return record;
 		
-#ifdef CHECK_RECORD_ACTIVITY
-		record->active = false;
-#endif
-		record->release();
+		SET_RECORD_ACTIVE(record, false);
+		record->release(REC_HISTORY);
 		sync.lock(Shared);
 		}
 }
@@ -979,7 +1004,7 @@ Record* Table::treeFetch(int32 recordNumber)
 	Sync sync (&syncObject, "Table::treeFetch");
 	sync.lock (Shared);
 
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!records)
 		return NULL;
 		
@@ -1001,31 +1026,42 @@ Record* Table::treeFetch(int32 recordNumber)
 	return section->fetch(id);
 }
 
+// Read a record chain from the backlog. If another thread
+// beats us to it, just read from the tree. Try multiple
+// times, if necessary.
+
 Record* Table::backlogFetch(int32 recordNumber)
 {
-	lastChangeGeneration = database->currentGeneration;
-	if (backloggedRecords)
-		{
-		int32 backlogId = backloggedRecords->get(recordNumber);
-		
-		if (backlogId)
-			{
-			Record *record = database->backLog->fetch(backlogId);
-			ASSERT (insertIntoTree(record, NULL, recordNumber));
-			
-			return record;
-			}
-		}
-	
-	return NULL;	
-}
+    if (backloggedRecords)
+        {
+        int32 backlogId = backloggedRecords->get(recordNumber);
+        int attempts = 5;
+
+        while (backlogId && attempts--)
+            {
+            Record *record = database->backLog->fetch(backlogId);
+
+            if (record)
+            	{
+            	if (insertIntoTree(record, NULL, recordNumber))
+            		{
+            		RECORD_HISTORY(record);
+            		return record;
+            		}
+            	record->release();
+            	}
+
+            if ((record = fetch(recordNumber)))
+                return record;
+            }
+        }
+    
+    return NULL;   
+} 
 
 void Table::rollbackRecord(RecordVersion * recordToRollback, Transaction *transaction)
 {
-	lastChangeGeneration = database->currentGeneration;
-#ifdef CHECK_RECORD_ACTIVITY
-	recordToRollback->active = false;
-#endif
+	SET_RECORD_ACTIVE(recordToRollback, false);
 
 	int priorState = recordToRollback->state;
 	recordToRollback->state = recRollback;
@@ -1039,7 +1075,7 @@ void Table::rollbackRecord(RecordVersion * recordToRollback, Transaction *transa
 
 	if (priorRecord)
 		{
-		priorRecord->addRef();
+		priorRecord->addRef(REC_HISTORY);
 		priorRecord->setSuperceded(false);
 		}
 
@@ -1066,7 +1102,7 @@ void Table::rollbackRecord(RecordVersion * recordToRollback, Transaction *transa
 		deleteRecordBacklog(recordToRollback->recordNumber);
 	
 	if (priorRecord)
-		priorRecord->release();
+		priorRecord->release(REC_HISTORY);
 }
 
 void Table::addFormat(Format * format)
@@ -1076,11 +1112,11 @@ void Table::addFormat(Format * format)
 	formats [slot] = format;
 }
 
-int32 Table::getBlobId(Value * value, int32 oldId, bool cloneFlag, Transaction *transaction)
+int32 Table::getBlobId(Value * value, int32 oldId, bool cloneFlag, TransactionState *transaction)
 {
 	int32 id;
 
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (cloneFlag)
 		switch (value->getType())
 			{
@@ -1161,9 +1197,9 @@ int32 Table::getBlobId(Value * value, int32 oldId, bool cloneFlag, Transaction *
 }
 
 
-int32 Table::getIndirectId(BlobReference *reference, Transaction *transaction)
+int32 Table::getIndirectId(BlobReference *reference, TransactionState *transaction)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!blobSection)
 		blobSection = dbb->findSection(blobSectionId);
 
@@ -1206,7 +1242,7 @@ void Table::makeSearchable(Field * field, Transaction *transaction)
 					Log::debug("%d records inverted with %d words\n", records, words);
 				}
 				
-		record->release();
+		record->release(REC_HISTORY);
 		}
 
 	database->flushInversion(transaction);
@@ -1231,7 +1267,7 @@ void Table::makeNotSearchable(Field *field, Transaction *transaction)
 				database->removeFromInversion(&stream, transaction);
 				}
 				
-		record->release();
+		record->release(REC_HISTORY);
 		}
 
 	database->flushInversion(transaction);
@@ -1248,27 +1284,30 @@ void Table::makeNotSearchable(Field *field, Transaction *transaction)
 			If a duplicate is found, an exception should be caught by the caller.
 		non-unique indexes are  updated without any check
 **/
+
 void Table::updateIndexes(Transaction *transaction, RecordVersion *record, Record *oldRecord)
 {
 	if (indexes)
-	{
-	FOR_INDEXES(index, this);
-		Sync sync(&(index->syncUnique), "Table::updateIndexes");
-		if(needUniqueCheck(index,record))
-			for(;;)
-			{
-			sync.lock(Exclusive);
-			if (!checkUniqueIndex(index, transaction, record , &sync))
-				break;
-			}
-		index->update(oldRecord, record, transaction);
-	END_FOR;
-	}
+		FOR_INDEXES(index, this);
+			Sync sync(&(index->syncUnique), "Table::updateIndexes");
+			
+			if (needUniqueCheck(index,record))
+				for (;;)
+					{
+					sync.lock(Exclusive);
+					
+					if (!checkUniqueIndex(index, transaction, record , &sync))
+						break;
+					}
+					
+			index->update(oldRecord, record, transaction);
+		END_FOR;
 }
 
 /**
 @brief		Uniqueness check combined with index insert (atomic)
 **/
+
 void Table::insertIndexes(Transaction *transaction, RecordVersion *record)
 {
 	if (indexes)
@@ -1279,7 +1318,7 @@ void Table::insertIndexes(Transaction *transaction, RecordVersion *record)
 			Sync syncUnique(&index->syncUnique, "Table::insertIndexes");
 			
 			if (needUniqueCheck(index,record))
-				for(;;)
+				for (;;)
 					{
 					syncUnique.lock(Exclusive);
 					
@@ -1302,11 +1341,12 @@ void Table::insertIndexes(Transaction *transaction, RecordVersion *record)
 
 void Table::update(Transaction * transaction, Record * oldRecord, int numberFields, Field** updateFields, Value * * values)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	RecordVersion *record = NULL;
 	bool updated = false;
 	int recordNumber = oldRecord->recordNumber;
+	CycleLock cycleLock(database);
 	
 	try
 		{
@@ -1321,7 +1361,7 @@ void Table::update(Transaction * transaction, Record * oldRecord, int numberFiel
 			Value value;
 			int id = field->id;
 			oldRecord->getValue(id, &value);
-			record->setValue(transaction, id, &value, true, false);
+			record->setValue(transaction->transactionState, id, &value, true, false);
 		END_FOR;
 
 		// Copy field values being changed
@@ -1336,7 +1376,7 @@ void Table::update(Transaction * transaction, Record * oldRecord, int numberFiel
 			if (field->repository)
 				value = field->repository->defaultRepository(field, value, &temp);
 
-			record->setValue(transaction, field->id, value, false, false);
+			record->setValue(transaction->transactionState, field->id, value, false, false);
 			}
 
 		// Fire pre-operation triggers
@@ -1371,8 +1411,8 @@ void Table::update(Transaction * transaction, Record * oldRecord, int numberFiel
 		// If this is a re-update in the same transaction and the same savepoint,
 		// carefully remove the prior version.
 
-		record->scavengeSavepoint(transaction->transactionId, transaction->curSavePointId);
-		record->release();
+		record->scavengeSavepoint(transaction, transaction->curSavePointId);
+		record->release(REC_HISTORY);
 		}
 	catch (...)
 		{
@@ -1392,11 +1432,8 @@ void Table::update(Transaction * transaction, Record * oldRecord, int numberFiel
 			if (record->state == recLock)
 				record->deleteData();
 
-#ifdef CHECK_RECORD_ACTIVITY
-			record->active = false;
-#endif
-
-			record->release();
+			SET_RECORD_ACTIVE(record, false);
+			record->queueForDelete();
 			}
 
 		throw;
@@ -1405,6 +1442,7 @@ void Table::update(Transaction * transaction, Record * oldRecord, int numberFiel
 
 void Table::reIndexInversion(Transaction *transaction)
 {
+	CycleLock cycleLock(database);
 	bool hits = false;
 
 	FOR_FIELDS(field, this)
@@ -1425,8 +1463,8 @@ void Table::reIndexInversion(Transaction *transaction)
 		next = record->recordNumber + 1;
 		
 		{
-			Sync syncPrior(getSyncPrior(record->recordNumber), "Table::reIndexInversion");
-			syncPrior.lock(Shared);
+			//Sync syncPrior(getSyncPrior(record->recordNumber), "Table::reIndexInversion");
+			//syncPrior.lock(Shared);
 	
 			for (Record *version = record; version; version = version->getPriorVersion())
 				if (version->hasRecord())
@@ -1442,7 +1480,7 @@ void Table::reIndexInversion(Transaction *transaction)
 					END_FOR;
 		}
 			
-		record->release();
+		record->release(REC_HISTORY);
 		}
 }
 
@@ -1525,19 +1563,23 @@ ForeignKey* Table::findForeignKey(ForeignKey * key)
 
 void Table::deleteRecord(Transaction * transaction, Record * orgRecord)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
+	CycleLock cycleLock(database);
 
 	// syncPrior is not needed here.  It is handled in fetchVersion()
 	Record *candidate = fetch(orgRecord->recordNumber);
+	
 	if (!candidate)
 		return;
-	
+		
+	RECORD_HISTORY(candidate);
+
 	checkAncestor(candidate, orgRecord);
 	RecordVersion *record;
 	bool wasLock = false;
 	
-	if (candidate->state == recLock && candidate->getTransaction() == transaction)
+	if (candidate->state == recLock && candidate->getTransactionState() == transaction->transactionState)
 		{
 		if (candidate->getSavePointId() == transaction->curSavePointId)
 			{
@@ -1554,13 +1596,14 @@ void Table::deleteRecord(Transaction * transaction, Record * orgRecord)
 		
 		if (oldVersion != candidate)
 			{
-			candidate->release();
+			candidate->release(REC_HISTORY);
+			
 			throw SQLError(UPDATE_CONFLICT, "delete conflict in table %s.%s record %d", schemaName, name, orgRecord->recordNumber);
 			}
 		
 		ASSERT(candidate->hasRecord());
 		record = allocRecordVersion(NULL, transaction, candidate);
-		candidate->release();
+		candidate->release(REC_HISTORY);
 		}
 
 	record->state = recDeleted;
@@ -1586,7 +1629,7 @@ void Table::deleteRecord(Transaction * transaction, Record * orgRecord)
 	if (wasLock)
 		{
 		record->state = recDeleted;
-		--transaction->deletedRecords;
+			--transaction->deletedRecords;
 		}
 	else
 		{
@@ -1596,11 +1639,8 @@ void Table::deleteRecord(Transaction * transaction, Record * orgRecord)
 			}
 		catch (...)
 			{
-#ifdef CHECK_RECORD_ACTIVITY
-			record->active = false;
-#endif
-
-			record->release();
+			SET_RECORD_ACTIVE(record, false);
+			record->release(REC_HISTORY);
 
 			throw;
 			}
@@ -1609,7 +1649,7 @@ void Table::deleteRecord(Transaction * transaction, Record * orgRecord)
 		}
 	
 	dataSection->reserveRecordNumber(record->recordNumber);
-	record->release();
+	record->release(REC_HISTORY);
 	fireTriggers(transaction, PostDelete, orgRecord, NULL);
 }
 
@@ -1738,7 +1778,7 @@ void Table::truncate(Transaction *transaction)
 
 	// Reset remaining Table attributes
 	
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	debugThawedRecords = 0;
 	debugThawedBytes = 0;
 	alterIsActive = false;
@@ -1868,21 +1908,22 @@ const char* Table::getSchema()
 void Table::populateIndex(Index * index, Transaction *transaction)
 {
 	Record *record;
+	CycleLock cycleLock(database);
 
 	for (int32 next = 0, count = 0; (record = fetchNext(next)); ++count)
 		{
 		next = record->recordNumber + 1;
 
 		{
-			Sync syncPrior(getSyncPrior(record->recordNumber), "Table::populateIndex");
-			syncPrior.lock(Shared);
+			//Sync syncPrior(getSyncPrior(record->recordNumber), "Table::populateIndex");
+			//syncPrior.lock(Shared);
 		
 			for (Record *version = record; version; version = version->getPriorVersion())
 				if (version->hasRecord())
 					index->insert(version, transaction);
 		}
 
-		record->release();
+		record->release(REC_HISTORY);
 
 #ifdef _DEBUG
 		if (count && count % 100000 == 0)
@@ -1971,63 +2012,52 @@ void Table::retireRecords(RecordScavenge *recordScavenge)
 
 bool Table::insertIntoTree(Record * record, Record *prior, int recordNumber)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	Sync sync(&syncObject, "Table::insertIntoTree");
 
-	if (record)
-		{
-#ifdef CHECK_RECORD_ACTIVITY
-		record->active = true;
-#endif
-		sync.lock(Shared);
-		
-		if (!recordBitmap->setSafe(recordNumber))
-			{
-			sync.unlock();
-			sync.lock(Exclusive);
-			recordBitmap->set(recordNumber);
-			}
-		}
-	else
-		{
+	
+	if (!record || !records)
 		sync.lock(Exclusive);
-		recordBitmap->clear(recordNumber);
-		}
+	else
+		sync.lock(Shared);
 
 	if (!records)
-		{
-		if (sync.state != Exclusive)
-			{
-			sync.unlock();
-			sync.lock(Exclusive);
-			}
-			
-		if (!records)
-			records = NEW RecordLeaf;
-		}
-	
+		records = NEW RecordLeaf;
+
 	// Bump the record use count on the assumption that the 
 	// store will succeed.  Release it later if it fails.
 	
 	if (record)
-		record->addRef();
+		record->addRef(REC_HISTORY);
 		
 	if (records->store(record, prior, recordNumber, &records))
 		{
 		if (prior)
 			{
-#ifdef CHECK_RECORD_ACTIVITY
-			prior->active = false;
-#endif
-			prior->release();
+			SET_RECORD_ACTIVE(prior, false);
+			prior->release(REC_HISTORY);
 			}
-		
+
+		if (record)
+			{
+			SET_RECORD_ACTIVE(record, true);
+
+			if (!recordBitmap->setSafe(recordNumber))
+				{
+				sync.unlock();
+				sync.lock(Exclusive);
+				recordBitmap->set(recordNumber);
+				}
+			}
+
 		return true;
 		}
-	
+
+	// The store() failed.
+
 	if (record)
-		record->release();
-	
+		record->release(REC_HISTORY);
+
 	return false;
 }
 
@@ -2035,7 +2065,7 @@ bool Table::duplicateBlob(Value * blob, int fieldId, Record * recordChain)
 {
 	bool isDuplicate = false;
 
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!recordChain)
 		return isDuplicate;
 
@@ -2066,8 +2096,8 @@ bool Table::duplicateBlob(Value * blob, int fieldId, Record * recordChain)
 			return isDuplicate;
 		}
 
-	Sync syncPrior(getSyncPrior(recordChain), "Table::duplicateBlob");
-	syncPrior.lock(Shared);
+	//Sync syncPrior(getSyncPrior(recordChain), "Table::duplicateBlob");
+	//syncPrior.lock(Shared);
 	
 	for (Record *record = recordChain; record; record = record->getPriorVersion())
 		if (record->hasRecord())
@@ -2112,7 +2142,7 @@ void Table::expungeBlob(Value * blob)
 	Section *section;
 	int recordNumber = 0;
 
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	switch (blob->getType())
 		{
 		case BlobPtr:
@@ -2154,9 +2184,10 @@ void Table::garbageCollect(Record *leaving, Record *staying, Transaction *transa
 
 	Sync sync (&syncObject, "Table::garbageCollect(Obj)");
 	sync.lock(Shared);
+	CycleLock cycleLock(database);
 	
-	Sync syncPrior(getSyncPrior(leaving ? leaving : staying), "Table::garbageCollect(prior)");
-	syncPrior.lock(Shared);
+	//Sync syncPrior(getSyncPrior(leaving ? leaving : staying), "Table::garbageCollect(prior)");
+	//syncPrior.lock(Shared);
 	
 	// Clean up field indexes
 
@@ -2401,7 +2432,7 @@ void Table::reIndex(Transaction *transaction)
 					index->insert(version, transaction);
 				END_FOR;
 				
-		record->release();
+		record->release(REC_HISTORY);
 		}
 }
 
@@ -2550,7 +2581,8 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 {
 	Record *rec;
 	Record *oldRecord = record->getPriorVersion();
-	Transaction *activeTransaction = NULL;
+	//Transaction *activeTransaction = NULL;
+	TransactionState *activeTransaction = NULL;
 	State state = CommittedVisible;
 
 	if (oldRecord && recordNumber == oldRecord->recordNumber)
@@ -2564,8 +2596,8 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 	if ( !(rec = fetch(recordNumber)) )
 		return false;	 // Check next record number.
 
-	Sync syncPrior(getSyncPrior(recordNumber), "Table::checkUniqueRecordVersion");
-	syncPrior.lock(Shared);
+	//Sync syncPrior(getSyncPrior(recordNumber), "Table::checkUniqueRecordVersion");
+	//syncPrior.lock(Shared);
 	
 	for (Record *dup = rec; dup; dup = dup->getPriorVersion())
 		{
@@ -2596,11 +2628,11 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 				case CommittedVisible:
 				case Us:
 					// No conflict with a visible deleted record.
-					rec->release();
+					rec->release(REC_HISTORY);
 					
 					if (activeTransaction)
 						activeTransaction->release();
-						
+					
 					return false;	// Check next record number.
 
 				case CommittedInvisible:
@@ -2615,7 +2647,7 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 					// Keep looking for a possible duplicate conflict,
 					// either visible, or pending at a savepoint.
 
-					activeTransaction = dup->getTransaction();
+					activeTransaction = dup->getTransactionState();
 					activeTransaction->addRef();
 					
 					continue;
@@ -2638,18 +2670,18 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 			{
 			if (state == Active)
 				{
-				dup->addRef();
-				syncPrior.unlock(); // release lock before wait
+				dup->addRef(REC_HISTORY);
+				//syncPrior.unlock(); // release lock before wait
 				syncUnique->unlock(); // release lock before wait
 
 				// Wait for that transaction, then restart checkUniqueIndexes()
 
 				state = transaction->getRelativeState(dup, WAIT_IF_ACTIVE);
-				dup->release();  // We are done with this now.
+				dup->release(REC_HISTORY);  // We are done with this now.
 
 				if (state != Deadlock)
 					{
-					rec->release();
+					rec->release(REC_HISTORY);
 					
 					if (activeTransaction)
 						activeTransaction->release();
@@ -2660,7 +2692,7 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 
 			else if (activeTransaction)
 				{
-				syncPrior.unlock(); // release lock before wait
+				//syncPrior.unlock(); // release lock before wait
 				syncUnique->unlock(); // release lock before wait
 
 				state = transaction->getRelativeState(activeTransaction,
@@ -2669,7 +2701,7 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 				if (state != Deadlock)
 					{
 					activeTransaction->release();
-					rec->release();
+					rec->release(REC_HISTORY);
 
 					return true;  // retry after a wait
 					}
@@ -2677,7 +2709,7 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 
 			// Found a duplicate conflict or a deadlock.
 
-			rec->release();
+			rec->release(REC_HISTORY);
 
 			if (activeTransaction)
 				activeTransaction->release();
@@ -2710,7 +2742,8 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 
 			if (!activeTransaction)
 				{
-				activeTransaction = dup->getTransaction();
+				activeTransaction = dup->getTransactionState();
+				
 				if (activeTransaction)
 					activeTransaction->addRef();
 				}
@@ -2723,7 +2756,7 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 
 		if (state == Us)
 			{
-			rec->release();
+			rec->release(REC_HISTORY);
 			
 			if (activeTransaction)
 				activeTransaction->release();
@@ -2736,7 +2769,7 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 
 		if (state == CommittedVisible)
 			{
-			rec->release();
+			rec->release(REC_HISTORY);
 			
 			if (activeTransaction)
 				activeTransaction->release();
@@ -2746,7 +2779,7 @@ bool Table::checkUniqueRecordVersion(int32 recordNumber, Index *index, Transacti
 		}	// for each record version...
 
 	if (rec)
-		rec->release();
+		rec->release(REC_HISTORY);
 		
 	if (activeTransaction)
 		activeTransaction->release();
@@ -2844,14 +2877,15 @@ void Table::validateBlobs(int optionMask)
 	Bitmap references;
 	Record *record;
 	int32 next;
+	CycleLock cycleLock(database);
 
 	for (next = 0; (record = fetchNext(next));)
 		{
 		next = record->recordNumber + 1;
 		
 		{
-			Sync syncPrior(getSyncPrior(record->recordNumber), "Table::validateBlobs");
-			syncPrior.lock(Shared);
+			//Sync syncPrior(getSyncPrior(record->recordNumber), "Table::validateBlobs");
+			//syncPrior.lock(Shared);
 		
 			for (Record *version = record; version; version = version->getPriorVersion())
 				if (version->hasRecord())
@@ -2865,7 +2899,7 @@ void Table::validateBlobs(int optionMask)
 							}
 		}
 						
-		record->release();
+		record->release(REC_HISTORY);
 		}
 
 	Bitmap inventory;
@@ -2882,7 +2916,7 @@ void Table::validateBlobs(int optionMask)
 			Log::debug ("Orphan blob %d, table %s.%s, blob section %d\n", next, schemaName, name, blobSectionId);
 			
 			if (optionMask & validateRepair)
-				dbb->updateRecord(blobSection, next, (Stream*) NULL, (Transaction*) NULL, false);
+				dbb->updateRecord(blobSection, next, (Stream*) NULL, (TransactionState*) NULL, false);
 			}
 		}
 
@@ -2925,7 +2959,7 @@ void Table::clearIndexesRebuild()
 
 void Table::deleteRecord(RecordVersion *record, Transaction *transaction)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (record->recordNumber >= 0)
 		dbb->logRecord(dataSectionId, record->recordNumber, NULL, transaction);
 }
@@ -2944,7 +2978,7 @@ void Table::insertView(Transaction *transaction, int count, Field **fieldVector,
 
 void Table::deleteRecord(int recordNumber)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	dbb->logRecord(dataSectionId, recordNumber, NULL, 0);
 }
 
@@ -3048,7 +3082,7 @@ void Table::getIndirectBlob(int recordId, BlobReference *blob)
 
 uint Table::insert(Transaction *transaction, Stream *stream)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	RecordVersion *record = NULL;
 	bool inserted = false;
@@ -3069,7 +3103,7 @@ uint Table::insert(Transaction *transaction, Stream *stream)
 		record = allocRecordVersion(fmt, transaction, NULL);
 		record->state = recInserting;
 		record->setEncodedRecord(stream, false);
-		recordNumber = record->recordNumber = dbb->insertStub(dataSection, transaction);
+		recordNumber = record->recordNumber = dbb->insertStub(dataSection, transaction->transactionState);
 		
 		// Make insert/update atomic, then check for unique index duplicats
 
@@ -3082,7 +3116,7 @@ uint Table::insert(Transaction *transaction, Stream *stream)
 		insertIndexes(transaction, record);
 		ASSERT(ret);
 		record->state = recData;
-		record->release();
+		record->release(REC_HISTORY);
 		}
 	catch (...)
 		{
@@ -3094,7 +3128,7 @@ uint Table::insert(Transaction *transaction, Stream *stream)
 
 		if (recordNumber >= 0)
 			{
-			dbb->updateRecord(dataSection, recordNumber, NULL, transaction, false);
+			dbb->updateRecord(dataSection, recordNumber, NULL, transaction->transactionState, false);
 			dataSection->expungeRecord(recordNumber);
 			record->recordNumber = -1;
 			}
@@ -3103,10 +3137,8 @@ uint Table::insert(Transaction *transaction, Stream *stream)
 
 		if (record)
 			{
-#ifdef CHECK_RECORD_ACTIVITY
-			record->active = false;
-#endif
-			record->release();
+			SET_RECORD_ACTIVE(record, false);
+			record->queueForDelete();
 			}
 
 		throw;
@@ -3117,17 +3149,20 @@ uint Table::insert(Transaction *transaction, Stream *stream)
 
 void Table::update(Transaction * transaction, Record *orgRecord, Stream *stream)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	
 	Record *candidate = fetch(orgRecord->recordNumber);
+	
 	if (!candidate)
 		return;
+		
+	RECORD_HISTORY(candidate);
 
 	checkAncestor(candidate, orgRecord);
 	Record *oldRecord = candidate;
 
-	if (candidate->getTransaction() == transaction)
+	if (candidate->getTransactionState() == transaction->transactionState)
 		{
 		if (candidate->state == recLock)
 			oldRecord = oldRecord->getPriorVersion();
@@ -3138,7 +3173,7 @@ void Table::update(Transaction * transaction, Record *orgRecord, Stream *stream)
 	if (!oldRecord)
 		{
 		ASSERT(false);
-		candidate->release();
+		candidate->release(REC_HISTORY);
 		
 		return;
 		}
@@ -3146,12 +3181,12 @@ void Table::update(Transaction * transaction, Record *orgRecord, Stream *stream)
 	RecordVersion *record = NULL;
 	bool updated = false;
 	
-	if (candidate->state == recLock && candidate->getTransaction() == transaction)
+	if (candidate->state == recLock && candidate->getTransactionState() == transaction->transactionState)
 		{
 		if (candidate->getSavePointId() == transaction->curSavePointId)
 			{
 			record = (RecordVersion*) candidate;	// Use the lock record for the new version.
-			oldRecord->addRef();
+			oldRecord->addRef(REC_HISTORY);
 			}
 		else
 			oldRecord = candidate;
@@ -3159,8 +3194,8 @@ void Table::update(Transaction * transaction, Record *orgRecord, Stream *stream)
 	else
 		if (candidate != oldRecord)
 			{
-			oldRecord->addRef();
-			candidate->release();
+			oldRecord->addRef(REC_HISTORY);
+			candidate->release(REC_HISTORY);
 			}
 		
 	try
@@ -3210,10 +3245,10 @@ void Table::update(Transaction * transaction, Record *orgRecord, Stream *stream)
 		// If this is a re-update in the same transaction and the same savepoint,
 		// carefully remove the prior version.
 
-		record->scavengeSavepoint(transaction->transactionId, transaction->curSavePointId);
-		record->release();
+		record->scavengeSavepoint(transaction, transaction->curSavePointId);
+		record->release(REC_HISTORY);
 
-		oldRecord->release();	// This reference originated in this function.
+		oldRecord->release(REC_HISTORY);	// This reference originated in this function.
 		}
 	catch (...)
 		{
@@ -3235,14 +3270,10 @@ void Table::update(Transaction * transaction, Record *orgRecord, Stream *stream)
 			if (record->state == recLock)
 				record->deleteData();
 
-#ifdef CHECK_RECORD_ACTIVITY
-			record->active = false;
-#endif
-
-			record->release();
+			SET_RECORD_ACTIVE(record, false);
+			oldRecord->release(REC_HISTORY);
+			record->queueForDelete();
 			}
-
-		oldRecord->release();
 
 		throw;
 		}
@@ -3286,21 +3317,21 @@ void Table::rename(const char *newSchema, const char *newName)
 
 int Table::storeBlob(Transaction *transaction, uint32 length, const UCHAR *data)
 {
-	lastChangeGeneration = database->currentGeneration - 1;
+	lastChangeGeneration = database->currentDBGeneration - 1;
 	if (!blobSection)
 		blobSection = dbb->findSection(blobSectionId);
 		
-	int32 recordNumber = dbb->insertStub(blobSection, transaction);
+	int32 recordNumber = dbb->insertStub(blobSection, transaction->transactionState);
 	Stream stream;
 	stream.putSegment((int) length, (const char*) data, false);
-	dbb->updateBlob(blobSection, recordNumber, &stream, transaction);
+	dbb->updateBlob(blobSection, recordNumber, &stream, transaction->transactionState);
 
 	return recordNumber;
 }
 
 void Table::getBlob(int recordNumber, Stream *stream)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!blobSection)
 		blobSection = dbb->findSection(blobSectionId);
 		
@@ -3360,7 +3391,7 @@ void Table::validateAndInsert(Transaction *transaction, RecordVersion *record)
 			if (current)
 				{
 				if (current == prior)
-					current->release();
+					current->release(REC_HISTORY);
 				else
 					{
 					// The current record is not our prior. If it is committed, we have
@@ -3368,7 +3399,7 @@ void Table::validateAndInsert(Transaction *transaction, RecordVersion *record)
 					// committed, try again.
 
 					TransId transId = current->getTransactionId();
-					current->release();
+					current->release(REC_HISTORY);
 					syncTable.unlock();
 
 					if (transaction->waitForTransaction(transId))
@@ -3376,7 +3407,7 @@ void Table::validateAndInsert(Transaction *transaction, RecordVersion *record)
 						current = fetch(record->recordNumber);
 						
 						if (current == prior)
-							current->release();
+							current->release(REC_HISTORY);
 						else
 							{
 							transaction->blockedBy = transId;
@@ -3392,10 +3423,8 @@ void Table::validateAndInsert(Transaction *transaction, RecordVersion *record)
 		
 		if (n >= 7)
 			Log::debug("Table::validateAndInsert: things going badly (%d)\n", n);
-			
-#ifdef CHECK_RECORD_ACTIVITY
-		record->active = false;
-#endif
+
+		SET_RECORD_ACTIVE(record, false);
 		}
 		
 	throw SQLError(UPDATE_CONFLICT, "unexpected update conflict in table %s.%s record %d", schemaName, name, record->recordNumber);
@@ -3420,6 +3449,7 @@ void Table::waitForWriteComplete()
 
 void Table::unlockRecord(int recordNumber, int verbMark)
 {
+	CycleLock cycleLock(database);
 	Record *record = fetch(recordNumber);
 
 	if (record)
@@ -3427,7 +3457,7 @@ void Table::unlockRecord(int recordNumber, int verbMark)
 		if (record->state == recLock)
 			unlockRecord((RecordVersion*) record, verbMark);
 
-		record->release();
+		record->release(REC_HISTORY);
 		}
 }
 
@@ -3455,8 +3485,8 @@ void Table::unlockRecord(RecordVersion* record, int verbMark)
 
 void Table::checkAncestor(Record* current, Record* oldRecord)
 {
-	Sync syncPrior(getSyncPrior(current), "Table::checkAncestor");
-	syncPrior.lock(Shared);
+	//Sync syncPrior(getSyncPrior(current), "Table::checkAncestor");
+	//syncPrior.lock(Shared);
 	
 	for (Record *record = current; record; record = record->getPriorVersion())
 		if (record == oldRecord)
@@ -3485,11 +3515,11 @@ Record* Table::fetchForUpdate(Transaction* transaction, Record* source, bool usi
 
 	// If we already have this locked or updated, get the active version
 
-	if (source->getTransaction() == transaction)
+	if (source->getTransactionState() == transaction->transactionState)
 		{
 		if (source->state == recDeleted)
 			{
-			source->release();
+			source->release(REC_HISTORY);
 			
 			return NULL;
 			}
@@ -3501,12 +3531,12 @@ Record* Table::fetchForUpdate(Transaction* transaction, Record* source, bool usi
 		// There is only one lock record.  It is at the savepoint 
 		// where it was locked. The prior record is the real record.
 
-		Sync syncPrior(getSyncPrior(source), "Table::fetchForUpdate");
-		syncPrior.lock(Shared);
+		//Sync syncPrior(getSyncPrior(source), "Table::fetchForUpdate");
+		//syncPrior.lock(Shared);
 	
 		Record *prior = source->getPriorVersion();
-		prior->addRef();
-		source->release();
+		prior->addRef(REC_HISTORY);
+		source->release(REC_HISTORY);
 
 		return prior;
 		}
@@ -3519,7 +3549,7 @@ Record* Table::fetchForUpdate(Transaction* transaction, Record* source, bool usi
 
 		if (!transaction->needToLock(source))
 			{
-			source->release();
+			source->release(REC_HISTORY);
 
 			return NULL;
 			}
@@ -3534,7 +3564,7 @@ Record* Table::fetchForUpdate(Transaction* transaction, Record* source, bool usi
 				// CommittedInvisible only happens for consistent read.
 
 				ASSERT(IS_CONSISTENT_READ(transaction->isolationLevel));
-				source->release();
+				source->release(REC_HISTORY);
 				Log::debug("Table::fetchForUpdate: Update Conflict: TransId=%d, RecordNumber=%d, Table %s.%s\n", 
 					transaction->transactionId, source->recordNumber, schemaName, name);
 				throw SQLError(UPDATE_CONFLICT, "update conflict in table %s.%s", schemaName, name);
@@ -3543,14 +3573,14 @@ Record* Table::fetchForUpdate(Transaction* transaction, Record* source, bool usi
 				{
 				if (source->state == recDeleted)
 					{
-					source->release();
+					source->release(REC_HISTORY);
 
 					return NULL;
 					}
 
 				if (source->state == recChilled	&& !source->thaw())
 					{
-					source->release();
+					source->release(REC_HISTORY);
 
 					return NULL;
 					}
@@ -3567,22 +3597,20 @@ Record* Table::fetchForUpdate(Transaction* transaction, Record* source, bool usi
 				if (insertIntoTree(lockRecord, source, recordNumber))
 					{
 					transaction->addRecord(lockRecord);
-					lockRecord->release();
+					lockRecord->release(REC_HISTORY);
 
 					ASSERT(source->useCount >= 2);
 
 					return source;
 					}
 
-#ifdef CHECK_RECORD_ACTIVITY
-				lockRecord->active = false;
-#endif
-				lockRecord->release();
+				SET_RECORD_ACTIVE(lockRecord, false);
+				lockRecord->release(REC_HISTORY);
 				}
 				break;
 
 			case Deadlock:
-				source->release();
+				source->release(REC_HISTORY);
 				throw SQLError(DEADLOCK, "Deadlock on table %s.%s, tid %d", schemaName, name, transaction->transactionId);
 
 			case WasActive:
@@ -3590,12 +3618,12 @@ Record* Table::fetchForUpdate(Transaction* transaction, Record* source, bool usi
 				break;  // need to re-fetch the base record
 
 			default:
-				source->release();
+				source->release(REC_HISTORY);
 				Log::debug("Table::fetchForUpdate: unexpected state %d\n", state);
 				throw SQLError(RUNTIME_ERROR, "unexpected transaction state %d", state);
 			}
 
-		source->release();
+		source->release(REC_HISTORY);
 
 		source = fetch(recordNumber);
 
@@ -3615,15 +3643,20 @@ void Table::optimize(Connection *connection)
 	int recordNumber = 0;
 	Transaction *transaction = connection->getTransaction();
 	
-	for (Record *candidate; (candidate = fetchNext(recordNumber));)
+	// Fetch every base record in this table. Count each
+	// base record that has a version visible to this transaction.
+	// Be sure to release the base record afterwards.
+	
+	for (Record *record; (record = fetchNext(recordNumber));)
 		{
-		recordNumber = candidate->recordNumber + 1;
-		Record *record = candidate->fetchVersion(transaction);
+		recordNumber = record->recordNumber + 1;
+		Record *recordVersion = record->fetchVersion(transaction);
 		
-		if (record)
+		if (recordVersion)
 			++count;
 		
-		candidate->release(); // no need to keep it around
+		RECORD_HISTORY(record);
+		record->release(REC_HISTORY); // no need to keep it around
 		}
 	
 	cardinality = count;
@@ -3663,19 +3696,17 @@ bool Table::setAlter(void)
 	return true;
 }
 
-#undef new
-
 // Allocate a RecordVersion object from the record cache.
 RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transaction, Record* priorVersion)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	for (int n = 1;; ++n)
 		{
 		try
 			{
 			RecordVersion *retMe;
-			retMe = RECORD_POOL_NEW RecordVersion(this, format, transaction, priorVersion);
-			RECORD_POOL_CHECK_SCAVENGE(database);
+			retMe = RECORD_VERSION_POOL_NEW RecordVersion(this, format, transaction, priorVersion);
+			RECORD_VERSION_POOL_CHECK_SCAVENGE(database);
 			return retMe;
 			}
 
@@ -3701,7 +3732,7 @@ RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transactio
 // Allocate a Record object from the record cache.
 Record* Table::allocRecord(int recordNumber, Stream* stream)
 {
-	lastChangeGeneration = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	for (int n = 1;; ++n)
 		{
 		try
@@ -3757,32 +3788,34 @@ void Table::findSections(void)
 
 bool Table::validateUpdate(int32 recordNumber, TransId transactionId)
 {
+	CycleLock cycleLock(database);
+
 	if (deleting)
 		return false;
 
 	Record *record = treeFetch(recordNumber);
 	Record *initial = record;
 	
-	Sync syncPrior(getSyncPrior(recordNumber), "Table::validateUpdate");
-	syncPrior.lock(Shared);
+	//Sync syncPrior(getSyncPrior(recordNumber), "Table::validateUpdate");
+	//syncPrior.lock(Shared);
 	
 	while (record)
 		{
 		if (record->getTransactionId() == transactionId)
 			{
-			record->release();
+			record->release(REC_HISTORY);
 			
 			return true;
 			}
 		
-		Transaction *transaction = record->getTransaction();
+		TransactionState *transactionState = record->getTransactionState();
 		
-		if (!transaction || transaction->state == Committed)
+		//if (transactionState->getState() == Committed)
+		if (transactionState->isCommitted())
 			{
-#ifdef CHECK_RECORD_ACTIVITY
-			record->active = false;
-#endif
-			record->release();
+			SET_RECORD_ACTIVE(record, false);
+			record->release(REC_HISTORY);
+			
 			return false;
 			}
 		
@@ -3799,7 +3832,7 @@ bool Table::validateUpdate(int32 recordNumber, TransId transactionId)
 			}
 
 		next->addRef();
-		record->release();
+		record->release(REC_HISTORY);
 		record = next;
 		}
 	
@@ -3811,7 +3844,9 @@ void Table::expungeRecord(int32 recordNumber)
 	dataSection->expungeRecord(recordNumber);
 }
 
-int32 Table::backlogRecord(RecordVersion* record)
+// Write out the current record chain to the backlog tablespace.
+
+bool Table::backlogRecord(RecordVersion* record, Bitmap* backlogBitmap)
 {
 	Sync sync(&syncObject, "Table::backlogRecord");
 	sync.lock(Exclusive);
@@ -3820,6 +3855,9 @@ int32 Table::backlogRecord(RecordVersion* record)
 		backloggedRecords = new SparseArray<int32, BL_SIZE>;
 
 	int32 backlogId = backloggedRecords->get(record->recordNumber);
+	bool inserted = false;
+	
+	// Update if already backlogged, else insert
 	
 	if (backlogId)
 		database->backLog->update(backlogId, record);
@@ -3827,12 +3865,33 @@ int32 Table::backlogRecord(RecordVersion* record)
 		{
 		backlogId = database->backLog->save(record);
 		backloggedRecords->set(record->recordNumber, backlogId);
+		inserted = true;
 		}
 	
-	ASSERT(insertIntoTree(NULL, record, record->recordNumber));
-	recordBitmap->set(record->recordNumber);
+	// Now that the record is backlogged, replace it with a null
+	// base record in the record tree
 	
-	return backlogId;
+	if (insertIntoTree(NULL, record, record->recordNumber))
+		{
+		if (backlogBitmap)
+			backlogBitmap->set(backlogId);
+		return true;
+		}
+		
+	// If the tree insert failed, then there must be a new base
+	// record and the old backlog record is no good.
+	// Remove the record number from the sparse array and
+	// remove the backlog record from the repository.
+		
+	backloggedRecords->set(record->recordNumber, 0);
+	database->backLog->deleteRecord(backlogId);
+		
+	// Remove from caller's backlog bitmap
+		
+	if (backlogBitmap)
+		backlogBitmap->clear(backlogId);
+	
+	return false;
 }
 
 void Table::deleteRecordBacklog(int32 recordNumber)
@@ -3850,6 +3909,7 @@ void Table::deleteRecordBacklog(int32 recordNumber)
 		}
 }
 
+/***
 SyncObject* Table::getSyncPrior(Record* record)
 {
 	int recNumber = (record->recordNumber == -1) ? 0 : record->recordNumber;
@@ -3862,6 +3922,7 @@ SyncObject* Table::getSyncPrior(int recordNumber)
 	int lockNumber = recordNumber % SYNC_VERSIONS_SIZE;
 	return syncPriorVersions + lockNumber;
 }
+***/
 
 SyncObject* Table::getSyncThaw(Record* record)
 {
@@ -3880,4 +3941,9 @@ static bool needUniqueCheck(Index *index, Record *record)
 	Record *oldRecord = record->getPriorVersion();
 	return (INDEX_IS_UNIQUE(index->type) &&
 		(!oldRecord || index->changed(record, oldRecord)));
+}
+
+void Table::queueForDelete(Record* record)
+{
+	database->cycleManager->queueForDelete(record);
 }

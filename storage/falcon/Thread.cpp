@@ -123,6 +123,7 @@ void Thread::init(const char *desc)
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	prior = NULL;
 	next = NULL;
+	cycleLock = NULL;
 	random = rand();
 #if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
 	for (int Loop = 0; Loop < PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS; Loop ++) {

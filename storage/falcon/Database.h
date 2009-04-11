@@ -1,4 +1,4 @@
-/* Copyright (C) 2006 MySQL AB, 2008 Sun Microsystems, Inc.
+/* Copyright (C) 2006-2008 MySQL AB, 2008-2009 Sun Microsystems, Inc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -119,11 +119,13 @@ class IndexKey;
 class InfoTable;
 class TableSpace;
 class MemMgr;
+class MemControl;
 class RecordScavenge;
 class PriorityScheduler;
 class SQLException;
 class BackLog;
 class SyncHandler;
+class CycleManager;
 
 struct JavaCallback;
 
@@ -162,7 +164,6 @@ public:
 	int				createSequence(int64 initialValue);
 	void			ticker();
 	static void		ticker (void *database);
-
 	void			validate (int optionMask);
 	Role*			findRole(const char *schemaName, const char * roleName);
 	User*			findUser (const char *account);
@@ -239,16 +240,20 @@ public:
 	void			setIOError(SQLException* exception);
 	void			clearIOError(void);
 	void			flushWait(void);
-	void			setLowMemory(void);
+#if ENABLE_BACKLOGING
+	void			setLowMemory(uint64 spaceNeeded);
 	void			clearLowMemory(void);
+#endif	// ENABLE_BACKLOGING
 
 	void			scavengerThreadWakeup(bool requestForced);
-	void			increaseGeneration(void);
+	void			increaseDBGeneration(void);
 	uint64			scavengeCycle;
+	uint64			lastForceScavengeGeneration;
 private:
 	static void		scavengerThreadMain(void * database);
 	void			scavengerThreadMain(void);
 	void			scavenge(void);
+	void			scavengeCompiledStatements(void);
 	void			scavengeRecords(bool forcedThisCycle);
 	void			pruneRecords(RecordScavenge* recordScavenge);
 	void			retireRecords(RecordScavenge* recordScavenge, bool forcedThisCycle);
@@ -293,7 +298,6 @@ public:
 	bool				panicShutdown;
 	bool				shuttingDown;
 	bool				longSync;
-	bool				lowMemory;
 	int					useCount;
 	int					sequence;
 	int					stepNumber;
@@ -321,10 +325,15 @@ public:
 	TransactionManager	*transactionManager;
 	FilterSetManager	*filterSetManager;
 	TableSpaceManager	*tableSpaceManager;
+	CycleManager		*cycleManager;
 	SyncHandler			*syncHandler;
 	SearchWords			*searchWords;
 	Thread				*tickerThread;
 	PageWriter			*pageWriter;
+	//MemControl			*recordMemoryControl;
+	//MemMgr				*recordDataPool;	// Record data pool (no object metadata)
+	//MemMgr				*recordPool;		// Record object pool
+	//MemMgr				*recordVersionPool;	// RecordVersion object pool
 	time_t				startTime;
 	
 	volatile int		deltaTime;
@@ -339,10 +348,18 @@ public:
 	int					pendingIOErrorCode;
 	uint32				serialLogBlockSize;
 
-	volatile INTERLOCK_TYPE	currentGeneration;
+	volatile INTERLOCK_TYPE	currentDBGeneration;
 	uint64				recordMemoryMax;
 	uint64				recordScavengeThreshold;
 	uint64				recordScavengeFloor;
+	//uint64				recordPoolAllocCount;
+	//uint64				lastGenerationMemory;
+	//uint64				lastActiveMemoryChecked;
+	//uint64				scavengeCount;
+#if ENABLE_BACKLOGING
+	uint64				lowMemoryCount;
+	bool				lowMemory;
+#endif	// ENABLE_BACKLOGING
 	time_t				creationTime;
 private:
 	CompiledStatement* compileStatement (Connection *connection, JString sqlString);

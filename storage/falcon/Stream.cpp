@@ -317,7 +317,7 @@ char* Stream::decompress(int tableId, int recordNumber)
 				}
 
 			int len = (decompressedLength + 1) / 2 * 2;
-			data = (char *)ALLOCATE_RECORD (len);
+			data = (char *) RECORD_DATA_POOL_NEW (len);
 			limit = (short*) (data + decompressedLength);
 
 			if (decompressedLength & 1)
