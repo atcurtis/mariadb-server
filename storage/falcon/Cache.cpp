@@ -1262,6 +1262,7 @@ void Cache::ioThread(void)
 					INTERLOCKED_INCREMENT(curDBD->dbbWrites);
 					INTERLOCKED_ADD(&(curDBD->dbbPageWrites), count);
 					curDBD->writePages(pageNumber, length, startBuffer, WRITE_TYPE_FLUSH);
+					priority.finished();
 					}
 				catch (SQLException& exception)
 					{
@@ -1299,6 +1300,7 @@ void Cache::ioThread(void)
 							curDBD->writePages(pageNumber, length, startBuffer, WRITE_TYPE_FLUSH);
 							error = false;
 							database->clearIOError();
+							priority.finished();
 							}
 						catch (SQLException& exception2)
 							{
@@ -1307,10 +1309,8 @@ void Cache::ioThread(void)
 							if (exception2.getSqlcode() != DEVICE_FULL)
 								throw;
 							}
-						priority.finished();
 						}
 					}
-				priority.finished();
 
 				Bdb *next;
 
