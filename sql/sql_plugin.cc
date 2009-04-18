@@ -1152,8 +1152,9 @@ int plugin_init(int *argc, char **argv, int flags)
     for (plugin= *builtins; plugin->info; plugin++)
     {
       if (opt_ignore_builtin_innodb &&
-          !my_strcasecmp(&my_charset_latin1, plugin->name, "InnoDB"))
-          continue;
+          !my_strnncoll(&my_charset_latin1, (const uchar*) plugin->name,
+                        6, (const uchar*) "InnoDB", 6))
+        continue;
       /* by default, ndbcluster and federated are disabled */
       def_enabled=
         my_strcasecmp(&my_charset_latin1, plugin->name, "NDBCLUSTER") != 0 &&
@@ -1642,9 +1643,9 @@ bool mysql_install_plugin(THD *thd, const LEX_STRING *name, const LEX_STRING *dl
 {
   TABLE_LIST tables;
   TABLE *table;
-  int error, argc;
-  char *argv[2];
-  struct st_plugin_int *tmp= NULL;
+  int error, argc=orig_argc;
+  char **argv=orig_argv;
+  struct st_plugin_int *tmp;
   DBUG_ENTER("mysql_install_plugin");
 
   bzero(&tables, sizeof(tables));
@@ -1677,13 +1678,12 @@ bool mysql_install_plugin(THD *thd, const LEX_STRING *name, const LEX_STRING *dl
     goto err;
   }
 
-  /* handle_options() assumes arg0 (program name) always exists */
-  argv[0]= const_cast<char*>(""); // without a cast gcc emits a warning
-  argv[1]= 0;
-  argc= 1;
+  load_defaults(MYSQL_CONFIG_NAME, load_default_groups, &argc, &argv);
   rw_wrlock(&LOCK_system_variables_hash);
   error= plugin_add(thd->mem_root, name, dl, &argc, argv, REPORT_TO_USER);
   rw_unlock(&LOCK_system_variables_hash);
+  if (argv)
+    free_defaults(argv);
 
   if (error || !(tmp= plugin_find_internal(name, MYSQL_ANY_PLUGIN)))
     goto deinit;
@@ -1693,6 +1693,13 @@ bool mysql_install_plugin(THD *thd, const LEX_STRING *name, const LEX_STRING *dl
     tmp->state= PLUGIN_IS_DELETED;
     reap_needed= true;
     reap_plugins();
+  }
+  else
+  if (tmp->state == PLUGIN_IS_DISABLED)
+  {
+    push_warning_printf(thd, MYSQL_ERROR::WARN_LEVEL_WARN,
+                        ER_CANT_INITIALIZE_UDF, ER(ER_CANT_INITIALIZE_UDF),
+                        name->str, "Plugin is disabled");
   }
   else
   if (plugin_initialize(tmp))
