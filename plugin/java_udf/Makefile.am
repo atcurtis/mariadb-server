@@ -43,6 +43,7 @@ DEFAULTS=		-DDEFAULT_JVM_OPTIONS_FILE="\"$(pkglibdir)/java/jvm_options.cnf\""
 #                        java_context_test
 pkgjava_DATA =		jvm_options.cnf \
 			java_udf.jar java_udf_util.jar java_udf_example.jar
+noinst_DATA =		jvm_options_test.cnf
 noinst_HEADERS =	java_context.h jbyte_array.h jvm_singleton.h \
 			java_object_parameter.h jobject_wrapper.h \
 			native_jvm.h java_util_arraylist.h \
@@ -120,6 +121,7 @@ jnilinkage.h: jnicallback.h
 	$(PERL) $(srcdir)/grokjni.pl < $< > $@
 
 EXTRA_DIST =		plug.in jvm_options.cnf.in grokjni.pl \
+			jvm_options_test.cnf.in \
 			junit.jar mysql-connector-java-6.0-nightly-bin.jar
 BUILT_SOURCES=		jnilinkage.h jnicallback.h \
 			java_udf.jar java_udf_util.jar java_udf_example.jar

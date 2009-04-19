@@ -35,5 +35,6 @@ fi
 MYSQL_PLUGIN_ACTIONS(java_udf, [
   AC_CONFIG_FILES(dnl
     plugin/java_udf/jvm_options.cnf dnl
+    plugin/java_udf/jvm_options_test.cnf dnl
   )
 ])
