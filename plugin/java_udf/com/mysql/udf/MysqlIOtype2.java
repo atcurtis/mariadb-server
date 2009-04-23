@@ -206,4 +206,14 @@ public class MysqlIOtype2 implements MysqlIO {
     public long getLastPacketReceivedTimeMs() {
         return 0;
     }
+
+    public Buffer sendCommand(int command, String extraData,
+        Buffer queryPacket, boolean skipCheck, String extraDataCharEncoding,
+        int timeoutMillis) throws SQLException {
+        return null;
+    }
+
+    public void setStatementInterceptors(List statementInterceptors) {
+    }
+
 }
