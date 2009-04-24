@@ -3,6 +3,8 @@
 AC_INIT(psm_perl, 0.1)
 AM_INIT_AUTOMAKE
 AC_DISABLE_STATIC
+AC_PROG_CC
+AC_PROG_CXX
 AC_PROG_LIBTOOL
 
 dnl We use a path for perl so the script startup works
