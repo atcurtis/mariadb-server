@@ -90,6 +90,9 @@ static  int getLinuxVersion();
 #include "Log.h"
 #include "Debug.h"
 #include "Synchronize.h"
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+#include "Thread.h"
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 
 #ifndef STORAGE_ENGINE
 #ifndef _WINDOWS
@@ -399,6 +402,12 @@ void IO::readHeader(Hdr * header)
 	UCHAR *buffer = ALIGN(temp, sectorSize);
 	int n = lseek (fileId, 0, SEEK_SET);
 	INTERLOCKED_INCREMENT(dbbReads);
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x10001);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	n = ::read (fileId, buffer, maxPageSize);
 
 	if (n < (int) sizeof (Hdr))
@@ -561,6 +570,12 @@ int IO::fileStat(const char *fileName, struct stat *fileStats, int *errnum)
 
 void IO::write(uint32 length, const UCHAR *data)
 {
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x20001);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	uint32 len = ::write (fileId, data, length);
 
 	if (len != length)
@@ -570,12 +585,24 @@ void IO::write(uint32 length, const UCHAR *data)
 int IO::read(int length, UCHAR *buffer)
 {
 	INTERLOCKED_INCREMENT(dbbReads);
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x10002);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	return ::read(fileId, buffer, length);
 }
 
 void IO::writeHeader(Hdr *header)
 {
 	int n = lseek (fileId, 0, SEEK_SET);
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x20002);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	n = ::write (fileId, header, sizeof (Hdr));
 
 	if (n != sizeof (Hdr))
@@ -594,6 +621,12 @@ int IO::pread(int64 offset, int length, UCHAR* buffer)
 
 #if defined(HAVE_PREAD) && !defined(HAVE_BROKEN_PREAD)
 	INTERLOCKED_INCREMENT(dbbReads);
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x10003);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	ret = ::pread (fileId, buffer, length, offset);
 #elif defined(_WIN32)
 	INTERLOCKED_INCREMENT(dbbReads);
@@ -605,6 +638,12 @@ int IO::pread(int64 offset, int length, UCHAR* buffer)
 	overlapped.Offset = pos.LowPart;
 	overlapped.OffsetHigh = pos.HighPart;
 
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x10004);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	if (!ReadFile(hFile, buffer, length, (DWORD *) &ret, &overlapped))
 		{
 		// Handle ERROR_HANDLE_EOF (read behind end of file) as non-error
@@ -619,6 +658,12 @@ int IO::pread(int64 offset, int length, UCHAR* buffer)
 	sync.lock (Exclusive);
 
 	longSeek(offset);
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x10005);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	ret = (int) read(length, buffer);
 #endif
 
@@ -645,6 +690,12 @@ int IO::pwrite(int64 offset, int length, const UCHAR* buffer)
 	int ret;
 	
 #if defined(HAVE_PREAD) && !defined(HAVE_BROKEN_PREAD)
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x20003);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	ret = ::pwrite (fileId, buffer, length, offset);
 #elif defined(_WIN32)
 
@@ -658,6 +709,12 @@ int IO::pwrite(int64 offset, int length, const UCHAR* buffer)
 	overlapped.Offset = pos.LowPart;
 	overlapped.OffsetHigh = pos.HighPart;
 
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x20004);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	if (!WriteFile(hFile, buffer, length, (DWORD *)&ret, &overlapped))
 		ret = -1;
 #else
@@ -665,6 +722,12 @@ int IO::pwrite(int64 offset, int length, const UCHAR* buffer)
 	sync.lock (Exclusive);
 
 	longSeek(offset);
+#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
+	{
+	Thread *curThread = Thread::getThread(__FUNCTION__);
+	curThread->DoingDiskIO(0x20005);
+	}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO
 	ret = (int) ::write (fileId, buffer, length);
 #endif
 

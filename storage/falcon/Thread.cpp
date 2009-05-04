@@ -561,13 +561,14 @@ void Thread::DisableTosser(void)
 {
 	HeldDoesToss = 0;
 }
+
 void Thread::TakeLock(SyncObject *Lock)
 {
-	int EndIndex;
-
-	EndIndex = HeldIndex > PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS ? PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS:HeldIndex;
 
 	if (HeldDoesToss == 1) {
+		int EndIndex;
+
+		EndIndex = HeldIndex > PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS ? PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS:HeldIndex;
 		for (int Loop = 0; Loop < EndIndex; Loop ++) {
 			if (HeldLocks[Loop] == Lock) {
 				ThreadTosser(Lock);
@@ -601,4 +602,76 @@ void Thread::ReleaseLock(SyncObject *Lock)
 		HeldLocks[HeldIndex] = NULL;
 	}
 }
+
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1 || PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
+#include <stdio.h>
+#define THREAD_TRACE_FILE  "/tmp/Thread.trace"
+static pthread_mutex_t kCGlobalLock = PTHREAD_MUTEX_INITIALIZER;
+static FILE         *traceFileThread=NULL;
+
+static inline void closeTraceFileThread(void)
+{
+#ifdef THREAD_TRACE_FILE
+    if (traceFileThread != NULL) {
+	}
+	if (pthread_mutex_lock(&kCGlobalLock) == 0) {
+		if (traceFileThread != NULL) {
+			fprintf(traceFileThread, "-----Ending-----\n");
+			fclose(traceFileThread);
+			traceFileThread = NULL;
+		} else {
+			// lost de-initialization race
+		}
+		pthread_mutex_unlock(&kCGlobalLock);
+	} else {
+		// unable to de-initialize
+	}
+#endif // THREAD_TRACE_FILE
+}
+
+static inline void openTraceFileThread(void)
+{
+#ifdef THREAD_TRACE_FILE
+	if (pthread_mutex_lock(&kCGlobalLock) == 0) {
+		if (traceFileThread == NULL) {
+			traceFileThread = fopen(THREAD_TRACE_FILE, "a");
+			setlinebuf(traceFileThread);
+			fprintf(traceFileThread, "-----Starting-----\n");
+		} else {
+			// lost initialization race
+		}
+		pthread_mutex_unlock(&kCGlobalLock);
+	} else {
+		// unable to initialize
+	}
+#endif // THREAD_TRACE_FILE
+}
+
+void Thread::DoingDiskIO(const int Location)
+{
+	if (traceFileThread == NULL) {
+		openTraceFileThread();
+	}
+
+	if (HeldDoesToss == 1) {
+		if (HeldIndex > 0) {
+			int EndIndex;
+			EndIndex = HeldIndex > PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS ? PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS:HeldIndex;
+			if (pthread_mutex_lock(&kCGlobalLock) == 0) {
+				fprintf(traceFileThread, "Disk IO: %x:\n",Location);
+				for (int Loop = 0; Loop < EndIndex; Loop ++) {
+					if (HeldLocks[Loop] != NULL) {
+						fprintf(traceFileThread, "\t%p(%s,%s)\n",HeldLocks[Loop],
+								HeldLocks[Loop]->getName(),
+								HeldLocks[Loop]->getLocation());
+					}
+				} // for the history we have stored
+				pthread_mutex_unlock(&kCGlobalLock);
+			} else {
+				// unable to initialize
+			}
+		} // something is locked
+	} // non cache-io thread
+}
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1 || PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0

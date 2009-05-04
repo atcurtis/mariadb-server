@@ -51,6 +51,18 @@
 // 1: DO stall
 #define PERFORMANCE_TREE_SERIALLOG_STALL 0
 
+// 0: do NOT Track and print locks held while doing disk IO in the PAGE CACHE
+// 1: Track and print locks held while doing disk IO in the PAGE CACHE
+// NOTE this requires: PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+// NOTE this requires: PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+#define PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO 0
+
+// 0: do NOT Track and print locks held while doing disk IO in the SERIAL LOG
+// 1: Track and print locks held while doing disk IO in the SERIAL LOG
+// NOTE this requires: PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+// NOTE this requires: PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+#define PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO 0
+
 //#define TRACE_SYNC_OBJECTS
 
 #if 0

@@ -126,6 +126,9 @@ public:
 	void			TakeLock(SyncObject *Lock);
 	void			ReleaseLock(SyncObject *Lock);
 	void			DisableTosser(void);
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1 || PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
+	void			DoingDiskIO(const int Location);
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1 || PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	int				HeldDoesToss;
 	int				HeldIndex;
 	int				HeldIndexMax;
