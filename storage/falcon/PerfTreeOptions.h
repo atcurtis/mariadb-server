@@ -30,6 +30,17 @@
 // 2: implement history tracking array (above + lock state info)
 #define PERFORMANCE_TREE_SYNC_OBJECT_DEBUG 0
 
+// 0: when trying to acquire a contended lock, get on the wait queue immediately
+// 1: when trying to acquire a contended lock, spin a few times before getting on the wait queue
+// NOTE this requires: PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#define PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN 0
+
+// 0: Don't track the spin effectiveness
+// 1: Track how effective the spin loop is at acquiring the lock
+// NOTE this requires: PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+// NOTE this requires: PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN == 1
+#define PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS 0
+
 // 0: Thread does NOT track locks
 // >0: Thread tracks <value> locks via array (32 is a good value)
 #define PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS 0

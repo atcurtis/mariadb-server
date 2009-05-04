@@ -46,6 +46,10 @@
 /*********************************************************************/
 /****************************** Defines  *****************************/
 /*********************************************************************/
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+#define SPIN_MASK 0x3F
+#define SPIN_COUNT 8
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
 
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 #  define STATS_INC(_var_)	atomicfast_inc(&(_var_))
@@ -84,6 +88,26 @@ const int64 MiliPerNano=1000ULL * 1000ULL;
 const int64 SecsPerNano=1000ULL * 1000ULL * 1000ULL;
 const long ExclusiveValue = -8192;
 
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+static inline void SpinStall(int Cycles)
+{
+	volatile int Counter = 0;
+	for (int n = 0; n < Cycles; ++n)
+		++Counter;
+}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+
+static inline void SET_EXCLUSIVE_THREAD(Thread **ExclusiveThread, Thread *curThread)
+{
+	//ASSERT(*ExclusiveThread == NULL);
+	*ExclusiveThread = curThread;
+}
+static inline void CLEAR_EXCLUSIVE_THREAD(Thread **ExclusiveThread, Thread *curThread)
+{
+	//ASSERT(*ExclusiveThread == curThread);
+	*ExclusiveThread = NULL;
+}
+
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
@@ -111,6 +135,12 @@ SyncObject::SyncObject() : queueMutex("SyncObject::mutex")
 	COLLISION_ZERO(collisionCallCount);
 	STATS_ZERO(waitCallCount);
 	STATS_ZERO(activeCount);
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
+	atomicfast_set(&(SpinSuccessShared),0);
+	atomicfast_set(&(SpinLoopsShared),0);
+	atomicfast_set(&(SpinSuccessExclusive),0);
+	atomicfast_set(&(SpinLoopsExclusive),0);
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
 }
 
 /*********************************************************************/
@@ -169,7 +199,6 @@ void SyncObject::lock(Sync *curSync, LockType lType, int timeOutMiliSeconds)
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 2
 	}
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
-
 	// keep track of how many calls of each lType
 	if (lType == Shared) {
 		STATS_INC(sharedCallCount); // count types of different calls
@@ -419,8 +448,7 @@ void SyncObject::unlock(Sync *curSync, LockType lType)
 		unlockThread = ExclusiveThread;
 #endif // KELLY_ENSURE_UNLOCKER_WAS_LOCKER
 		// unlock exclusive
-		if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, unlockThread, NULL))
-			FATAL("ExclusiveThread was not %p",unlockThread);
+		CLEAR_EXCLUSIVE_THREAD(&ExclusiveThread, unlockThread);
 		// unlock atomic
 		if (atomicfast_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
 			grantNextLock(curThread, Exclusive);
@@ -524,8 +552,7 @@ void SyncObject::downGrade(LockType lType)
 	atomicfast_inc(&(threadsSharing));
 
 	// unlock exclusive
-	if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, curThread, NULL))
-		FATAL("ExclusiveThread was not %p",curThread);
+	CLEAR_EXCLUSIVE_THREAD(&ExclusiveThread, curThread);
 	// unlock atomic
 	if (atomicfast_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
 		FATAL("How did we get ZERO on a downgrade");
@@ -536,9 +563,11 @@ void SyncObject::downGrade(LockType lType)
 /*********************************************************************/
 int SyncObject::lockShared(Thread *curThread, Sync *curSync)
 {
-	int TryLoop=0;
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+	int SpinLoop=0;
 
-	for (TryLoop = 0 ; TryLoop < 100; TryLoop ++) {
+	for (SpinLoop = 0 ; SpinLoop < SPIN_COUNT; SpinLoop ++) {
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
 		// FAST PATH... assume no contention
 
 		// attempt a shared lock (presume success)
@@ -546,17 +575,30 @@ int SyncObject::lockShared(Thread *curThread, Sync *curSync)
 		if (atomicfast_inc_return(&(threadsSharing)) > 0) {
 			// vaild shared lock via FAST path
 			STATS_INC(activeCount);
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
+			if (SpinLoop != 0) {
+				atomicfast_inc(&(SpinSuccessShared));
+				atomicfast_add(SpinLoop, &(SpinLoopsShared));
+			}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
 			return(0);  // zero... success
 		} else {
 			// lost race to an exclusive thread, back out the lock
 			if (atomicfast_dec_return(&(threadsSharing)) == 0) {
 				grantNextLock(curThread, Exclusive);
 			}
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+			if (SpinLoop == 0) {
+				curThread->backoff = curThread->random & SPIN_MASK;
+			} else {
+				curThread->backoff += curThread->random & SPIN_MASK;
+			}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
 		}
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+		SpinStall(curThread->backoff);
 	} // for 100 attempts
-
-	// fast path failed, get on queue for notification
-	appendToQueue(curSync, Shared, curThread);
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
 
 	return(-1);
 }
@@ -564,9 +606,11 @@ int SyncObject::lockShared(Thread *curThread, Sync *curSync)
 /*********************************************************************/
 int SyncObject::lockExclusive(Thread *curThread, Sync *curSync)
 {
-	int TryLoop=0;
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+	int SpinLoop=0;
 
-	for (TryLoop = 0 ; TryLoop < 100; TryLoop ++) {
+	for (SpinLoop = 0 ; SpinLoop < SPIN_COUNT; SpinLoop ++) {
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
 		// FAST PATH... assume no contention
 
 		// attempt a exclusive lock (presume success)
@@ -574,22 +618,32 @@ int SyncObject::lockExclusive(Thread *curThread, Sync *curSync)
 		// NOTE:  we are ADDING a NEGATIVE value
 		if (atomicfast_add_return(ExclusiveValue, &(threadsSharing)) == ExclusiveValue) {
 			// vaild exclusive lock
-			if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, NULL, curThread)) {
-				// how did we loose to another exclusive
-				FATAL("atomic gives me the exclusive but CAS does NOT");
-			}
+			SET_EXCLUSIVE_THREAD(&ExclusiveThread, curThread);
 			STATS_INC(activeCount);
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
+			if (SpinLoop != 0) {
+				atomicfast_inc(&(SpinSuccessExclusive));
+				atomicfast_add(SpinLoop, &(SpinLoopsExclusive));
+			}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
 			return(0);  // zero... success
 		} else {
 			// lost race to an exclusive thread, back out the lock
 			if (atomicfast_sub_return(ExclusiveValue, &(threadsSharing)) == 0) {
 				grantNextLock(curThread, Exclusive);
 			}
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+			if (SpinLoop == 0) {
+				curThread->backoff = curThread->random & SPIN_MASK;
+			} else {
+				curThread->backoff += curThread->random & SPIN_MASK;
+			}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
 		}
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
+		SpinStall(curThread->backoff);
 	} // for 100 attempts
-
-	// fast path failed, get on queue for notification
-	appendToQueue(curSync, Shared, curThread);
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0
 
 	return(-1);
 }
@@ -601,6 +655,9 @@ int SyncObject::lockSharedContended(Thread *curThread, Sync *curSync, int timeOu
 
 	// We have contention with another thread.
 	// This is the difficult case
+
+	// fast path failed, get on queue for notification
+	appendToQueue(curSync, Shared, curThread);
 
 	// if we were given a timeout, use the timeout
 	if (timeOutMiliSeconds > 0) {
@@ -677,6 +734,9 @@ int SyncObject::lockExclusiveContended(Thread *curThread, Sync *curSync, int tim
 	// We have contention with another thread.
 	// This is the difficult case
 
+	// fast path failed, get on queue for notification
+	appendToQueue(curSync, Shared, curThread);
+
 	// if we were given a timeout, use the timeout
 	if (timeOutMiliSeconds > 0) {
 		timeOutNanoSeconds = (int64)timeOutMiliSeconds * MiliPerNano;
@@ -690,10 +750,7 @@ int SyncObject::lockExclusiveContended(Thread *curThread, Sync *curSync, int tim
 		// NOTE:  we are ADDING a NEGATIVE value
 		if (atomicfast_add_return(ExclusiveValue, &(threadsSharing)) == ExclusiveValue) {
 			// vaild exclusive lock
-			if (!COMPARE_EXCHANGE_POINTER(&ExclusiveThread, NULL, curThread)) {
-				// how did we loose to another exclusive
-				FATAL("atomic gives me the exclusive but CAS does NOT");
-			}
+			SET_EXCLUSIVE_THREAD(&ExclusiveThread, curThread);
 			// get out of the queue
 			removeFromQueue(curThread);
 			STATS_INC(activeCount);

@@ -227,6 +227,13 @@ private: // maximum protection
 	int				ThreadLockTracking;
 #endif // PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
 
+#if PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
+	atomicfast_t			SpinSuccessShared;
+	atomicfast_t			SpinLoopsShared;
+	atomicfast_t			SpinSuccessExclusive;
+	atomicfast_t			SpinLoopsExclusive;
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_USES_SPIN > 0 && PERFORMANCE_TREE_SYNC_OBJECT_TRACK_SPIN_EFFECTIVENESS == 1
+
 #if PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 	atomicfast_t			sharedCallCount;
 	atomicfast_t			exclusiveCallCount;
