@@ -29,18 +29,24 @@ class PriorityScheduler
 public:
 	PriorityScheduler(void);
 	~PriorityScheduler(void);
-	
 	void	schedule(int priority);
 	void	finished(int priority);
 
+private:
+	Mutex	mutex;
 	int		currentPriority;
+	Thread	*waitingThreads[PRIORITY_MAX];
 #if PERFORMANCE_TREE_PRIORITY_VERSION == 1
-	atomicfast_t		counts[PRIORITY_MAX + 1];
+	void QueueAdd(Thread *curThread, int priority);
+	void QueueRemove(Thread *curThread, int priority);
+	int WakeOldest(int priority);
+	int WakeAll(int priority);
+
+	atomicfast_t	active[PRIORITY_MAX];
+	int				reserveAllowed[PRIORITY_MAX];
 #else // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 	int		count;
 #endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
-	Thread	*waitingThreads[PRIORITY_MAX];
-	Mutex	mutex;
 };
 
 #endif
