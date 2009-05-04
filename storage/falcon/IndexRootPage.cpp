@@ -121,6 +121,7 @@ bool IndexRootPage::addIndexEntry(Dbb * dbb, int32 indexId, IndexKey *key, int32
 	// Multiple threads may attempt to update the same index. If necessary, make several attempts.
 	
 	// KELLY changed 10 to 20 in below line... this really needs completely reworked
+	// BUG: 37056
 	for (int n = 0; n < 20; ++n)
 		{
 		/* Find insert page and position on page */
