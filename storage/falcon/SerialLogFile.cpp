@@ -49,9 +49,9 @@
 #include "Log.h"
 #include "IOx.h"
 #include "Priority.h"
-#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 #include "Thread.h"
-#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 
 
 #ifndef O_BINARY
@@ -193,12 +193,12 @@ void SerialLogFile::write(int64 position, uint32 length, const SerialLogBlock *d
 
 	DWORD ret;
 	
-#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	{
 	Thread *curThread = Thread::getThread(__FUNCTION__);
 	curThread->DoingDiskIO(0x40001);
 	}
-#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	if (!WriteFile(handle, data, effectiveLength, &ret, &overlapped))
 		{
 		int lastError = GetLastError();
@@ -212,12 +212,12 @@ void SerialLogFile::write(int64 position, uint32 length, const SerialLogBlock *d
 #else
 
 #if defined(HAVE_PREAD) && !defined(HAVE_BROKEN_PREAD)
-#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	{
 	Thread *curThread = Thread::getThread(__FUNCTION__);
 	curThread->DoingDiskIO(0x40002);
 	}
-#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	uint32 n = ::pwrite (handle, data, effectiveLength, position);
 #else
 	Sync sync (&syncObject, "SerialLogFile::write");
@@ -232,12 +232,12 @@ void SerialLogFile::write(int64 position, uint32 length, const SerialLogBlock *d
 								(const char*) fileName, strerror (errno), errno);
 		}
 
-#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	{
 	Thread *curThread = Thread::getThread(__FUNCTION__);
 	curThread->DoingDiskIO(0x40003);
 	}
-#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	uint32 n = ::write(handle, data, effectiveLength);
 	
 #endif
@@ -286,12 +286,12 @@ uint32 SerialLogFile::read(int64 position, uint32 length, UCHAR *data)
 
 	DWORD n;
 
-#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	{
 	Thread *curThread = Thread::getThread(__FUNCTION__);
 	curThread->DoingDiskIO(0x80001);
 	}
-#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	if (!ReadFile(handle, data, effectiveLength, &n, &overlapped))
 		{
 		DWORD lastError = GetLastError();
@@ -310,12 +310,12 @@ uint32 SerialLogFile::read(int64 position, uint32 length, UCHAR *data)
 #else
 
 #if defined(HAVE_PREAD) && !defined(HAVE_BROKEN_PREAD)
-#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	{
 	Thread *curThread = Thread::getThread(__FUNCTION__);
 	curThread->DoingDiskIO(0x80002);
 	}
-#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	int n = ::pread (handle, data, effectiveLength, position);
 #else
 	Sync sync(&syncObject, "SerialLogFile::read(2)");
@@ -327,12 +327,12 @@ uint32 SerialLogFile::read(int64 position, uint32 length, UCHAR *data)
 		throw SQLEXCEPTION (IO_ERROR_SERIALLOG, "serial lseek error on \"%s\": %s (%d)", 
 							(const char*) fileName, strerror (errno), errno);
 		
-#ifdef PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	{
 	Thread *curThread = Thread::getThread(__FUNCTION__);
 	curThread->DoingDiskIO(0x80003);
 	}
-#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO
+#endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 	int n = ::read(handle, data, effectiveLength);
 #endif
 
