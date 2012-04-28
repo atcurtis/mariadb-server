@@ -1231,7 +1231,7 @@ int ha_commit_trans(THD *thd, bool all)
   }
 
   if (rw_trans &&
-      opt_readonly &&
+      thd->is_readonly() &&
       !(thd->security_ctx->master_access & SUPER_ACL) &&
       !thd->slave_thread)
   {

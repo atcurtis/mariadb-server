@@ -1,0 +1,2 @@
+-Djava.awt.headless=true
+-Djava.class.path=.:@prefix@/lib/mysql/java/java_udf.jar:@prefix@/lib/mysql/java/java_udf_util.jar:@prefix@/lib/mysql/java/java_udf_example.jar

@@ -1,0 +1,339 @@
+/* Copyright (C) 2007 MySQL AB
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA */
+
+#include <my_global.h>
+#include <my_sys.h>
+#include <m_ctype.h>
+#include <m_string.h>
+#include <mysql.h>
+#include <mysql/plugin.h>
+#include <mysqld_error.h>
+
+#if !defined(__attribute__) && (defined(__cplusplus) || !defined(__GNUC__)  || __GNUC__ == 2 && __GNUC_MINOR__ < 8)
+#define __attribute__(A)
+#endif
+
+typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+
+struct st_mysql_psmroutine
+{
+  dispatch_ptr dispatch;
+  char answer[64];
+};
+
+static char *ultimate_answer;
+
+static MYSQL_THDVAR_ULONG(call_count,
+  PLUGIN_VAR_RQCMDARG,
+  "Count of executions",
+  NULL, NULL, 0L, 0L, ~0L, 0);
+
+static long number_of_finds= 0; /* for SHOW STATUS, see below */
+
+
+static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_func_2(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+
+
+/*
+  Initialize the PSM plugin at server start or plugin installation.
+
+  SYNOPSIS
+    simple_psm_plugin_init()
+
+  DESCRIPTION
+    Does nothing.
+
+  RETURN VALUE
+    0                    success
+    1                    failure (cannot happen)
+*/
+
+static int simple_psm_plugin_init(void *arg __attribute__((unused)))
+{
+  if (mysql_library_init(0,0,0))
+    return(-1);
+  return(0);
+}
+
+
+/*
+  Terminate the PSM plugin at server shutdown or plugin deinstallation.
+
+  SYNOPSIS
+    simple_psm_plugin_deinit()
+    Does nothing.
+
+  RETURN VALUE
+    0                    success
+    1                    failure (cannot happen)
+
+*/
+
+static int simple_psm_plugin_deinit(void *arg __attribute__((unused)))
+{
+  /*mysql_library_end();*/
+  return(0);
+}
+
+
+static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
+                           MYSQL_PSM_ROUTINE *handle,
+                           const char *name, int name_length)
+{
+  dispatch_ptr dispatch= NULL;
+  number_of_finds++;
+
+  if (name_length == 7 && !strncasecmp(name, "compute", 7))
+    dispatch= test_func_1;
+  if (name_length == 8 && !strncasecmp(name, "loopback", 8))
+    dispatch= test_func_2;
+
+  if (dispatch)
+  {
+    *handle= (MYSQL_PSM_ROUTINE) malloc(sizeof(struct st_mysql_psmroutine));
+    bzero(*handle, sizeof(struct st_mysql_psmroutine));
+    strxnmov((*handle)->answer, sizeof((*handle)->answer) - 1,
+	         ultimate_answer, NullS);
+	(*handle)->dispatch= dispatch;
+    return 0;
+  }
+  return -1;
+}
+
+
+static int simple_psm_execute(MYSQL_PSM_ROUTINE handle,
+                              MYSQL_PSM_CONTEXT context)
+{
+  int result;
+  THDVAR(context->thd, call_count)++;
+
+  result= handle->dispatch(handle, context);
+
+  return result;
+}
+
+static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
+                              MYSQL_PSM_ROUTINE handle)
+{
+  free(handle);
+  return 0;
+};
+
+
+static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
+{
+  if (context->cb->row_field(context, 
+                             "Answer to Life, the Universe and Everything",
+                             MYSQL_TYPE_STRING, 64, 0))
+    goto err;
+
+  if (context->cb->row_prepare(context))
+    goto err;
+
+  context->cb->store_string(context, -1, handle->answer, 
+                            strlen(handle->answer), NULL);
+  context->cb->row_send(context);
+  context->cb->row_send_eof(context);
+
+  return 0;
+err:
+  return -1;
+}
+
+
+static int test_func_2(MYSQL_PSM_ROUTINE handle __attribute__ ((unused)),
+                       MYSQL_PSM_CONTEXT context)
+{
+  MYSQL mysql;
+  MYSQL_RES *res= 0;
+  MYSQL_FIELD *fields;
+  MYSQL_ROW row;
+  unsigned int num_fields, i;
+  int result= -1;
+
+  if (!mysql_init(&mysql))
+  {
+    my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
+             "Failed during call to mysql_init, should not happen");
+    goto err;
+  }
+
+  mysql_options(&mysql, MYSQL_OPT_USE_INLINE_CONNECTION, NULL);
+
+  if (context->arg_count == 1)
+  {
+    char buffer[FN_REFLEN+1];
+    const char *query;
+    unsigned int query_length= sizeof(buffer) - 1;
+    CHARSET_INFO *cs;
+
+    query= context->cb->val_string(context, 0, buffer, (int*) &query_length, &cs);
+    if (query != buffer && query_length < sizeof(buffer) - 1)
+    {
+      strmake(buffer, query, query_length);
+      query= buffer;
+    }
+
+    if (query != buffer)
+    {
+      my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
+               "Query too large");
+      goto err;
+    }
+
+    if (!mysql_real_connect(&mysql, 0, 0, 0, 0, 0, 0, CLIENT_MULTI_STATEMENTS))
+    {
+      my_error(mysql_errno(&mysql), MYF(0), mysql_error(&mysql));
+      goto err;
+    }
+
+    if (mysql_query(&mysql, query))
+    {
+      my_error(mysql_errno(&mysql), MYF(0), mysql_error(&mysql));
+      goto err;
+    }
+  }
+  else
+  {
+    my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
+             "Only 1 parameter accepted");
+    goto err;
+  }
+
+  for (;;)
+  {
+    if (!(res= mysql_store_result(&mysql)))
+      break;
+
+    num_fields= mysql_num_fields(res);
+    fields= mysql_fetch_fields(res);
+
+    for (i= 0; i < num_fields; i++)
+    {  
+      if (context->cb->row_field(context, fields[i].name,
+                            	 MYSQL_TYPE_STRING, fields[i].max_length, 0))
+      {
+        my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
+                 "Failed during call to row_field()");
+    	goto err;
+      }
+    }
+
+    while ((row= mysql_fetch_row(res)))
+    {
+      unsigned long *lengths;
+
+      if (context->cb->row_prepare(context))
+      {
+        my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
+                 "Failed during call to row_prepare()");
+    	goto err;
+      }
+      lengths= mysql_fetch_lengths(res);
+
+      for (i= 0; i < num_fields; i++)
+      {
+        if (!row[i])
+          context->cb->store_null(context, -1);
+        else
+        {
+          CHARSET_INFO *cs= &my_charset_latin1;
+          context->cb->store_string(context, -1, row[i], lengths[i], cs);
+        }
+      }	
+
+      context->cb->row_send(context);
+    }
+
+    context->cb->row_send_eof(context);
+
+    if (!mysql_more_results(&mysql))
+      break;
+
+    mysql_free_result(res);
+    res= NULL;
+
+    if (mysql_next_result(&mysql))
+      break;
+  } 
+	
+  result= 0;
+
+err:
+  mysql_free_result(res);
+  mysql_close(&mysql);
+  return result;
+}
+
+
+/*
+  Plugin type-specific descriptor
+*/
+
+static struct st_mysql_psmlanguage simple_psm_descriptor=
+{
+  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION, /* interface version      */
+  simple_psm_find,                  /* function resolution function */
+  simple_psm_release,               /* function release function   */
+  simple_psm_execute                /* execute function */
+};
+
+/*
+  Plugin status variables for SHOW STATUS
+*/
+
+static struct st_mysql_show_var simple_status[]=
+{
+  {"find_count", (char *)&number_of_finds,         SHOW_LONG},
+  {0,0,0}
+};
+
+/*
+  Plugin system variables.
+*/
+
+static MYSQL_SYSVAR_STR(response, ultimate_answer,
+  PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
+  "The answer of Deep Thought's calculation",
+  NULL, NULL, "Forty-Two");
+
+static struct st_mysql_sys_var* system_variables[]= {
+  MYSQL_SYSVAR(call_count),
+  MYSQL_SYSVAR(response),
+  NULL
+};
+
+/*
+  Plugin library descriptor
+*/
+
+mysql_declare_plugin(ftexample)
+{
+  MYSQL_PSMLANGUAGE_PLUGIN,      /* type                            */
+  &simple_psm_descriptor,     /* descriptor                      */
+  "Deep_Thought",             /* name                            */
+  "MySQL AB",                 /* author                          */
+  "Simple PSM Language Demo", /* description                     */
+  PLUGIN_LICENSE_GPL,
+  simple_psm_plugin_init,     /* init function (when loaded)     */
+  simple_psm_plugin_deinit,   /* deinit function (when unloaded) */
+  0x0001,                     /* version                         */
+  simple_status,              /* status variables                */
+  system_variables,           /* system variables                */
+  NULL
+}
+mysql_declare_plugin_end;
+

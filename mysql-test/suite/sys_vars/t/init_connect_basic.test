@@ -50,7 +50,10 @@ SELECT @@global.init_connect;
 # using another syntax for accessing session variable
 SET global init_connect='SET autocomit=0';
 # accessing variable with scope the wrong way
---Error ER_BAD_FIELD_ERROR
+# fail because GLOBAL is now a reserved word
+--Error ER_PARSE_ERROR
+# fail because GLOBAL is now a reserved word
+--Error ER_PARSE_ERROR
 SELECT global init_connect;
 --Error ER_PARSE_ERROR
 SELECT @@global init_connect;

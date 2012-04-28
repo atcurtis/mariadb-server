@@ -1430,7 +1430,7 @@ Event_job_data::execute(THD *thd, bool drop)
     sphead->set_creation_ctx(creation_ctx);
     sphead->optimize();
 
-    ret= sphead->execute_procedure(thd, &empty_item_list);
+    ret= sphead->execute_procedure(thd, &empty_item_list, NULL);
     /*
       There is no pre-locking and therefore there should be no
       tables open and locked left after execute_procedure.

@@ -81,6 +81,7 @@ class sp_rcontext : public Sql_alloc
 {
   sp_rcontext(const sp_rcontext &); /* Prevent use of these */
   void operator=(sp_rcontext &);
+  friend class sp_instr_external;
 
  public:
 

@@ -323,6 +323,7 @@ private:
   Ed_result_set *m_rsets;
   Ed_result_set *m_current_rset;
   friend class Protocol_local;
+  friend class Transport_local;
 private:
   void free_old_result();
   void add_result_set(Ed_result_set *ed_result_set);

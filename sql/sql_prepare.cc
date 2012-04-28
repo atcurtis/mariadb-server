@@ -122,7 +122,7 @@ When one supplies long data for a placeholder:
 
 class Select_fetch_protocol_binary: public select_send
 {
-  Protocol_binary protocol;
+  Protocol_net_binary protocol;
 public:
   Select_fetch_protocol_binary(THD *thd);
   virtual bool send_result_set_metadata(List<Item> &list, uint flags);
@@ -153,6 +153,7 @@ public:
 
   THD *thd;
   Select_fetch_protocol_binary result;
+  Protocol *protocol;
   Item_param **param_array;
   Server_side_cursor *cursor;
   uint param_count;
@@ -169,7 +170,7 @@ public:
                                List<LEX_STRING>& varnames,
                                String *expanded_query);
 public:
-  Prepared_statement(THD *thd_arg);
+  Prepared_statement(THD *thd_arg, Protocol *protocol_arg);
   virtual ~Prepared_statement();
   void setup_set_params();
   virtual Query_arena::Type type() const;
@@ -179,6 +180,7 @@ public:
   inline bool is_in_use() { return flags & (uint) IS_IN_USE; }
   inline bool is_sql_prepare() const { return flags & (uint) IS_SQL_PREPARE; }
   void set_sql_prepare() { flags|= (uint) IS_SQL_PREPARE; }
+  inline bool is_protocol_text() const { return protocol == thd->protocol_text; }
   bool prepare(const char *packet, uint packet_length);
   bool execute_loop(String *expanded_query,
                     bool open_cursor,
@@ -223,6 +225,31 @@ class Ed_connection;
   of the data written to the network. 
 */
 
+class Transport_local :public Transport
+{
+public:
+  Transport_local(Protocol* proto);
+  virtual bool send_error_packet(THD *thd, uint sql_errno, const char *err,
+                           const char* sqlstate);
+  virtual bool write_eof_packet(THD *thd, uint server_status, uint total_warn_count)
+  { return 0; }
+  virtual bool store_data(THD *thd, const uchar *from, size_t length)
+  { return 0; }
+  virtual bool store_data(THD *thd, const uchar *from, size_t length,
+                          CHARSET_INFO *fromcs, CHARSET_INFO *tocs)
+  { return 0; }
+  virtual bool write(THD *thd);
+  virtual bool send_result_set_metadata(THD *thd, List<Item> *list, uint flags);
+  virtual bool send_ok(THD *thd, uint server_status, uint total_warn_count,
+                       ha_rows affected_rows, ulonglong id,
+                       const char *message);
+  virtual bool send_eof(THD *thd, uint server_status, uint total_warn_count);
+  virtual int begin_dataset(THD *thd)
+  { return 0; }
+  virtual bool flush(THD *thd)
+  { return 0; }
+};
+
 class Protocol_local :public Protocol
 {
 public:
@@ -230,7 +257,6 @@ public:
   ~Protocol_local() { free_root(&m_rset_root, MYF(0)); }
 protected:
   virtual void prepare_for_resend();
-  virtual bool write();
   virtual bool store_null();
   virtual bool store_tiny(longlong from);
   virtual bool store_short(longlong from);
@@ -247,19 +273,12 @@ protected:
   virtual bool store(double value, uint32 decimals, String *buffer);
   virtual bool store(Field *field);
 
-  virtual bool send_result_set_metadata(List<Item> *list, uint flags);
   virtual bool send_out_parameters(List<Item_param> *sp_params);
 #ifdef EMBEDDED_LIBRARY
   void remove_last_row();
 #endif
   virtual enum enum_protocol_type type() { return PROTOCOL_LOCAL; };
 
-  virtual bool send_ok(uint server_status, uint statement_warn_count,
-                       ulonglong affected_rows, ulonglong last_insert_id,
-                       const char *message);
-
-  virtual bool send_eof(uint server_status, uint statement_warn_count);
-  virtual bool send_error(uint sql_errno, const char *err_msg, const char* sqlstate);
 private:
   bool store_string(const char *str, size_t length,
                     CHARSET_INFO *src_cs, CHARSET_INFO *dst_cs);
@@ -267,6 +286,8 @@ private:
   bool store_column(const void *data, size_t length);
   void opt_add_row_to_rset();
 private:
+  friend class Transport_local;
+  Transport_local m_transport;
   Ed_connection *m_connection;
   MEM_ROOT m_rset_root;
   List<Ed_row> *m_rset;
@@ -353,7 +374,7 @@ static bool send_prep_stmt(Prepared_statement *stmt, uint columns)
   error= my_net_write(net, buff, sizeof(buff));
   if (stmt->param_count && ! error)
   {
-    error= thd->protocol_text.send_result_set_metadata((List<Item> *)
+    error= thd->protocol_text->send_result_set_metadata((List<Item> *)
                                           &stmt->lex->param_list,
                                           Protocol::SEND_EOF);
   }
@@ -2262,7 +2283,7 @@ void mysqld_stmt_prepare(THD *thd, const char *packet, uint packet_length)
   /* First of all clear possible warnings from the previous command */
   mysql_reset_thd_for_next_command(thd, opt_userstat_running);
 
-  if (! (stmt= new Prepared_statement(thd)))
+  if (! (stmt= new Prepared_statement(thd, thd->protocol_binary)))
     goto end;           /* out of memory: error is set in Sql_alloc */
 
   if (thd->stmt_map.insert(thd, stmt))
@@ -2274,7 +2295,7 @@ void mysqld_stmt_prepare(THD *thd, const char *packet, uint packet_length)
     goto end;
   }
 
-  thd->protocol= &thd->protocol_binary;
+  thd->protocol= thd->protocol_binary;
 
   if (stmt->prepare(packet, packet_length))
   {
@@ -2407,6 +2428,7 @@ void mysql_sql_stmt_prepare(THD *thd)
   const char *query;
   uint query_len= 0;
   DBUG_ENTER("mysql_sql_stmt_prepare");
+  DBUG_ASSERT(thd->protocol == thd->protocol_text);
 
   if ((stmt= (Prepared_statement*) thd->stmt_map.find_by_name(name)))
   {
@@ -2424,7 +2446,7 @@ void mysql_sql_stmt_prepare(THD *thd)
   }
 
   if (! (query= get_dynamic_sql_string(lex, &query_len)) ||
-      ! (stmt= new Prepared_statement(thd)))
+      ! (stmt= new Prepared_statement(thd, thd->protocol_text)))
   {
     DBUG_VOID_RETURN;                           /* out of memory */
   }
@@ -2652,7 +2674,7 @@ void mysqld_stmt_execute(THD *thd, char *packet_arg, uint packet_length)
 
   open_cursor= test(flags & (ulong) CURSOR_TYPE_READ_ONLY);
 
-  thd->protocol= &thd->protocol_binary;
+  thd->protocol= thd->protocol_binary;
   stmt->execute_loop(&expanded_query, open_cursor, packet, packet_end);
   thd->protocol= save_protocol;
 
@@ -3108,11 +3130,12 @@ end:
  Prepared_statement
 ****************************************************************************/
 
-Prepared_statement::Prepared_statement(THD *thd_arg)
+Prepared_statement::Prepared_statement(THD *thd_arg, Protocol *protocol_arg)
   :Statement(NULL, &main_mem_root,
              STMT_INITIALIZED, ++thd_arg->statement_id_counter),
   thd(thd_arg),
   result(thd_arg),
+  protocol(protocol_arg),
   param_array(0),
   cursor(0),
   param_count(0),
@@ -3621,7 +3644,7 @@ Prepared_statement::reprepare()
   bool cur_db_changed;
   bool error;
 
-  Prepared_statement copy(thd);
+  Prepared_statement copy(thd, thd->protocol_text);
 
   copy.set_sql_prepare(); /* To suppress sending metadata to the client. */
 
@@ -3899,6 +3922,8 @@ bool Prepared_statement::execute(String *expanded_query, bool open_cursor)
   if (cur_db_changed)
     mysql_change_db(thd, &saved_cur_db_name, TRUE);
 
+  thd->protocol= thd->protocol_text;         /* use normal protocol */
+
   /* Assert that if an error, no cursor is open */
   DBUG_ASSERT(! (error && cursor));
 
@@ -3914,7 +3939,7 @@ bool Prepared_statement::execute(String *expanded_query, bool open_cursor)
   if (error == 0 && this->lex->sql_command == SQLCOM_CALL)
   {
     if (is_sql_prepare())
-      thd->protocol_text.send_out_parameters(&this->lex->param_list);
+      thd->protocol_text->send_out_parameters(&this->lex->param_list);
     else
       thd->protocol->send_out_parameters(&this->lex->param_list);
   }
@@ -4071,7 +4096,7 @@ bool Ed_connection::execute_direct(Server_runnable *server_runnable)
 {
   bool rc= FALSE;
   Protocol_local protocol_local(m_thd, this);
-  Prepared_statement stmt(m_thd);
+  Prepared_statement stmt(m_thd, &protocol_local);
   Protocol *save_protocol= m_thd->protocol;
   Diagnostics_area *save_diagnostics_area= m_thd->stmt_da;
   Warning_info *save_warning_info= m_thd->warning_info;
@@ -4169,12 +4194,17 @@ Ed_connection::store_result_set()
   return ed_result_set;
 }
 
+Transport_local::Transport_local(Protocol* proto)
+  : Transport(proto)
+{ }
+
 /*************************************************************************
 * Protocol_local
 **************************************************************************/
 
 Protocol_local::Protocol_local(THD *thd, Ed_connection *ed_connection)
-  :Protocol(thd),
+  :Protocol(&m_transport),
+  m_transport(this),
   m_connection(ed_connection),
   m_rset(NULL),
   m_column_count(0),
@@ -4210,7 +4240,7 @@ void Protocol_local::prepare_for_resend()
   Unused in the local implementation.
 */
 
-bool Protocol_local::write()
+bool Transport_local::write(THD*)
 {
   return FALSE;
 }
@@ -4430,16 +4460,17 @@ bool Protocol_local::store(Field *field)
 
 /** Called to start a new result set. */
 
-bool Protocol_local::send_result_set_metadata(List<Item> *columns, uint)
+bool Transport_local::send_result_set_metadata(THD*, List<Item> *columns, uint)
 {
-  DBUG_ASSERT(m_rset == 0 && !alloc_root_inited(&m_rset_root));
+  Protocol_local &p = *static_cast<Protocol_local*>(protocol);
+  DBUG_ASSERT(p.m_rset == 0 && !alloc_root_inited(&p.m_rset_root));
 
-  init_sql_alloc(&m_rset_root, MEM_ROOT_BLOCK_SIZE, 0);
+  init_sql_alloc(&p.m_rset_root, MEM_ROOT_BLOCK_SIZE, 0);
 
-  if (! (m_rset= new (&m_rset_root) List<Ed_row>))
+  if (! (p.m_rset= new (&p.m_rset_root) List<Ed_row>))
     return TRUE;
 
-  m_column_count= columns->elements;
+  p.m_column_count= columns->elements;
 
   return FALSE;
 }
@@ -4460,7 +4491,7 @@ bool Protocol_local::send_out_parameters(List<Item_param> *sp_params)
 /** Called for statements that don't have a result set, at statement end. */
 
 bool
-Protocol_local::send_ok(uint server_status, uint statement_warn_count,
+Transport_local::send_ok(THD*, uint server_status, uint statement_warn_count,
                         ulonglong affected_rows, ulonglong last_insert_id,
                         const char *message)
 {
@@ -4480,31 +4511,32 @@ Protocol_local::send_ok(uint server_status, uint statement_warn_count,
   building of the result set at hand.
 */
 
-bool Protocol_local::send_eof(uint server_status, uint statement_warn_count)
+bool Transport_local::send_eof(THD*, uint server_status, uint statement_warn_count)
 {
+  Protocol_local &p = *static_cast<Protocol_local*>(protocol);
   Ed_result_set *ed_result_set;
 
-  DBUG_ASSERT(m_rset);
+  DBUG_ASSERT(p.m_rset);
 
-  opt_add_row_to_rset();
-  m_current_row= 0;
+  p.opt_add_row_to_rset();
+  p.m_current_row= 0;
 
-  ed_result_set= new (&m_rset_root) Ed_result_set(m_rset, m_column_count,
-                                                  &m_rset_root);
+  ed_result_set= new (&p.m_rset_root) Ed_result_set(p.m_rset, p.m_column_count,
+                                                    &p.m_rset_root);
 
-  m_rset= NULL;
+  p.m_rset= NULL;
 
   if (! ed_result_set)
     return TRUE;
 
   /* In case of successful allocation memory ownership was transferred. */
-  DBUG_ASSERT(!alloc_root_inited(&m_rset_root));
+  DBUG_ASSERT(!alloc_root_inited(&p.m_rset_root));
 
   /*
     Link the created Ed_result_set instance into the list of connection
     result sets. Never fails.
   */
-  m_connection->add_result_set(ed_result_set);
+  p.m_connection->add_result_set(ed_result_set);
   return FALSE;
 }
 
@@ -4512,7 +4544,7 @@ bool Protocol_local::send_eof(uint server_status, uint statement_warn_count)
 /** Called to send an error to the client at the end of a statement. */
 
 bool
-Protocol_local::send_error(uint sql_errno, const char *err_msg, const char*)
+Transport_local::send_error_packet(THD*, uint sql_errno, const char *err_msg, const char*)
 {
   /*
     Just make sure that nothing is sent to the client (default

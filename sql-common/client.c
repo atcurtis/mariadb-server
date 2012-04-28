@@ -143,6 +143,21 @@ CHARSET_INFO *default_client_charset_info = &my_charset_latin1;
 unsigned int mysql_server_last_errno;
 char mysql_server_last_error[MYSQL_ERRMSG_SIZE];
 
+#if defined(HAVE_CC_WEAK_ATTRIBUTE)
+extern MYSQL * STDCALL 
+ext_mysql_real_connect(MYSQL *mysql,const char *host, const char *user,
+                       const char *passwd, const char *db,
+                       uint port, const char *unix_socket,ulong client_flag)
+        __attribute__ ((HAVE_CC_WEAK_ATTRIBUTE));
+#elif defined(HAVE_CC_WEAK_PRAGMA)
+extern MYSQL * STDCALL 
+ext_mysql_real_connect(MYSQL *mysql,const char *host, const char *user,
+                       const char *passwd, const char *db,
+                       uint port, const char *unix_socket,ulong client_flag);
+#pragma weak ext_mysql_real_connect
+#endif
+
+
 /****************************************************************************
   A modified version of connect().  my_connect() allows you to specify
   a timeout value, in seconds, that we should wait until we
@@ -2990,6 +3005,22 @@ CLI_MYSQL_REAL_CONNECT(MYSQL *mysql,const char *host, const char *user,
     DBUG_RETURN(0);
   }
 
+#if defined(HAVE_CC_WEAK_ATTRIBUTE) || defined(HAVE_CC_WEAK_PRAGMA)
+  if (ext_mysql_real_connect &&
+      mysql->options.methods_to_use != MYSQL_OPT_USE_REMOTE_CONNECTION)
+  {
+    const char *test_host= host;
+    if (!test_host || !test_host[0])
+      test_host= mysql->options.host;
+    if (mysql->options.methods_to_use == MYSQL_OPT_USE_INLINE_CONNECTION ||
+        (mysql->options.methods_to_use == MYSQL_OPT_GUESS_CONNECTION &&
+         (!host || !*host || !strcmp(host,LOCAL_HOST))))
+      DBUG_RETURN(ext_mysql_real_connect(mysql, host, user, 
+                                    	 passwd, db, port, 
+                                    	 unix_socket, client_flag));
+  }
+#endif
+
   mysql->methods= &client_methods;
   net->vio = 0;				/* If something goes wrong */
   mysql->client_flag=0;			/* For handshake */
@@ -4167,6 +4198,7 @@ mysql_options(MYSQL *mysql,enum mysql_option option, const void *arg)
     break;
   case MYSQL_OPT_USE_REMOTE_CONNECTION:
   case MYSQL_OPT_USE_EMBEDDED_CONNECTION:
+  case MYSQL_OPT_USE_INLINE_CONNECTION:
   case MYSQL_OPT_GUESS_CONNECTION:
     mysql->options.methods_to_use= option;
     break;

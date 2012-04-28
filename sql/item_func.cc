@@ -6480,6 +6480,12 @@ Item_func_sp::init_result_field(THD *thd)
     context->process_error(thd);
     DBUG_RETURN(TRUE);
   }
+  if (m_sp->m_type == TYPE_ENUM_TABLE)
+  {
+    my_error(ER_NOT_SUPPORTED_YET, MYF(0), "TABLE FUNCTION in expression");
+    context->process_error(thd);
+    DBUG_RETURN(TRUE);
+  }
 
   /*
      A Field need to be attached to a Table.

@@ -1,0 +1,58 @@
+# configure.in for Perl External Language
+
+AC_INIT(psm_perl, 0.1)
+AM_INIT_AUTOMAKE
+AC_DISABLE_STATIC
+AC_PROG_LIBTOOL
+AC_PROG_CXX
+
+dnl We use a path for perl so the script startup works
+dnl We make sure to use perl, not perl5, in hopes that the RPMs will
+dnl not depend on the perl5 binary being installed (probably a bug in RPM)
+AC_PATH_PROG(PERL, perl, no)
+if test "$PERL" != "no" && $PERL -e 'require 5' > /dev/null 2>&1
+then
+  PERL5=$PERL
+else
+  AC_PATH_PROG(PERL5, perl5, no)
+  if test "$PERL5" != no
+  then
+    PERL=$PERL5
+    ac_cv_path_PERL=$ac_cv_path_PERL5
+  fi
+fi
+
+AC_SUBST(HOSTNAME)
+AC_SUBST(PERL)
+AC_SUBST(PERL5)
+
+AC_CACHE_CHECK([Perl compile options], ac_cv_perl_ccopts, [
+  ac_cv_perl_ccopts="`$PERL -MExtUtils::Embed -e ccopts`"
+])
+
+AC_CACHE_CHECK([Perl linker options], ac_cv_perl_ldopts, [
+  ac_cv_perl_ldopts="`$PERL -MExtUtils::Embed -e ldopts`"
+])
+
+AC_CACHE_CHECK([for Perl ExtUtils typemap], ac_cv_perl_typemap, [
+  eval "`$PERL -V:privlib -V:privlibexp`"
+  if test -f "$privlibexp/ExtUtils/typemap"; then
+    ac_cv_perl_typemap="$privlibexp/ExtUtils/typemap"
+  elif test -f "$privlib/ExtUtils/typemap"; then
+    ac_cv_perl_typemap="$privlib/ExtUtils/typemap"
+  else
+    ac_cv_perl_typemap="not found"
+  fi
+])
+
+PERL_CCOPTS="$ac_cv_perl_ccopts"
+PERL_LDOPTS="$ac_cv_perl_ldopts"
+PERL_TYPEMAP="$ac_cv_perl_typemap"
+
+AC_SUBST([PERL_CCOPTS])
+AC_SUBST([PERL_LDOPTS])
+AC_SUBST([PERL_TYPEMAP])
+
+AC_CONFIG_FILES([Makefile])
+AC_OUTPUT
+

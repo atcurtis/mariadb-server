@@ -66,7 +66,8 @@ SET session lc_time_names=ar_AE;
 SELECT session lc_time_names;
 # using another syntax for accessing dynamic variable
 SET global lc_time_names=ar_AE;
---Error ER_BAD_FIELD_ERROR
+# fail because GLOBAL is now a reserved word
+--Error ER_PARSE_ERROR
 SELECT global lc_time_names;
 
 

@@ -25,3 +25,4 @@ die() { echo "$@"; exit 1; }
 path=`dirname $0`
 cp $path/cmake_configure.sh $path/../configure
 chmod +x $path/../configure
+

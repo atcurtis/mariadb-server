@@ -29,6 +29,8 @@
 #include "sql_base.h"
 #include "sql_view.h"                         // check_duplicate_names
 #include "sql_acl.h"                          // SELECT_ACL
+#include "sp_head.h"
+#include "sp.h"
 
 typedef bool (*dt_processor)(THD *thd, LEX *lex, TABLE_LIST *derived);
 
@@ -747,7 +749,13 @@ bool mysql_derived_optimize(THD *thd, LEX *lex, TABLE_LIST *derived)
   }
   else if (unit->derived)
   {
-    if (!derived->is_merged_derived())
+    if (unit->is_table_function())
+    {
+      unit->set_limit(first_select);
+      unit->optimized= TRUE;
+      derived->fill_me= TRUE;
+    }
+    else if (!derived->is_merged_derived())
     {
       JOIN *join= first_select->join;
       unit->set_limit(unit->global_parameters);
@@ -863,6 +871,25 @@ bool mysql_derived_fill(THD *thd, LEX *lex, TABLE_LIST *derived)
   {
     // execute union without clean up
     res= unit->exec();
+  }
+  else if (unit->is_table_function())
+  {
+    unit->set_limit(first_select);
+    if (unit->select_limit_cnt == HA_POS_ERROR)
+      first_select->options&= ~OPTION_FOUND_ROWS;
+    lex->current_select= first_select;
+
+    List<Item> args;
+    List_iterator_fast<Item> it(unit->sparg_list);
+    while (Item *item= it++)
+    {
+      Item *new_item= item->copy_andor_structure(thd);
+      new_item->cleanup();
+      args.push_back(new_item);
+    }
+
+    res= derived_result->prepare(unit->types, unit) ||
+         unit->sp->execute_procedure(thd, &args, derived_result);
   }
   else
   {

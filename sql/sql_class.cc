@@ -723,10 +723,27 @@ bool Drop_table_error_handler::handle_condition(THD *thd,
 }
 
 
+extern "C"
+THD *thd_current(void)
+{
+  return current_thd;
+}
+
+
+extern "C"
+const char *mysqld_errmsg(unsigned int err)
+{
+  return ER_SAFE(err);
+}
+
+
 THD::THD()
    :Statement(&main_lex, &main_mem_root, STMT_CONVENTIONAL_EXECUTION,
               /* statement id */ 0),
    rli_fake(0),
+   protocol_text(&protocol_text_impl),
+   protocol_binary(&protocol_binary_impl),
+   external_data(0), opt_readonly_ptr(&opt_readonly),
    in_sub_stmt(0), log_all_errors(0),
    binlog_unsafe_warning_flags(0),
    binlog_table_maps(0),
@@ -872,9 +889,9 @@ THD::THD()
     bzero((char*) &user_var_events, sizeof(user_var_events));
 
   /* Protocol */
-  protocol= &protocol_text;			// Default protocol
-  protocol_text.init(this);
-  protocol_binary.init(this);
+  protocol= protocol_text;			// Default protocol
+  protocol_text->init(this);
+  protocol_binary->init(this);
 
   tablespace_op=FALSE;
   tmp= sql_rnd_with_mutex();
@@ -3864,6 +3881,10 @@ extern "C" void thd_progress_end(MYSQL_THD thd)
   thd->progress.arena= 0;
 }
 
+extern "C" int *thd_killed_ptr(const MYSQL_THD thd)
+{
+  return((int*) &thd->killed);
+}
 
 /**
   Return the thread id of a user thread

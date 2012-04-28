@@ -50,6 +50,8 @@ bool parse_sql(THD *thd,
                Parser_state *parser_state,
                Object_creation_ctx *creation_ctx);
 
+void sql_kill(THD *thd, ulong id, killed_state state);
+
 void free_items(Item *item);
 void cleanup_items(Item *item);
 

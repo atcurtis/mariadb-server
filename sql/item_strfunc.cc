@@ -4174,7 +4174,7 @@ String *Item_dyncol_get::val_str(String *str_result)
   {
     int res;
     int length=
-      my_decimal_string_length((const my_decimal*)&val.x.decimal.value);
+      my_decimal_string_length(&val.x.decimal.value);
     if (str_result->alloc(length))
       goto null;
     if ((res= decimal2string(&val.x.decimal.value, (char*) str_result->ptr(),

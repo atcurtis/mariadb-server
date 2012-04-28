@@ -53,6 +53,7 @@
 #include "sp_head.h"
 #include "sp_pcontext.h"
 #include "sp_rcontext.h"
+#include "sp_external.h"
 #include "sp.h"
 #include "sql_alter.h"                         // Alter_table*_statement
 #include "sql_truncate.h"                      // Truncate_statement
@@ -788,10 +789,10 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 
 %pure_parser                                    /* We have threads */
 /*
-  Currently there are 174 shift/reduce conflicts.
+  Currently there are 165 shift/reduce conflicts.
   We should not introduce new conflicts any more.
 */
-%expect 174
+%expect 165
 
 /*
    Comments for TOKENS.
@@ -984,6 +985,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 %token  EXPANSION_SYM
 %token  EXTENDED_SYM
 %token  EXTENT_SIZE_SYM
+%token  EXTERNAL_SYM                  /* SQL-2003-R */
 %token  EXTRACT_SYM                   /* SQL-2003-N */
 %token  FALSE_SYM                     /* SQL-2003-R */
 %token  FAST_SYM
@@ -1171,6 +1173,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 %token  ONE_SHOT_SYM
 %token  ONE_SYM
 %token  ONLINE_SYM
+%token  ONLY_SYM                      /* SQL-2003-R */
 %token  OPEN_SYM                      /* SQL-2003-R */
 %token  OPTIMIZE
 %token  OPTIONS_SYM
@@ -1188,6 +1191,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 %token  PAGE_SYM
 %token  PAGE_CHECKSUM_SYM
 %token  PARAM_MARKER
+%token  PARAMETER_SYM                 /* SQL-2003-R */
 %token  PARSER_SYM
 %token  PARSE_VCOL_EXPR_SYM
 %token  PARTIAL                       /* SQL-2003-N */
@@ -1253,6 +1257,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 %token  RESOURCES
 %token  RESTORE_SYM
 %token  RESTRICT
+%token  RESULT_SYM                    /* SQL-2003-R */
 %token  RESUME_SYM
 %token  RETURNS_SYM                   /* SQL-2003-R */
 %token  RETURN_SYM                    /* SQL-2003-R */
@@ -1281,6 +1286,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 %token  SERVER_OPTIONS
 %token  SET                           /* SQL-2003-R */
 %token  SET_VAR
+%token  SETS_SYM                      /* SQL-2003-N */
 %token  SHARE_SYM
 %token  SHIFT_LEFT                    /* OPERATOR */
 %token  SHIFT_RIGHT                   /* OPERATOR */
@@ -1322,6 +1328,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 %token  STORAGE_SYM
 %token  STRAIGHT_JOIN
 %token  STRING_SYM
+%token  STYLE_SYM                     /* SQL-2003-N */
 %token  SUBCLASS_ORIGIN_SYM           /* SQL-2003-N */
 %token  SUBDATE_SYM
 %token  SUBJECT_SYM
@@ -1453,9 +1460,10 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
         NCHAR_STRING opt_component key_cache_name
         sp_opt_label BIN_NUM label_ident TEXT_STRING_filesystem ident_or_empty
         opt_constraint constraint opt_ident
+        sp_c_external_name sp_language_ident
 
 %type <lex_str_ptr>
-        opt_table_alias
+        opt_table_alias table_alias
 
 %type <table>
         table_ident table_ident_nodb references xid
@@ -1469,6 +1477,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
 
 %type <num>
         type type_with_opt_collate int_type real_type order_dir lock_option
+        sf_type
         udf_type if_exists opt_local opt_table_options table_options
         table_option opt_if_not_exists opt_no_write_to_binlog
         opt_temporary all_or_any opt_distinct
@@ -1480,6 +1489,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, ulong *yystacksize);
         ev_alter_on_schedule_completion opt_ev_rename_to opt_ev_sql_stmt
         optional_flush_tables_arguments opt_dyncol_type dyncol_type
         opt_time_precision kill_type kill_option int_num
+        opt_only
 
 %type <m_yes_no_unk>
         opt_chain opt_release
@@ -1660,7 +1670,7 @@ END_OF_INPUT
 %type <spcondtype> sp_cond sp_hcond sqlstate signal_value opt_signal_value
 %type <spblock> sp_decls sp_decl
 %type <lex> sp_cursor_stmt
-%type <spname> sp_name
+%type <spname> sp_name table_function
 %type <index_hint> index_hint_type
 %type <num> index_hint_clause
 %type <filetype> data_or_xml
@@ -2471,8 +2481,6 @@ sp_c_chistics:
 sp_chistic:
           COMMENT_SYM TEXT_STRING_sys
           { Lex->sp_chistics.comment= $2; }
-        | LANGUAGE_SYM SQL_SYM
-          { /* Just parse it, we only have one language for now. */ }
         | NO_SYM SQL_SYM
           { Lex->sp_chistics.daccess= SP_NO_SQL; }
         | CONTAINS_SYM SQL_SYM
@@ -2481,6 +2489,8 @@ sp_chistic:
           { Lex->sp_chistics.daccess= SP_READS_SQL_DATA; }
         | MODIFIES_SYM SQL_SYM DATA_SYM
           { Lex->sp_chistics.daccess= SP_MODIFIES_SQL_DATA; }
+        | DYNAMIC_SYM RESULT_SYM SETS_SYM NUM
+          { Lex->sp_chistics.result_sets= atoi($4.str); }
         | sp_suid
           {}
         ;
@@ -2490,6 +2500,27 @@ sp_c_chistic:
           sp_chistic            { }
         | DETERMINISTIC_SYM     { Lex->sp_chistics.detistic= TRUE; }
         | not DETERMINISTIC_SYM { Lex->sp_chistics.detistic= FALSE; }
+	| LANGUAGE_SYM sp_language_ident
+	  {
+	    if (Lex->sp_chistics.language.str)
+	    {
+	      my_parse_error(ER(ER_SYNTAX_ERROR));
+	      MYSQL_YYABORT;
+	    }
+	    if (!(($2.length == 3 && !strcasecmp($2.str, "SQL")) ||
+	          plugin_is_ready(&$2, MYSQL_PSMLANGUAGE_PLUGIN)))
+	    {
+	      my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "PSM LANGUAGE", $2.str);
+	      MYSQL_YYABORT;
+	    }
+	    Lex->sp_chistics.language= $2;
+	  }
+	;
+
+sp_language_ident:
+          SQL_SYM
+          { $$.str= (char *) "SQL"; $$.length= 3; }
+        | ident_or_text
         ;
 
 sp_suid:
@@ -5573,6 +5604,12 @@ virtual_column_func:
             Lex->vcol_info->expr_str.length= expr_len;
             Lex->vcol_info->expr_item= $2;
           }
+        ;
+
+
+sf_type:
+          type_with_opt_collate
+        | TABLE_SYM '(' field_list ')' { $$= -1; }
         ;
 
 type:
@@ -9836,6 +9873,25 @@ table_factor:
               $$= $3;
             }
           }
+        | TABLE_SYM '(' table_function table_function_args ')' table_alias
+          {
+            LEX *lex=Lex;
+            SELECT_LEX *sel= lex->current_select;
+            SELECT_LEX_UNIT *unit= sel->master_unit();
+            lex->current_select= sel= unit->outer_select();
+            Table_ident *ti= new Table_ident(unit);
+            if (ti == NULL)
+              MYSQL_YYABORT;
+            unit->spname= $3;
+            unit->sparg_list= unit->item_list;
+            unit->item_list.empty();
+            if (!($$= sel->add_table_to_list(lex->thd,
+                                             ti, $6, 0,
+                                             TL_READ)))
+              MYSQL_YYABORT;
+            sel->add_joined_table($$);
+            lex->pop_context();
+          }
         ;
 
 select_derived_union:
@@ -9940,6 +9996,39 @@ select_derived2:
             Select->parsing_place= NO_MATTER;
           }
           opt_select_from
+        ;
+
+table_function:
+          sp_name
+          {
+            LEX *lex= Lex;
+            lex->derived_tables|= DERIVED_SUBQUERY;
+            if (!lex->expr_allows_subselect ||
+                lex->sql_command == (int)SQLCOM_PURGE)
+            {
+              my_parse_error(ER(ER_SYNTAX_ERROR));
+              MYSQL_YYABORT;
+            }
+            if (lex->current_select->linkage == GLOBAL_OPTIONS_TYPE ||
+                mysql_new_select(lex, 1))
+              MYSQL_YYABORT;
+            mysql_init_select(lex);
+            lex->current_select->linkage= TABLE_FUNCTION_TYPE;
+            lex->current_select->parsing_place= NO_MATTER;
+            sp_add_used_routine(lex, YYTHD, $1, TYPE_ENUM_FUNCTION);
+            $$= $1;
+          }
+        ;
+
+table_function_args:
+          /* empty */
+        | '(' ')'
+        | '(' table_function_arg_items ')'
+        ;
+
+table_function_arg_items:
+          table_function_arg_items ',' select_item
+        | select_item
         ;
 
 get_select_lex:
@@ -10095,7 +10184,7 @@ date_time_type:
         | TIMESTAMP {$$=MYSQL_TIMESTAMP_DATETIME;}
         ;
 
-table_alias:
+opt_as_or_eq:
           /* empty */
         | AS
         | EQ
@@ -10103,7 +10192,11 @@ table_alias:
 
 opt_table_alias:
           /* empty */ { $$=0; }
-        | table_alias ident
+        | table_alias
+        ;
+
+table_alias:
+          opt_as_or_eq ident
           {
             $$= (LEX_STRING*) sql_memdup(&$2,sizeof(LEX_STRING));
             if ($$ == NULL)
@@ -12937,6 +13030,7 @@ keyword:
         | REPAIR                {}
         | RESET_SYM             {}
         | RESTORE_SYM           {}
+        | RESULT_SYM            {}
         | ROLLBACK_SYM          {}
         | SAVEPOINT_SYM         {}
         | SECURITY_SYM          {}
@@ -13052,7 +13146,6 @@ keyword_sp:
         | GEOMETRYCOLLECTION       {}
         | GET_FORMAT               {}
         | GRANTS                   {}
-        | GLOBAL_SYM               {}
         | HASH_SYM                 {}
         | HARD_SYM                 {}
         | HOSTS_SYM                {}
@@ -13076,7 +13169,6 @@ keyword_sp:
         | LEVEL_SYM                {}
         | LINESTRING               {}
         | LIST_SYM                 {}
-        | LOCAL_SYM                {}
         | LOCKS_SYM                {}
         | LOGFILE_SYM              {}
         | LOGS_SYM                 {}
@@ -13187,6 +13279,7 @@ keyword_sp:
         | SERIAL_SYM               {}
         | SERIALIZABLE_SYM         {}
         | SESSION_SYM              {}
+        | SETS_SYM                 {}
         | SIMPLE_SYM               {}
         | SHARE_SYM                {}
         | SHUTDOWN                 {}
@@ -13203,6 +13296,7 @@ keyword_sp:
         | STATUS_SYM               {}
         | STORAGE_SYM              {}
         | STRING_SYM               {}
+        | STYLE_SYM                {}
         | SUBCLASS_ORIGIN_SYM      {}
         | SUBDATE_SYM              {}
         | SUBJECT_SYM              {}
@@ -14929,8 +15023,9 @@ sf_tail:
             lex->interval_list.empty();
             lex->type= 0;
             lex->vcol_info= 0;
+            lex->alter_info.create_list.empty();
           }
-          type_with_opt_collate /* $11 */
+          sf_type /* $11 */
           { /* $12 */
             LEX *lex= Lex;
             sp_head *sp= lex->sphead;
@@ -14945,7 +15040,19 @@ sf_tail:
               my_error(ER_NOT_SUPPORTED_YET, MYF(0), "return value collation");
               MYSQL_YYABORT;
             }
-
+            if ($11 == -1)
+            {
+              // table functions, we need to store the return types
+              sp->m_type= TYPE_ENUM_TABLE;
+              if (sp->fill_resultset_definition(YYTHD, &lex->alter_info.create_list))
+                MYSQL_YYABORT;
+              if (sp->m_table_cols.is_empty())
+              {
+                my_parse_error(ER(ER_SYNTAX_ERROR));
+                MYSQL_YYABORT;
+              }
+            }
+            else
             if (sp->fill_field_definition(YYTHD, lex,
                                           (enum enum_field_types) $11,
                                           &sp->m_return_field_def))
@@ -14959,10 +15066,29 @@ sf_tail:
             LEX *lex= thd->lex;
             Lex_input_stream *lip= YYLIP;
 
+            if (lex->sphead->m_type == TYPE_ENUM_TABLE)
+            {
+              /* table functions can only have 1 result set */
+              if (lex->sp_chistics.result_sets &&
+                  (lex->sp_chistics.result_sets != 1))
+              {
+                my_parse_error(ER(ER_SYNTAX_ERROR));
+                MYSQL_YYABORT;
+              }
+              lex->sp_chistics.result_sets= 1;
+            }
+            else
+            /* functions cannot have result sets */
+            if (lex->sp_chistics.result_sets)
+            {
+              my_parse_error(ER(ER_SYNTAX_ERROR));
+              MYSQL_YYABORT;
+            }
+
             lex->sphead->m_chistics= &lex->sp_chistics;
             lex->sphead->set_body_start(thd, lip->get_cpp_tok_start());
           }
-          sp_proc_stmt /* $15 */
+          create_function_body /* $15 */
           {
             THD *thd= YYTHD;
             LEX *lex= thd->lex;
@@ -14978,7 +15104,8 @@ sf_tail:
               my_error(ER_SP_NORETURN, MYF(0), sp->m_qname.str);
               MYSQL_YYABORT;
             }
-            if (is_native_function(thd, & sp->m_name))
+            if ((lex->sphead->m_type == TYPE_ENUM_FUNCTION) &&
+                is_native_function(thd, & sp->m_name))
             {
               /*
                 This warning will be printed when
@@ -15067,7 +15194,7 @@ sp_tail:
             lex->sphead->m_chistics= &lex->sp_chistics;
             lex->sphead->set_body_start(thd, YYLIP->get_cpp_tok_start());
           }
-          sp_proc_stmt
+          create_procedure_body
           {
             LEX *lex= Lex;
             sp_head *sp= lex->sphead;
@@ -15077,6 +15204,128 @@ sp_tail:
             sp->restore_thd_mem_root(YYTHD);
           }
         ;
+
+create_procedure_body:
+	sp_external_body
+	  {}
+	| {
+	    if ((Lex->sp_chistics.language.str &&
+		    strcasecmp(Lex->sp_chistics.language.str, "SQL")) || 
+		    Lex->sp_chistics.result_sets)
+	    {
+	      my_parse_error(ER(ER_SYNTAX_ERROR));
+	      MYSQL_YYABORT;
+	    }
+	  }
+	  opt_as sp_proc_stmt
+	;
+
+
+create_function_body:
+	sp_external_body
+	  { Lex->sphead->m_flags|= sp_head::HAS_RETURN; }
+	| {
+	    if ((Lex->sp_chistics.language.str &&
+		    strcasecmp(Lex->sp_chistics.language.str, "SQL")) || 
+		    Lex->sp_chistics.result_sets)
+	    {
+	      my_parse_error(ER(ER_SYNTAX_ERROR));
+	      MYSQL_YYABORT;
+	    }
+	  }
+          opt_as sp_proc_stmt
+	;
+
+sp_c_external_name:
+	NAME_SYM TEXT_STRING_sys { $$= $2; }
+	| /* empty */            { $$= Lex->sphead->m_name; }
+	;
+
+sp_c_parameter_style_clause:
+	/* empty */
+	| PARAMETER_SYM STYLE_SYM SQL_SYM
+	;
+
+sp_external_flags:
+	/* empty */
+	| WITH COMMIT_SYM OR_SYM ROLLBACK_SYM
+	  { 
+	    if (Lex->sp_chistics.daccess != SP_NO_SQL)
+	    {
+	        my_parse_error(ER(ER_SYNTAX_ERROR));
+	        MYSQL_YYABORT;
+	    }
+	    Lex->sphead->m_flags|= sp_head::HAS_COMMIT_OR_ROLLBACK;
+	  }
+	| WITH FLUSH_SYM
+	  { 
+	    if (Lex->sp_chistics.daccess != SP_NO_SQL)
+	    {
+	        my_parse_error(ER(ER_SYNTAX_ERROR));
+	        MYSQL_YYABORT;
+	    }
+	    Lex->sphead->m_flags|= sp_head::HAS_SQLCOM_FLUSH;
+	  }
+	| WITH RESET_SYM
+	  { 
+	    if (Lex->sp_chistics.daccess != SP_NO_SQL)
+	    {
+	        my_parse_error(ER(ER_SYNTAX_ERROR));
+	        MYSQL_YYABORT;
+	    }
+	    Lex->sphead->m_flags|= sp_head::HAS_SQLCOM_RESET;
+	  }
+	;
+	  
+
+sp_external_body:
+	EXTERNAL_SYM
+	{
+	  if (!Lex->sphead->m_chistics->language.str ||
+	      !strcasecmp(Lex->sp_chistics.language.str, "SQL"))
+	  {
+		my_parse_error(ER(ER_SYNTAX_ERROR));
+	    MYSQL_YYABORT;
+	  }
+	}
+	sp_c_external_name
+	sp_c_parameter_style_clause
+	sp_external_flags
+	{
+	  THD *thd= YYTHD;
+	  LEX *lex= thd->lex;
+	  Lex_input_stream *lip= YYLIP;
+	  sp_head *sp= lex->sphead;
+	  sp_instr_external *i;
+	  LEX_STRING name= $3, lang= sp->m_chistics->language;
+
+	  name.str= strmake_root(thd->mem_root, 
+	                         name.str, name.length);
+	  lang.str= strmake_root(thd->mem_root,
+	                         lang.str, lang.length);
+
+	  sp->reset_lex(thd);
+	  sp->m_tmp_query= lip->get_tok_start();
+          
+	  i= new sp_instr_external(sp->instructions(), Lex->spcont, 
+	                           name, lang, sp->m_chistics->result_sets, 
+	                           sp->m_chistics->daccess,
+	                           Lex);
+	  sp->add_instr(i);
+	  sp->restore_lex(thd);
+      
+	  if (sp->m_chistics->daccess != SP_NO_SQL)
+	    sp->m_flags|= sp_head::CONTAINS_DYNAMIC_SQL;
+	  if (sp->m_chistics->result_sets)
+	    sp->m_flags|= sp_head::MULTI_RESULTS;
+
+      if (i->fixup_external())
+	  {
+		MYSQL_YYABORT;
+	  }
+
+	}
+	;
 
 /*************************************************************************/
 
@@ -15161,12 +15410,14 @@ opt_migrate:
         ;
 
 install:
-          INSTALL_SYM PLUGIN_SYM ident SONAME_SYM TEXT_STRING_sys
+          INSTALL_SYM opt_only
+          PLUGIN_SYM ident SONAME_SYM TEXT_STRING_sys
           {
             LEX *lex= Lex;
             lex->sql_command= SQLCOM_INSTALL_PLUGIN;
-            lex->comment= $3;
-            lex->ident= $5;
+            lex->comment= $4;
+            lex->ident= $6;
+            lex->local_file= $2; /* using existing variable */
           }
         | INSTALL_SYM SONAME_SYM TEXT_STRING_sys
           {
@@ -15175,6 +15426,13 @@ install:
             lex->comment= null_lex_str;
             lex->ident= $3;
           }
+        ;
+
+opt_only:
+          /* empty */
+          { $$= 0; }
+		| ONLY_SYM
+          { $$= 1; }
         ;
 
 uninstall:

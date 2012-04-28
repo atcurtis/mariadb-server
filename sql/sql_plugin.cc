@@ -80,7 +80,8 @@ const LEX_STRING plugin_type_names[MYSQL_MAX_PLUGIN_TYPE_NUM]=
   { C_STRING_WITH_LEN("INFORMATION SCHEMA") },
   { C_STRING_WITH_LEN("AUDIT") },
   { C_STRING_WITH_LEN("REPLICATION") },
-  { C_STRING_WITH_LEN("AUTHENTICATION") }
+  { C_STRING_WITH_LEN("AUTHENTICATION") },
+  { C_STRING_WITH_LEN("PSM LANGUAGE") }
 };
 
 extern int initialize_schema_table(st_plugin_int *plugin);
@@ -88,6 +89,9 @@ extern int finalize_schema_table(st_plugin_int *plugin);
 
 extern int initialize_audit_plugin(st_plugin_int *plugin);
 extern int finalize_audit_plugin(st_plugin_int *plugin);
+
+extern int sp_initialize_language(st_plugin_int *plugin);
+extern int sp_finalize_language(st_plugin_int *plugin);
 
 /*
   The number of elements in both plugin_type_initialize and
@@ -97,13 +101,15 @@ extern int finalize_audit_plugin(st_plugin_int *plugin);
 plugin_type_init plugin_type_initialize[MYSQL_MAX_PLUGIN_TYPE_NUM]=
 {
   0,ha_initialize_handlerton,0,0,initialize_schema_table,
-  initialize_audit_plugin, 0, 0
+  initialize_audit_plugin, 0, 0,
+  sp_initialize_language
 };
 
 plugin_type_init plugin_type_deinitialize[MYSQL_MAX_PLUGIN_TYPE_NUM]=
 {
   0,ha_finalize_handlerton,0,0,finalize_schema_table,
-  finalize_audit_plugin, 0, 0
+  finalize_audit_plugin, 0, 0,
+  sp_finalize_language
 };
 
 #ifdef HAVE_DLOPEN
@@ -135,7 +141,8 @@ static int min_plugin_info_interface_version[MYSQL_MAX_PLUGIN_TYPE_NUM]=
   MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION,
   MYSQL_AUDIT_INTERFACE_VERSION,
   MYSQL_REPLICATION_INTERFACE_VERSION,
-  MYSQL_AUTHENTICATION_INTERFACE_VERSION
+  MYSQL_AUTHENTICATION_INTERFACE_VERSION,
+  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION
 };
 static int cur_plugin_info_interface_version[MYSQL_MAX_PLUGIN_TYPE_NUM]=
 {
@@ -146,7 +153,8 @@ static int cur_plugin_info_interface_version[MYSQL_MAX_PLUGIN_TYPE_NUM]=
   MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION,
   MYSQL_AUDIT_INTERFACE_VERSION,
   MYSQL_REPLICATION_INTERFACE_VERSION,
-  MYSQL_AUTHENTICATION_INTERFACE_VERSION
+  MYSQL_AUTHENTICATION_INTERFACE_VERSION,
+  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION
 };
 
 static struct
@@ -485,6 +493,11 @@ static inline void free_plugin_mem(struct st_plugin_dl *p)
     my_free(p->plugins);
 }
 
+extern "C" char *mysqld_plugin_path(char *tgt, unsigned int tgt_size,
+                                    const char *name)
+{
+  return strxnmov(tgt, tgt_size - 1, opt_plugin_dir, "/", name, NullS);
+}
 
 /**
   Reads data from mysql plugin interface
@@ -740,7 +753,7 @@ static st_plugin_dl *plugin_dl_add(const LEX_STRING *dl, int report)
   bzero(&plugin_dl, sizeof(plugin_dl));
   /* Compile dll path */
   dlpathlen=
-    strxnmov(dlpath, sizeof(dlpath) - 1, opt_plugin_dir, "/", dl->str, NullS) -
+    mysqld_plugin_path(dlpath, sizeof(dlpath), dl->str) -
     dlpath;
   (void) unpack_filename(dlpath, dlpath);
   plugin_dl.ref_count= 1;
@@ -2014,7 +2027,8 @@ void plugin_shutdown(void)
 
   That is, initialize it, and update mysql.plugin table
 */
-static bool finalize_install(THD *thd, TABLE *table, const LEX_STRING *name)
+static bool finalize_install(THD *thd, TABLE *table, const LEX_STRING *name,
+                          bool install_only)
 {
   struct st_plugin_int *tmp= plugin_find_internal(name, MYSQL_ANY_PLUGIN);
   int error;
@@ -2023,10 +2037,14 @@ static bool finalize_install(THD *thd, TABLE *table, const LEX_STRING *name)
 
   if (tmp->state == PLUGIN_IS_DISABLED)
   {
-    if (global_system_variables.log_warnings)
+    if (global_system_variables.log_warnings && !install_only)
       push_warning_printf(thd, MYSQL_ERROR::WARN_LEVEL_WARN,
                           ER_CANT_INITIALIZE_UDF, ER(ER_CANT_INITIALIZE_UDF),
                           name->str, "Plugin is disabled");
+  }
+  else if (install_only)
+  {
+    tmp->state= PLUGIN_IS_DELETED;
   }
   else
   {
@@ -2063,7 +2081,8 @@ static bool finalize_install(THD *thd, TABLE *table, const LEX_STRING *name)
 }
 
 bool mysql_install_plugin(THD *thd, const LEX_STRING *name,
-                          const LEX_STRING *dl_arg)
+                          const LEX_STRING *dl_arg,
+                          bool install_only)
 {
   TABLE_LIST tables;
   TABLE *table;
@@ -2126,7 +2145,7 @@ bool mysql_install_plugin(THD *thd, const LEX_STRING *name,
     goto err;
 
   if (name->str)
-    error= finalize_install(thd, table, name);
+    error= finalize_install(thd, table, name, install_only);
   else
   {
     st_plugin_dl *plugin_dl= plugin_dl_find(&dl);
@@ -2134,7 +2153,7 @@ bool mysql_install_plugin(THD *thd, const LEX_STRING *name,
     for (plugin= plugin_dl->plugins; plugin->info; plugin++)
     {
       LEX_STRING str= { const_cast<char*>(plugin->name), strlen(plugin->name) };
-      error|= finalize_install(thd, table, &str);
+      error|= finalize_install(thd, table, &str, install_only);
     }
   }
 
@@ -2353,6 +2372,7 @@ typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_str_t, char *);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_str_t, char *);
+typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_opaque_t, void *);
 
 typedef DECLARE_MYSQL_SYSVAR_TYPELIB(sysvar_enum_t, unsigned long);
 typedef DECLARE_MYSQL_THDVAR_TYPELIB(thdvar_enum_t, unsigned long);
@@ -2742,6 +2762,9 @@ static st_bookmark *register_var(const char *plugin, const char *name,
   case PLUGIN_VAR_STR:
     size= sizeof(char*);
     break;
+  case PLUGIN_VAR_OPAQUE:
+    size= sizeof(void*);
+    break;
   default:
     DBUG_ASSERT(0);
     return NULL;
@@ -2952,6 +2975,11 @@ static unsigned long long *mysql_sys_var_ulonglong(THD* thd, int offset)
 static char **mysql_sys_var_str(THD* thd, int offset)
 {
   return (char **) intern_sys_var_ptr(thd, offset, true);
+}
+
+static void **mysql_sys_var_ptr(THD* thd, int offset)
+{
+  return (void **) intern_sys_var_ptr(thd, offset, true);
 }
 
 void plugin_thdvar_init(THD *thd)
@@ -3513,6 +3541,9 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
     case PLUGIN_VAR_SET:
       ((thdvar_set_t *) opt)->resolve= mysql_sys_var_ulonglong;
       break;
+    case PLUGIN_VAR_OPAQUE:
+      ((thdvar_opaque_t *) opt)->resolve= mysql_sys_var_ptr;
+      break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",
                       opt->flags, plugin_name);
@@ -3576,6 +3607,9 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
       if (!opt->update)
         opt->update= update_func_longlong;
       break;
+	case PLUGIN_VAR_OPAQUE:
+	  /* this type is opaque */
+	  break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",
                       opt->flags, plugin_name);

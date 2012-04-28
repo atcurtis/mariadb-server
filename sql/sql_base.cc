@@ -8109,8 +8109,8 @@ bool setup_tables(THD *thd, Name_resolution_context *context,
 
   DBUG_ENTER("setup_tables");
 
-  DBUG_ASSERT ((select_insert && !tables->next_name_resolution_table) || !tables || 
-               (context->table_list && context->first_name_resolution_table));
+  //DBUG_ASSERT ((select_insert && !tables->next_name_resolution_table) || !tables || 
+  //             (context->table_list && context->first_name_resolution_table));
   /*
     this is used for INSERT ... SELECT.
     For select we setup tables except first (and its underlying tables)

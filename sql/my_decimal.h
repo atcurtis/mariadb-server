@@ -242,7 +242,7 @@ inline uint32 my_decimal_precision_to_length(uint precision, uint8 scale,
 }
 
 inline
-int my_decimal_string_length(const my_decimal *d)
+int my_decimal_string_length(const decimal_t *d)
 {
   /* length of string representation including terminating '\0' */
   return decimal_string_size(d);
@@ -250,7 +250,7 @@ int my_decimal_string_length(const my_decimal *d)
 
 
 inline
-int my_decimal_max_length(const my_decimal *d)
+int my_decimal_max_length(const decimal_t *d)
 {
   /* -1 because we do not count \0 */
   return decimal_string_size(d) - 1;

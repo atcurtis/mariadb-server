@@ -62,6 +62,8 @@ parse_options()
       just_configure=1;;
     -n | --just-print | --print)
       just_print=1;;
+    --no-tune-cpu)
+      tune_cpu="no";;
     -h | --help)
       usage
       exit 0;;
@@ -87,6 +89,7 @@ just_configure=
 warning_mode=
 maintainer_mode=
 full_debug=
+tune_cpu=
 
 parse_options "$@"
 
@@ -141,6 +144,10 @@ else
 # cxx_warnings="$cxx_warnings -Woverloaded-virtual -Wsign-promo"
   cxx_warnings="$cxx_warnings -Wnon-virtual-dtor"
   debug_extra_cflags="-O0 -g3 -gdwarf-2"
+fi
+
+if [ "x$tune_cpu" = "xno" ]; then
+  check_cpu_cflags=""
 fi
 
 # Set flags for various build configurations.

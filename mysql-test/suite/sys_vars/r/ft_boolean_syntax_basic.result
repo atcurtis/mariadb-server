@@ -14,7 +14,7 @@ SELECT @@global.ft_boolean_syntax;
 + -><()~*:""&|
 SET global ft_boolean_syntax='$ -><()`*:""&|';
 SELECT global ft_boolean_syntax;
-ERROR 42S22: Unknown column 'global' in 'field list'
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'global ft_boolean_syntax' at line 1
 '#--------------------FN_DYNVARS_033_02-------------------------#'
 SET @@global.ft_boolean_syntax = '# -><()!*:""&|';
 SET @@global.ft_boolean_syntax = DEFAULT;

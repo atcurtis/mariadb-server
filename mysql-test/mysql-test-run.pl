@@ -118,6 +118,7 @@ our $bindir;
 our $path_charsetsdir;
 our $path_client_bindir;
 our $path_client_libdir;
+our $path_plugin_libdir;
 our $path_language;
 
 our $path_current_testlog;
@@ -1215,6 +1216,7 @@ sub command_line_setup {
 	     'clean-vardir'             => \$opt_clean_vardir,
              'client-bindir=s'          => \$path_client_bindir,
              'client-libdir=s'          => \$path_client_libdir,
+             'plugin-libdir=s'          => \$path_plugin_libdir,
 
              # Misc
              'report-features'          => \$opt_report_features,
@@ -1342,6 +1344,17 @@ sub command_line_setup {
                                     "$basedir/share/mysql/charsets",
                                     "$basedir/sql/share/charsets",
                                     "$basedir/share/charsets");
+  if ( $opt_comment )
+
+  if ($path_plugin_libdir)
+  {
+    $path_plugin_libdir= mtr_path_exists($path_plugin_libdir);
+  }
+  else
+  {
+    $path_plugin_libdir= mtr_path_exists("$basedir/lib/mysql/plugin",
+      					 "$basedir/lib/mysql",".");
+  }
   if ( $opt_comment )
   {
     mtr_report();
@@ -2293,6 +2306,123 @@ sub environment_setup {
   {
     push(@ld_library_paths,  "$basedir/storage/ndb/src/.libs");
   }
+
+  # --------------------------------------------------------------------------
+  # Add the path where mysqld will find udf_example.so
+  # --------------------------------------------------------------------------
+  my $lib_udf_example=
+    mtr_file_exists(vs_config_dirs('sql', 'udf_example.dll'),
+		    "$basedir/sql/.libs/udf_example.so",);
+
+  if ( $lib_udf_example )
+  {
+    push(@ld_library_paths, dirname($lib_udf_example));
+  }
+
+  $ENV{'UDF_EXAMPLE_LIB'}=
+    ($lib_udf_example ? basename($lib_udf_example) : "");
+  $ENV{'UDF_EXAMPLE_LIB_OPT'}= "--plugin-dir=".
+    ($lib_udf_example ? dirname($lib_udf_example) : "");
+
+  # --------------------------------------------------------------------------
+  # Add the path where mysqld will find ha_example.so
+  # --------------------------------------------------------------------------
+  if ($mysql_version_id >= 50100) {
+    my $plugin_filename;
+    if (IS_WINDOWS)
+    {
+       $plugin_filename = "ha_example.dll";
+    }
+    else 
+    {
+       $plugin_filename = "ha_example.so";
+    }
+    my $lib_example_plugin=
+      mtr_file_exists(vs_config_dirs('storage/example',$plugin_filename),
+		      "$basedir/storage/example/.libs/".$plugin_filename,
+                      "$basedir/lib/mysql/plugin/".$plugin_filename);
+    $ENV{'EXAMPLE_PLUGIN'}=
+      ($lib_example_plugin ? basename($lib_example_plugin) : "");
+    $ENV{'EXAMPLE_PLUGIN_OPT'}= "--plugin-dir=".
+      ($lib_example_plugin ? dirname($lib_example_plugin) : "");
+
+    $ENV{'HA_EXAMPLE_SO'}="'".$plugin_filename."'";
+    $ENV{'EXAMPLE_PLUGIN_LOAD'}="--plugin_load=EXAMPLE=".$plugin_filename;
+  }
+
+  # --------------------------------------------------------------------------
+  # Add the path where mysqld will find ha_federated.so
+  # --------------------------------------------------------------------------
+  my $fedplug_filename;
+  if (IS_WINDOWS) {
+    $fedplug_filename = "ha_federated.dll";
+  } else {
+    $fedplug_filename = "ha_federated.so";
+  }
+  my $lib_fed_plugin=
+    mtr_file_exists(vs_config_dirs('storage/federated',$fedplug_filename),
+		    "$basedir/storage/federated/.libs/".$fedplug_filename,
+		    "$basedir/lib/mysql/plugin/".$fedplug_filename);
+
+  $ENV{'FEDERATED_PLUGIN'}= $fedplug_filename;
+  $ENV{'FEDERATED_PLUGIN_DIR'}=
+    ($lib_fed_plugin ? dirname($lib_fed_plugin) : "");
+
+  # --------------------------------------------------------------------------
+  # Add the path where mysqld will find psm_example.so
+  # --------------------------------------------------------------------------
+  if ($mysql_version_id >= 50100) {
+    my $lib_psmexample_plugin=
+      mtr_file_exists(vs_config_dirs('plugin/example_udf', 'psm_example.dll'),
+                      "$basedir/plugin/example_udf/.libs/psm_example.so",
+                      "$path_plugin_libdir/psm_example.so");
+    $ENV{'PSMEXAMPLE_PLUGIN'}=
+      ($lib_psmexample_plugin ? basename($lib_psmexample_plugin) : "");
+    $ENV{'PSMEXAMPLE_PLUGIN_OPT'}= ($lib_psmexample_plugin ?
+      ("--plugin_dir=" . dirname($lib_psmexample_plugin)) : "");
+  }
+
+  # --------------------------------------------------------------------------
+  # Add the path where mysqld will find psm_java.so
+  # --------------------------------------------------------------------------
+  if ($mysql_version_id >= 50100) {
+    my $lib_psmjava_plugin=
+      mtr_file_exists(vs_config_dirs('plugin/java_udf', 'psm_java.dll'),
+                      "$basedir/plugin/java_udf/.libs/psm_java.so",
+                      "$path_plugin_libdir/psm_java.so");
+    $ENV{'PSMJAVA_PLUGIN'}=
+      ($lib_psmjava_plugin ? basename($lib_psmjava_plugin) : "");
+    $ENV{'PSMJAVA_PLUGIN_OPT'}= ($lib_psmjava_plugin ?
+      ("--plugin_dir=" . dirname($lib_psmjava_plugin)) : "");
+    $ENV{'PSMJAVA_PLUGIN_DIR'}= "$basedir/plugin/java_udf";
+  }
+
+  # --------------------------------------------------------------------------
+  # Add the path where mysqld will find psm_perl.so
+  # --------------------------------------------------------------------------
+  if ($mysql_version_id >= 50100) {
+    my $lib_psmperl_plugin=
+      mtr_file_exists(vs_config_dirs('plugin/perl_udf', 'psm_perl.dll'),
+                      "$basedir/plugin/perl_udf/.libs/psm_perl.so",
+                      "$path_plugin_libdir/psm_perl.so");
+    $ENV{'PSMPERL_PLUGIN'}=
+      ($lib_psmperl_plugin ? basename($lib_psmperl_plugin) : "");
+    $ENV{'PSMPERL_PLUGIN_OPT'}= ($lib_psmperl_plugin ?
+      ("--plugin_dir=" . dirname($lib_psmperl_plugin)) : "");
+    $ENV{'PSMPERL_PLUGIN_DIR'}= "$basedir/plugin/perl_udf";
+  }
+
+  # ----------------------------------------------------
+  # Add the path where mysqld will find mypluglib.so
+  # ----------------------------------------------------
+  my $lib_simple_parser=
+    mtr_file_exists(vs_config_dirs('plugin/fulltext', 'mypluglib.dll'),
+		    "$basedir/plugin/fulltext/.libs/mypluglib.so",);
+
+  $ENV{'SIMPLE_PARSER'}=
+    ($lib_simple_parser ? basename($lib_simple_parser) : "");
+  $ENV{'SIMPLE_PARSER_OPT'}= "--plugin-dir=".
+    ($lib_simple_parser ? dirname($lib_simple_parser) : "");
 
   # --------------------------------------------------------------------------
   # Valgrind need to be run with debug libraries otherwise it's almost
@@ -6271,6 +6401,7 @@ Options to control directories to use
                         running in "memory". Otherwise this option is ignored
   client-bindir=PATH    Path to the directory where client binaries are located
   client-libdir=PATH    Path to the directory where client libraries are located
+  plugin-libdir=PATH    Path to the directory where plugin libraries are located
 
 
 Options to control what test suites or cases to run

@@ -159,7 +159,7 @@ extern plugin_ref plugin_lock_by_name(THD *thd, const LEX_STRING *name,
 extern void plugin_unlock(THD *thd, plugin_ref plugin);
 extern void plugin_unlock_list(THD *thd, plugin_ref *list, uint count);
 extern bool mysql_install_plugin(THD *thd, const LEX_STRING *name,
-                                 const LEX_STRING *dl);
+                                 const LEX_STRING *dl, bool install_only);
 extern bool mysql_uninstall_plugin(THD *thd, const LEX_STRING *name,
                                    const LEX_STRING *dl);
 extern bool plugin_register_builtin(struct st_mysql_plugin *plugin);

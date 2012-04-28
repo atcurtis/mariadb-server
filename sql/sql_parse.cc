@@ -118,7 +118,6 @@
    "FUNCTION" : "PROCEDURE")
 
 static bool execute_sqlcom_select(THD *thd, TABLE_LIST *all_tables);
-static void sql_kill(THD *thd, ulong id, killed_state state);
 static void sql_kill_user(THD *thd, LEX_USER *user, killed_state state);
 static bool execute_show_status(THD *, TABLE_LIST *);
 static bool execute_rename_table(THD *, TABLE_LIST *, TABLE_LIST *);
@@ -817,7 +816,7 @@ static my_bool deny_updates_if_read_only_option(THD *thd,
 {
   DBUG_ENTER("deny_updates_if_read_only_option");
 
-  if (!opt_readonly)
+  if (!thd->is_readonly())
     DBUG_RETURN(FALSE);
 
   LEX *lex= thd->lex;
@@ -2833,7 +2832,7 @@ end_with_restore_list:
 #endif /* HAVE_REPLICATION */
       if (res)
         break;
-      if (opt_readonly &&
+      if (thd->is_readonly() &&
 	  !(thd->security_ctx->master_access & SUPER_ACL) &&
 	  some_non_temp_table_to_be_updated(thd, all_tables))
       {
@@ -4060,7 +4059,7 @@ create_sp_error:
              about writing into binlog.
           So just execute the statement.
         */
-	res= sp->execute_procedure(thd, &lex->value_list);
+	res= sp->execute_procedure(thd, &lex->value_list, lex->result);
 
 	thd->variables.select_limit= select_limit;
 
@@ -4068,7 +4067,8 @@ create_sp_error:
 
 	if (!res)
         {
-          my_ok(thd, (thd->get_row_count_func() < 0) ? 0 : thd->get_row_count_func());
+	  longlong row_count= thd->get_row_count_func();
+          my_ok(thd, (ulong) (row_count < 0 ? 0 : row_count));
         }
 	else
         {
@@ -4358,7 +4358,8 @@ create_sp_error:
     break;
   case SQLCOM_INSTALL_PLUGIN:
     if (! (res= mysql_install_plugin(thd, &thd->lex->comment,
-                                     &thd->lex->ident)))
+                                     &thd->lex->ident,
+                                     thd->lex->local_file)))
       my_ok(thd);
     break;
   case SQLCOM_UNINSTALL_PLUGIN:
@@ -6711,7 +6712,6 @@ static uint kill_threads_for_user(THD *thd, LEX_USER *user,
     only_kill_query     Should it kill the query or the connection
 */
 
-static
 void sql_kill(THD *thd, ulong id, killed_state state)
 {
   uint error;

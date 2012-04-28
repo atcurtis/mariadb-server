@@ -85,7 +85,8 @@ typedef struct st_mysql_xid MYSQL_XID;
 #define MYSQL_AUDIT_PLUGIN           5  /* The Audit plugin type        */
 #define MYSQL_REPLICATION_PLUGIN     6	/* The replication plugin type */
 #define MYSQL_AUTHENTICATION_PLUGIN  7  /* The authentication plugin type */
-#define MYSQL_MAX_PLUGIN_TYPE_NUM    8  /* The number of plugin types   */
+#define MYSQL_PSMLANGUAGE_PLUGIN     8  /* Stored Procedure Language    */
+#define MYSQL_MAX_PLUGIN_TYPE_NUM    9  /* The number of plugin types   */
 
 /* We use the following strings to define licenses for plugins */
 #define PLUGIN_LICENSE_PROPRIETARY 0
@@ -206,6 +207,7 @@ typedef int (*mysql_show_var_func)(MYSQL_THD, struct st_mysql_show_var*, char *)
 #define PLUGIN_VAR_STR          0x0005
 #define PLUGIN_VAR_ENUM         0x0006
 #define PLUGIN_VAR_SET          0x0007
+#define PLUGIN_VAR_OPAQUE       0x0008
 #define PLUGIN_VAR_UNSIGNED     0x0080
 #define PLUGIN_VAR_THDLOCAL     0x0100 /* Variable is per-connection */
 #define PLUGIN_VAR_READONLY     0x0200 /* Server variable is read only */
@@ -438,6 +440,12 @@ DECLARE_MYSQL_THDVAR_TYPELIB(name, unsigned long long) = { \
   PLUGIN_VAR_SET | PLUGIN_VAR_THDLOCAL | ((opt) & PLUGIN_VAR_MASK), \
   #name, comment, check, update, -1, def, NULL, typelib }
 
+#define MYSQL_THDVAR_OPAQUE(name, type) \
+DECLARE_MYSQL_THDVAR_BASIC(name, __typeof__ (type *)) = { \
+  PLUGIN_VAR_OPAQUE | PLUGIN_VAR_THDLOCAL | \
+  PLUGIN_VAR_NOSYSVAR | PLUGIN_VAR_NOCMDOPT, #name, \
+  NULL, NULL, NULL, -1, NULL, NULL }
+
 /* accessor macros */
 
 #define SYSVAR(name) \
@@ -554,7 +562,6 @@ struct st_mysql_storage_engine
 
 struct handlerton;
 
-
 /*
   API for Replication plugin. (MYSQL_REPLICATION_PLUGIN)
 */
@@ -568,6 +575,122 @@ struct handlerton;
  };
 
 /*************************************************************************
+  API for PSM Language plugin. (MYSQL_PSM_LANGUAGE_PLUGIN)
+*/
+
+/* handlertons of different MySQL releases are incompatible */
+#define MYSQL_PSM_LANGUAGE_INTERFACE_VERSION (MYSQL_VERSION_ID << 8)
+
+
+typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
+
+typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
+
+struct st_mysql_time;
+
+struct st_mysql_psmcallbacks
+{
+  /* store with idx == -1 for function results */
+  int (*store_null)(MYSQL_PSM_CONTEXT, int idx);
+  int (*store_string)(MYSQL_PSM_CONTEXT, int idx, 
+                      const char *str, int length, const struct charset_info_st *cs);
+  int (*store_double)(MYSQL_PSM_CONTEXT, int idx, double nr, int precision);
+  int (*store_integer)(MYSQL_PSM_CONTEXT, int idx, long long nr, char unsigned_val);
+  int (*store_time)(MYSQL_PSM_CONTEXT, int idx, struct st_mysql_time *ltime); 
+
+  int (*val_null)(MYSQL_PSM_CONTEXT, int idx);
+  const char *(*val_string)(MYSQL_PSM_CONTEXT, int idx, 
+                            char *str, int *length,
+                            const struct charset_info_st **cs);
+  long long (*val_integer)(MYSQL_PSM_CONTEXT, int idx);
+  double (*val_double)(MYSQL_PSM_CONTEXT, int idx);
+
+  int (*field_ptr)(MYSQL_PSM_CONTEXT, int idx,
+                   int *field_type, void **ptr, int *length);
+ 
+  int (*row_field)(MYSQL_PSM_CONTEXT, const char *title,
+                   int field_type, int size, int precision);
+  int (*row_prepare)(MYSQL_PSM_CONTEXT);
+  int (*row_send)(MYSQL_PSM_CONTEXT);
+  int (*row_send_eof)(MYSQL_PSM_CONTEXT);
+
+  int (*field_metadata)(MYSQL_PSM_CONTEXT, int idx,
+                        int *max_length, char *maybe_null,
+						char *const_item, char *arg_type,
+						const char **attributes, int *attribute_length);
+};
+
+
+struct st_mysql_psmcontext
+{
+  const struct st_mysql_psmcallbacks *cb;
+  MYSQL_THD thd;
+  int arg_count;
+  int psm_phase;
+
+#ifdef __cplusplus
+public:
+  st_mysql_psmcontext() {}
+  inline int store_null(int idx)
+  { return cb->store_null(this, idx); }
+  inline int store_string(int idx, const char *str, int length,
+                          const struct charset_info_st *cs)
+  { return cb->store_string(this, idx, str, length, cs); }
+  inline int store_double(int idx, double nr, int precision)
+  { return cb->store_double(this, idx, nr, precision); }
+  inline int store_integer(int idx, long long nr, char unsigned_val)
+  { return cb->store_integer(this, idx, nr, unsigned_val); }
+  inline int store_time(int idx, struct st_mysql_time *ltime)
+  { return cb->store_time(this, idx, ltime); }
+  inline int val_null(int idx)
+  { return cb->val_null(this, idx); }
+  inline const char *val_string(int idx, char *str, int *length,
+                                const struct charset_info_st **cs)
+  { return cb->val_string(this, idx, str, length, cs); }
+  inline long long val_integer(int idx)
+  { return cb->val_integer(this, idx); }
+  inline double val_double(int idx)
+  { return cb->val_double(this, idx); }
+
+  inline int field_ptr(int idx, int *field_type, void **ptr, int *length)
+  { return cb->field_ptr(this, idx, field_type, ptr, length); }
+ 
+  inline int row_field(const char *title, int field_type,
+                       int size, int precision)
+  { return cb->row_field(this, title, field_type, size, precision); }
+  inline int row_prepare()
+  { return cb->row_prepare(this); }
+  inline int row_send()
+  { return cb->row_send(this); }
+  inline int row_send_eof()
+  { return cb->row_send_eof(this); }
+
+  inline int field_metadata(int idx,
+                        	int *max_length, char *maybe_null,
+							char *const_item, char *arg_type,
+							const char **attributes, int *attribute_length)
+  { return cb->field_metadata(this, idx, max_length, maybe_null, const_item,
+                              arg_type, attributes, attribute_length); }
+#endif
+};
+
+
+/*
+  Here we define only the descriptor structure, that is referred from
+  st_mysql_plugin.
+*/
+
+struct st_mysql_psmlanguage
+{
+  int interface_version;
+  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, int name_length);
+  int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
+  int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+  
+};
+
+
+/*
   st_mysql_value struct for reading values from mysqld.
   Used by server variables framework to parse user-provided values.
   Will be used for arguments when implementing UDFs.
@@ -611,6 +734,11 @@ char *thd_security_context(MYSQL_THD thd, char *buffer, unsigned int length,
 /* Increments the row counter, see THD::row_count */
 void thd_inc_row_count(MYSQL_THD thd);
 
+#define thd_proc_info(thd, msg)  set_thd_proc_info(thd, msg, __func__, __FILE__, __LINE__)
+/*const char *set_thd_proc_info(MYSQL_THD, const char * info, const char *func,
+                              const char *file, const unsigned int line);*/
+const char *mysqld_errmsg(unsigned int err);
+
 /**
   Create a temporary file.
 
@@ -640,6 +768,7 @@ int mysql_tmpfile(const char *prefix);
   @retval 1  the connection has been killed
 */
 int thd_killed(const MYSQL_THD thd);
+int *thd_killed_ptr(const MYSQL_THD thd);
 
 
 /**

@@ -1,0 +1,7 @@
+File=external_stored_procs.patch
+Name=Adds facility to handle external stored procedures
+Version=1.0
+Author=Antony T Curtis <atcurtis@mac.com>
+License=GPL
+Comment=WorkLog #820
+

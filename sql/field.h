@@ -357,7 +357,8 @@ public:
   inline bool is_null(my_ptrdiff_t row_offset= 0)
   { return null_ptr ? (null_ptr[row_offset] & null_bit ? 1 : 0) : table->null_row; }
   inline bool is_real_null(my_ptrdiff_t row_offset= 0)
-    { return null_ptr ? (null_ptr[row_offset] & null_bit ? 1 : 0) : 0; }
+    { return null_ptr ? (null_ptr[row_offset] & null_bit ? 1 : 0) : 
+             !(~0xffff & (my_ptrdiff_t)ptr); }
   inline bool is_null_in_record(const uchar *record)
   {
     if (!null_ptr)

@@ -69,7 +69,8 @@ SET session character_set_server=utf8;
 SELECT session character_set_server;
 # using another syntax for accessing dynamic variable
 SET global character_set_server=utf8;
---Error ER_BAD_FIELD_ERROR
+# fail because GLOBAL is now a reserved word
+--Error ER_PARSE_ERROR
 SELECT global character_set_server;
 
 --error ER_WRONG_VALUE_FOR_VAR

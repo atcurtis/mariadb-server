@@ -669,8 +669,12 @@ sp_head::set_body_start(THD *thd, const char *begin_ptr)
 void
 sp_head::set_stmt_end(THD *thd)
 {
+  char buffer[STRING_BUFFER_USUAL_SIZE];
+  String extra(buffer, sizeof(buffer), system_charset_info);
   Lex_input_stream *lip= & thd->m_parser_state->m_lip; /* shortcut */
   const char *end_ptr= lip->get_cpp_ptr(); /* shortcut */
+
+  extra.length(0);
 
   /* Make the string of parameters. */
 
@@ -680,6 +684,17 @@ sp_head::set_stmt_end(THD *thd)
     m_params.str= thd->strmake(m_param_begin, m_params.length);
   }
 
+  if (m_chistics->language.str &&
+      strcasecmp(m_chistics->language.str, "SQL"))
+  {
+    if (m_chistics->result_sets)
+    {
+      extra.append("DYNAMIC RESULT SETS ");
+      extra.qs_append(m_chistics->result_sets);
+      extra.append(' ');
+    }
+  }
+
   /* Remember end pointer for further dumping of whole statement. */
 
   thd->lex->stmt_definition_end= end_ptr;
@@ -687,7 +702,10 @@ sp_head::set_stmt_end(THD *thd)
   /* Make the string of body (in the original character set). */
 
   m_body.length= end_ptr - m_body_begin;
-  m_body.str= thd->strmake(m_body_begin, m_body.length);
+  m_body.str= (char*) thd->alloc(m_body.length + extra.length() + 1);
+  *strnmov(strmov(m_body.str, extra.c_ptr()), 
+           m_body_begin, m_body.length)= 0;
+  m_body.length+= extra.length();
   trim_whitespace(thd->charset(), & m_body);
 
   /* Make the string of UTF-body. */
@@ -695,7 +713,10 @@ sp_head::set_stmt_end(THD *thd)
   lip->body_utf8_append(end_ptr);
 
   m_body_utf8.length= lip->get_body_utf8_length();
-  m_body_utf8.str= thd->strmake(lip->get_body_utf8_str(), m_body_utf8.length);
+  m_body_utf8.str= (char*) thd->alloc(m_body_utf8.length + extra.length() + 1);
+  *strnmov(strmov(m_body_utf8.str, extra.c_ptr()), 
+           lip->get_body_utf8_str(), m_body_utf8.length)= 0;
+  m_body_utf8.length+= extra.length();
   trim_whitespace(thd->charset(), & m_body_utf8);
 
   /*
@@ -1198,7 +1219,8 @@ find_handler_after_execution(THD *thd, sp_rcontext *ctx)
 */
 
 bool
-sp_head::execute(THD *thd, bool merge_da_on_success)
+sp_head::execute(THD *thd, bool merge_da_on_success,
+                 select_result *result)
 {
   DBUG_ENTER("sp_head::execute");
   char saved_cur_db_name_buf[SAFE_NAME_LEN+1];
@@ -1422,7 +1444,7 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
     if (thd->locked_tables_mode <= LTM_LOCK_TABLES)
       thd->user_var_events_alloc= thd->mem_root;
 
-    err_status= i->execute(thd, &ip);
+    err_status= i->execute(thd, result, &ip);
 
     if (i->free_list)
       cleanup_items(i->free_list);
@@ -2024,7 +2046,7 @@ err_with_cleanup:
 */
 
 bool
-sp_head::execute_procedure(THD *thd, List<Item> *args)
+sp_head::execute_procedure(THD *thd, List<Item> *args, select_result *result)
 {
   bool err_status= FALSE;
   uint params = m_pcont->context_var_count();
@@ -2179,7 +2201,7 @@ sp_head::execute_procedure(THD *thd, List<Item> *args)
 #endif
 
   if (!err_status)
-    err_status= execute(thd, TRUE);
+    err_status= execute(thd, TRUE, result);
 
   if (save_log_general)
     thd->variables.option_bits &= ~OPTION_LOG_OFF;
@@ -2452,6 +2474,39 @@ sp_head::fill_field_definition(THD *thd, LEX *lex,
   return FALSE;
 }
 
+bool
+sp_head::fill_resultset_definition(THD *thd, List<Create_field> *create_list)
+{
+  List_iterator_fast<Create_field> it(*create_list);
+  uint blobs= 0;
+  int ts_count= 0, tsn_count= 0;
+  Create_field *field;
+  while ((field= it++))
+  {
+    Create_field *new_field = field->clone(mem_root);
+    switch (new_field->sql_type) {
+    case MYSQL_TYPE_DATE:
+    case MYSQL_TYPE_NEWDATE:
+    case MYSQL_TYPE_TIME:
+    case MYSQL_TYPE_DATETIME:
+    case MYSQL_TYPE_TIMESTAMP:
+      new_field->charset= &my_charset_bin;
+    default: break;
+    }
+    if (!new_field->charset)
+      new_field->charset= default_charset_info;
+    if (!new_field->charset)
+      new_field->charset= system_charset_info;
+    if (new_field->interval_list.elements)
+      new_field->interval= create_typelib(mem_root, new_field, &new_field->interval_list);
+    sp_prepare_create_field(thd, new_field);
+    if (prepare_create_field(new_field, &blobs, &ts_count, &tsn_count,
+                            HA_CAN_GEOMETRY) ||
+        m_table_cols.push_back(new_field, mem_root))
+      return TRUE;
+  }
+  return FALSE;
+}
 
 int
 sp_head::new_cont_backpatch(sp_instr_opt_meta *i)
@@ -2502,6 +2557,13 @@ sp_head::set_info(longlong created, longlong modified,
     m_chistics->comment.str= strmake_root(mem_root,
                                           m_chistics->comment.str,
                                           m_chistics->comment.length);
+
+  if (m_chistics->language.length == 0)
+    m_chistics->language.str= 0;
+  else
+    m_chistics->language.str= strmake_root(mem_root,
+					  m_chistics->language.str,
+					  m_chistics->language.length);
   m_sql_mode= sql_mode;
 }
 
@@ -2930,8 +2992,8 @@ sp_head::show_routine_code(THD *thd)
 */
 
 int
-sp_lex_keeper::reset_lex_and_exec_core(THD *thd, uint *nextp,
-                                       bool open_tables, sp_instr* instr)
+sp_lex_keeper::reset_lex_and_exec_core(THD *thd, uint *nextp, bool open_tables,
+                                       select_result *result, sp_instr* instr)
 {
   int res= 0;
   DBUG_ENTER("reset_lex_and_exec_core");
@@ -2980,7 +3042,7 @@ sp_lex_keeper::reset_lex_and_exec_core(THD *thd, uint *nextp,
 
   if (!res)
   {
-    res= instr->exec_core(thd, nextp);
+    res= instr->exec_core(thd, result, nextp);
     DBUG_PRINT("info",("exec_core returned: %d", res));
   }
 
@@ -3083,7 +3145,7 @@ uint sp_instr::get_cont_dest()
 }
 
 
-int sp_instr::exec_core(THD *thd, uint *nextp)
+int sp_instr::exec_core(THD *thd, select_result *, uint *nextp)
 {
   DBUG_ASSERT(0);
   return 0;
@@ -3094,7 +3156,7 @@ int sp_instr::exec_core(THD *thd, uint *nextp)
 */
 
 int
-sp_instr_stmt::execute(THD *thd, uint *nextp)
+sp_instr_stmt::execute(THD *thd, select_result *result, uint *nextp)
 {
   int res;
   DBUG_ENTER("sp_instr_stmt::execute");
@@ -3118,7 +3180,7 @@ sp_instr_stmt::execute(THD *thd, uint *nextp)
     if (query_cache_send_result_to_client(thd, thd->query(),
                                           thd->query_length()) <= 0)
     {
-      res= m_lex_keeper.reset_lex_and_exec_core(thd, nextp, FALSE, this);
+      res= m_lex_keeper.reset_lex_and_exec_core(thd, nextp, FALSE, result, this);
 
       if (thd->stmt_da->is_eof())
       {
@@ -3178,7 +3240,7 @@ sp_instr_stmt::print(String *str)
 
 
 int
-sp_instr_stmt::exec_core(THD *thd, uint *nextp)
+sp_instr_stmt::exec_core(THD *thd, select_result *result, uint *nextp)
 {
   MYSQL_QUERY_EXEC_START(thd->query(),
                          thd->thread_id,
@@ -3186,9 +3248,13 @@ sp_instr_stmt::exec_core(THD *thd, uint *nextp)
                          &thd->security_ctx->priv_user[0],
                          (char *)thd->security_ctx->host_or_ip,
                          3);
+  select_result *save_result= thd->lex->result;
+  if (result)
+    thd->lex->result= result;
   int res= mysql_execute_command(thd);
   MYSQL_QUERY_EXEC_DONE(res);
   *nextp= m_ip+1;
+  thd->lex->result= save_result;
   return res;
 }
 
@@ -3198,17 +3264,17 @@ sp_instr_stmt::exec_core(THD *thd, uint *nextp)
 */
 
 int
-sp_instr_set::execute(THD *thd, uint *nextp)
+sp_instr_set::execute(THD *thd, select_result *result, uint *nextp)
 {
   DBUG_ENTER("sp_instr_set::execute");
   DBUG_PRINT("info", ("offset: %u", m_offset));
 
-  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, this));
+  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, result, this));
 }
 
 
 int
-sp_instr_set::exec_core(THD *thd, uint *nextp)
+sp_instr_set::exec_core(THD *thd, select_result *, uint *nextp)
 {
   int res= thd->spcont->set_variable(thd, m_offset, &m_value);
 
@@ -3256,16 +3322,16 @@ sp_instr_set::print(String *str)
 */
 
 int
-sp_instr_set_trigger_field::execute(THD *thd, uint *nextp)
+sp_instr_set_trigger_field::execute(THD *thd, select_result *result, uint *nextp)
 {
   DBUG_ENTER("sp_instr_set_trigger_field::execute");
   thd->count_cuted_fields= CHECK_FIELD_ERROR_FOR_NULL;
-  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, this));
+  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, result, this));
 }
 
 
 int
-sp_instr_set_trigger_field::exec_core(THD *thd, uint *nextp)
+sp_instr_set_trigger_field::exec_core(THD *thd, select_result *, uint *nextp)
 {
   const int res= (trigger_field->set_value(thd, &value) ? -1 : 0);
   *nextp = m_ip+1;
@@ -3296,7 +3362,7 @@ uint sp_instr_opt_meta::get_cont_dest()
 */
 
 int
-sp_instr_jump::execute(THD *thd, uint *nextp)
+sp_instr_jump::execute(THD *thd, select_result *, uint *nextp)
 {
   DBUG_ENTER("sp_instr_jump::execute");
   DBUG_PRINT("info", ("destination: %u", m_dest));
@@ -3361,16 +3427,16 @@ sp_instr_jump::opt_move(uint dst, List<sp_instr> *bp)
 */
 
 int
-sp_instr_jump_if_not::execute(THD *thd, uint *nextp)
+sp_instr_jump_if_not::execute(THD *thd, select_result *result, uint *nextp)
 {
   DBUG_ENTER("sp_instr_jump_if_not::execute");
   DBUG_PRINT("info", ("destination: %u", m_dest));
-  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, this));
+  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, result, this));
 }
 
 
 int
-sp_instr_jump_if_not::exec_core(THD *thd, uint *nextp)
+sp_instr_jump_if_not::exec_core(THD *thd, select_result *, uint *nextp)
 {
   Item *it;
   int res;
@@ -3455,15 +3521,15 @@ sp_instr_jump_if_not::opt_move(uint dst, List<sp_instr> *bp)
 */
 
 int
-sp_instr_freturn::execute(THD *thd, uint *nextp)
+sp_instr_freturn::execute(THD *thd, select_result *result, uint *nextp)
 {
   DBUG_ENTER("sp_instr_freturn::execute");
-  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, this));
+  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, result, this));
 }
 
 
 int
-sp_instr_freturn::exec_core(THD *thd, uint *nextp)
+sp_instr_freturn::exec_core(THD *thd, select_result *, uint *nextp)
 {
   /*
     Change <next instruction pointer>, so that this will be the last
@@ -3500,7 +3566,7 @@ sp_instr_freturn::print(String *str)
 */
 
 int
-sp_instr_hpush_jump::execute(THD *thd, uint *nextp)
+sp_instr_hpush_jump::execute(THD *thd, select_result *, uint *nextp)
 {
   DBUG_ENTER("sp_instr_hpush_jump::execute");
   List_iterator_fast<sp_cond_type_t> li(m_cond);
@@ -3583,7 +3649,7 @@ sp_instr_hpush_jump::opt_mark(sp_head *sp, List<sp_instr> *leads)
 */
 
 int
-sp_instr_hpop::execute(THD *thd, uint *nextp)
+sp_instr_hpop::execute(THD *thd, select_result *, uint *nextp)
 {
   DBUG_ENTER("sp_instr_hpop::execute");
   thd->spcont->pop_handlers(m_count);
@@ -3607,7 +3673,7 @@ sp_instr_hpop::print(String *str)
 */
 
 int
-sp_instr_hreturn::execute(THD *thd, uint *nextp)
+sp_instr_hreturn::execute(THD *thd, select_result *, uint *nextp)
 {
   DBUG_ENTER("sp_instr_hreturn::execute");
   if (m_dest)
@@ -3663,7 +3729,7 @@ sp_instr_hreturn::opt_mark(sp_head *sp, List<sp_instr> *leads)
 */
 
 int
-sp_instr_cpush::execute(THD *thd, uint *nextp)
+sp_instr_cpush::execute(THD *thd, select_result *, uint *nextp)
 {
   Query_arena backup_arena;
   DBUG_ENTER("sp_instr_cpush::execute");
@@ -3711,7 +3777,7 @@ sp_instr_cpush::print(String *str)
 */
 
 int
-sp_instr_cpop::execute(THD *thd, uint *nextp)
+sp_instr_cpop::execute(THD *thd, select_result *, uint *nextp)
 {
   DBUG_ENTER("sp_instr_cpop::execute");
   thd->spcont->pop_cursors(m_count);
@@ -3741,7 +3807,7 @@ sp_instr_cpop::print(String *str)
 */
 
 int
-sp_instr_copen::execute(THD *thd, uint *nextp)
+sp_instr_copen::execute(THD *thd, select_result *result, uint *nextp)
 {
   /*
     We don't store a pointer to the cursor in the instruction to be
@@ -3764,7 +3830,7 @@ sp_instr_copen::execute(THD *thd, uint *nextp)
       the right free_list, and we can cleanup after each open.
     */
     thd->stmt_arena= c->get_instr();
-    res= lex_keeper->reset_lex_and_exec_core(thd, nextp, FALSE, this);
+    res= lex_keeper->reset_lex_and_exec_core(thd, nextp, FALSE, result, this);
     /* Cleanup the query's items */
     if (thd->stmt_arena->free_list)
       cleanup_items(thd->stmt_arena->free_list);
@@ -3776,7 +3842,7 @@ sp_instr_copen::execute(THD *thd, uint *nextp)
 
 
 int
-sp_instr_copen::exec_core(THD *thd, uint *nextp)
+sp_instr_copen::exec_core(THD *thd, select_result *, uint *nextp)
 {
   sp_cursor *c= thd->spcont->get_cursor(m_cursor);
   int res= c->open(thd);
@@ -3811,7 +3877,7 @@ sp_instr_copen::print(String *str)
 */
 
 int
-sp_instr_cclose::execute(THD *thd, uint *nextp)
+sp_instr_cclose::execute(THD *thd, select_result *, uint *nextp)
 {
   sp_cursor *c= thd->spcont->get_cursor(m_cursor);
   int res;
@@ -3853,7 +3919,7 @@ sp_instr_cclose::print(String *str)
 */
 
 int
-sp_instr_cfetch::execute(THD *thd, uint *nextp)
+sp_instr_cfetch::execute(THD *thd, select_result *, uint *nextp)
 {
   sp_cursor *c= thd->spcont->get_cursor(m_cursor);
   int res;
@@ -3905,7 +3971,7 @@ sp_instr_cfetch::print(String *str)
 */
 
 int
-sp_instr_error::execute(THD *thd, uint *nextp)
+sp_instr_error::execute(THD *thd, select_result *, uint *nextp)
 {
   DBUG_ENTER("sp_instr_error::execute");
 
@@ -3931,16 +3997,16 @@ sp_instr_error::print(String *str)
 **************************************************************************/
 
 int
-sp_instr_set_case_expr::execute(THD *thd, uint *nextp)
+sp_instr_set_case_expr::execute(THD *thd, select_result *result, uint *nextp)
 {
   DBUG_ENTER("sp_instr_set_case_expr::execute");
 
-  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, this));
+  DBUG_RETURN(m_lex_keeper.reset_lex_and_exec_core(thd, nextp, TRUE, result, this));
 }
 
 
 int
-sp_instr_set_case_expr::exec_core(THD *thd, uint *nextp)
+sp_instr_set_case_expr::exec_core(THD *thd, select_result *, uint *nextp)
 {
   int res= thd->spcont->set_case_expr(thd, m_case_expr_id, &m_case_expr);
 

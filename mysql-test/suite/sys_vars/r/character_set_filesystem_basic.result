@@ -28,7 +28,7 @@ SELECT session character_set_filesystem;
 ERROR 42S22: Unknown column 'session' in 'field list'
 SET global character_set_filesystem=utf8;
 SELECT global character_set_filesystem;
-ERROR 42S22: Unknown column 'global' in 'field list'
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'global character_set_filesystem' at line 1
 '#--------------------FN_DYNVARS_008_02-------------------------#'
 SET @@character_set_filesystem = latin5;
 SET @@character_set_filesystem = DEFAULT;

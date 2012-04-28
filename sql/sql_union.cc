@@ -26,7 +26,11 @@
 #include "sql_select.h"
 #include "sql_cursor.h"
 #include "sql_base.h"                           // fill_record
+#include "sql_parse.h"                          // check_routine_access
+#include "sql_acl.h"                            // EXECUTE_ACL
 #include "filesort.h"                           // filesort_free_buffers
+#include "sp_head.h"
+#include "sp.h"
 
 bool mysql_union(THD *thd, LEX *lex, select_result *result,
                  SELECT_LEX_UNIT *unit, ulong setup_tables_done_option)
@@ -280,6 +284,28 @@ bool st_select_lex_unit::prepare(THD *thd_arg, select_result *sel_result,
 
   sl->context.resolve_in_select_list= TRUE;
 
+  if (is_table_function())
+  {
+    // find the table function
+    if (!(sp= sp_find_routine(thd_arg, TYPE_ENUM_FUNCTION, spname,
+                              &thd_arg->sp_func_cache, TRUE)) ||
+        sp->m_table_cols.is_empty())
+    {
+      my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "TABLE FUNCTION",
+               spname->m_qname.str);
+      goto err;
+    }
+    if (check_routine_access(thd_arg, EXECUTE_ACL,
+                             sp->m_db.str, sp->m_name.str, TRUE, FALSE))
+      goto err;
+
+    TABLE *vtable= create_virtual_tmp_table(thd_arg, sp->m_table_cols);
+    for (Field **field_ptr= vtable->field; *field_ptr; field_ptr++)
+    {
+      types.push_back(new Item_field(*field_ptr));
+    }
+  }
+  else
   for (;sl; sl= sl->next_select())
   {
     bool can_skip_order_by;
@@ -564,6 +590,11 @@ bool st_select_lex_unit::optimize()
         DBUG_ASSERT(0);
       }
     }
+    if (is_table_function())
+    {
+      DBUG_ASSERT(0);
+    }
+    else
     for (SELECT_LEX *sl= select_cursor; sl; sl= sl->next_select())
     {
       thd->lex->current_select= sl;

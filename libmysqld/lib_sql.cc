@@ -282,7 +282,8 @@ static my_bool emb_read_query_result(MYSQL *mysql)
 {
   THD *thd= (THD*) mysql->thd;
   MYSQL_DATA *res= thd->first_data;
-  DBUG_ASSERT(!thd->cur_data);
+
+  DBUG_ASSERT(res && !thd->cur_data);
   thd->first_data= res->embedded_info->next;
   if (res->embedded_info->last_errno &&
       !res->embedded_info->fields_list)
@@ -863,9 +864,8 @@ MYSQL_DATA *THD::alloc_new_dataset()
   @note Should be called after we get the recordset-result.
 */
 
-static
 bool
-write_eof_packet(THD *thd, uint server_status, uint statement_warn_count)
+Transport_embedded::write_eof_packet(THD *thd, uint server_status, uint statement_warn_count)
 {
   if (!thd->mysql)            // bootstrap file handling
     return FALSE;
@@ -891,14 +891,14 @@ write_eof_packet(THD *thd, uint server_status, uint statement_warn_count)
   allocs new query result and initialises Protocol::alloc
 
   SYNOPSIS
-  Protocol::begin_dataset()
+  Protocol_embedded::begin_dataset()
 
   RETURN
     0 if success
     1 if memory allocation failed
 */
 
-int Protocol::begin_dataset()
+int Transport_embedded::begin_dataset(THD *thd)
 {
   MYSQL_DATA *data= thd->alloc_new_dataset();
   if (!data)
@@ -914,7 +914,7 @@ int Protocol::begin_dataset()
   remove last row of current recordset
 
   SYNOPSIS
-  Protocol_text::remove_last_row()
+  Protocol_emb_text::remove_last_row()
 
   NOTES
     does the loop from the beginning of the current recordset to
@@ -922,7 +922,7 @@ int Protocol::begin_dataset()
     Not supposed to be frequently called.
 */
 
-void Protocol_text::remove_last_row()
+void Protocol_emb_text::remove_last_row()
 {
   MYSQL_DATA *data= thd->cur_data;
   MYSQL_ROWS **last_row_hook= &data->data;
@@ -939,7 +939,7 @@ void Protocol_text::remove_last_row()
 }
 
 
-bool Protocol::send_result_set_metadata(List<Item> *list, uint flags)
+bool Transport_embedded::send_fields(THD *thd, List<Item> *list, uint flags)
 {
   List_iterator_fast<Item> it(*list);
   Item                     *item;
@@ -948,20 +948,21 @@ bool Protocol::send_result_set_metadata(List<Item> *list, uint flags)
   CHARSET_INFO             *thd_cs= thd->variables.character_set_results;
   CHARSET_INFO             *cs= system_charset_info;
   MYSQL_DATA               *data;
-  DBUG_ENTER("send_result_set_metadata");
+  DBUG_ENTER("Transport_embedded::send_fields");
 
   if (!thd->mysql)            // bootstrap file handling
     DBUG_RETURN(0);
 
-  if (begin_dataset())
+  if (begin_dataset(thd))
     goto err;
 
   data= thd->cur_data;
-  data->fields= field_count= list->elements;
+  data->fields= protocol->field_count= list->elements;
   field_alloc= &data->alloc;
 
   if (!(client_field= data->embedded_info->fields_list= 
-	(MYSQL_FIELD*)alloc_root(field_alloc, sizeof(MYSQL_FIELD)*field_count)))
+	(MYSQL_FIELD*)alloc_root(field_alloc, 
+                             sizeof(MYSQL_FIELD)*protocol->field_count)))
     goto err;
 
   while ((item= it++))
@@ -1039,17 +1040,18 @@ bool Protocol::send_result_set_metadata(List<Item> *list, uint flags)
     ++client_field;
   }
 
-  if (flags & SEND_EOF)
+  if (flags & Protocol::SEND_EOF)
     write_eof_packet(thd, thd->server_status,
                      thd->warning_info->statement_warn_count());
 
-  DBUG_RETURN(prepare_for_send(list->elements));
+  DBUG_RETURN(protocol->prepare_for_send(list));
  err:
   my_error(ER_OUT_OF_RESOURCES, MYF(0));        /* purecov: inspected */
   DBUG_RETURN(1);				/* purecov: inspected */
 }
 
-bool Protocol::write()
+
+bool Transport_embedded::write(THD *thd)
 {
   if (!thd->mysql)            // bootstrap file handling
     return false;
@@ -1058,8 +1060,10 @@ bool Protocol::write()
   return false;
 }
 
-bool Protocol_binary::write()
+
+bool Transport_emb_binary::write(THD *thd)
 {
+  String *const packet= protocol->packet;
   MYSQL_ROWS *cur;
   MYSQL_DATA *data= thd->cur_data;
 
@@ -1102,13 +1106,13 @@ bool Protocol_binary::write()
 */
 
 bool
-net_send_ok(THD *thd,
+Transport_embedded::send_ok(THD *thd,
             uint server_status, uint statement_warn_count,
             ulonglong affected_rows, ulonglong id, const char *message)
 {
-  DBUG_ENTER("emb_net_send_ok");
   MYSQL_DATA *data;
   MYSQL *mysql= thd->mysql;
+  DBUG_ENTER("Transport_embedded::send_ok");
 
   if (!mysql)            // bootstrap file handling
     DBUG_RETURN(FALSE);
@@ -1137,7 +1141,7 @@ net_send_ok(THD *thd,
 */
 
 bool
-net_send_eof(THD *thd, uint server_status, uint statement_warn_count)
+Transport_embedded::send_eof(THD *thd, uint server_status, uint statement_warn_count)
 {
   bool error= write_eof_packet(thd, server_status, statement_warn_count);
   thd->cur_data= 0;
@@ -1145,7 +1149,7 @@ net_send_eof(THD *thd, uint server_status, uint statement_warn_count)
 }
 
 
-bool net_send_error_packet(THD *thd, uint sql_errno, const char *err,
+bool Transport_embedded::send_error_packet(THD *thd, uint sql_errno, const char *err,
                            const char *sqlstate)
 {
   uint error;
@@ -1177,17 +1181,19 @@ bool net_send_error_packet(THD *thd, uint sql_errno, const char *err,
 }
 
 
-void Protocol_text::prepare_for_resend()
+void Protocol_emb_text::prepare_for_resend()
 {
   MYSQL_ROWS *cur;
   MYSQL_DATA *data= thd->cur_data;
-  DBUG_ENTER("send_data");
+  Transport_embedded *const trans= (Transport_embedded *) transport;
+  DBUG_ENTER("Protocol_emb_text::send_data");
 
   if (!thd->mysql)            // bootstrap file handling
     DBUG_VOID_RETURN;
 
   data->rows++;
-  if (!(cur= (MYSQL_ROWS *)alloc_root(alloc, sizeof(MYSQL_ROWS)+(field_count + 1) * sizeof(char *))))
+  if (!(cur= (MYSQL_ROWS *)alloc_root(trans->alloc, 
+             sizeof(MYSQL_ROWS)+(field_count + 1) * sizeof(char *))))
   {
     my_error(ER_OUT_OF_RESOURCES,MYF(0));
     DBUG_VOID_RETURN;
@@ -1196,8 +1202,8 @@ void Protocol_text::prepare_for_resend()
 
   *data->embedded_info->prev_ptr= cur;
   data->embedded_info->prev_ptr= &cur->next;
-  next_field=cur->data;
-  next_mysql_field= data->embedded_info->fields_list;
+  trans->next_field= cur->data;
+  trans->next_mysql_field= data->embedded_info->fields_list;
 #ifndef DBUG_OFF
   field_pos= 0;
 #endif
@@ -1205,15 +1211,16 @@ void Protocol_text::prepare_for_resend()
   DBUG_VOID_RETURN;
 }
 
-bool Protocol_text::store_null()
+bool Protocol_emb_text::store_null()
 {
-  *(next_field++)= NULL;
-  ++next_mysql_field;
+  Transport_embedded *trans= (Transport_embedded *) transport;
+  *(trans->next_field++)= NULL;
+  ++trans->next_mysql_field;
   return false;
 }
 
 
-bool Protocol::net_store_data(const uchar *from, size_t length)
+bool Transport_embedded::store_data(THD *thd, const uchar *from, size_t length)
 {
   char *field_buf;
   if (!thd->mysql)            // bootstrap file handling
@@ -1233,7 +1240,7 @@ bool Protocol::net_store_data(const uchar *from, size_t length)
 }
 
 
-bool Protocol::net_store_data(const uchar *from, size_t length,
+bool Transport_embedded::store_data(THD *thd, const uchar *from, size_t length,
                               CHARSET_INFO *from_cs, CHARSET_INFO *to_cs)
 {
   uint conv_length= to_cs->mbmaxlen * length / from_cs->mbminlen;

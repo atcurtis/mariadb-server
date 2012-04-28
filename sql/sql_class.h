@@ -59,6 +59,7 @@ class Rows_log_event;
 class Sroutine_hash_entry;
 class User_level_lock;
 class user_var_entry;
+class sp_external_data;
 
 enum enum_enable_or_disable { LEAVE_AS_IS, ENABLE, DISABLE };
 enum enum_ha_read_modes { RFIRST, RNEXT, RPREV, RLAST, RKEY, RNEXT_SAME };
@@ -1557,33 +1558,11 @@ public:
   */
   static const char * const DEFAULT_WHERE;
 
-#ifdef EMBEDDED_LIBRARY
-  struct st_mysql  *mysql;
-  unsigned long	 client_stmt_id;
-  unsigned long  client_param_count;
-  struct st_mysql_bind *client_params;
-  char *extra_data;
-  ulong extra_length;
-  struct st_mysql_data *cur_data;
-  struct st_mysql_data *first_data;
-  struct st_mysql_data **data_tail;
-  void clear_data_list();
-  struct st_mysql_data *alloc_new_dataset();
-  /*
-    In embedded server it points to the statement that is processed
-    in the current query. We store some results directly in statement
-    fields then.
-  */
-  struct st_mysql_stmt *current_stmt;
-#endif
-#ifdef HAVE_QUERY_CACHE
-  Query_cache_tls query_cache_tls;
-#endif
   NET	  net;				// client connection descriptor
   scheduler_functions *scheduler;       // Scheduler for this connection
   Protocol *protocol;			// Current protocol
-  Protocol_text   protocol_text;	// Normal protocol
-  Protocol_binary protocol_binary;	// Binary protocol
+  Protocol_text   *protocol_text;	// Normal protocol
+  Protocol_binary *protocol_binary;	// Binary protocol
   HASH    user_vars;			// hash for user variables
   String  packet;			// dynamic buffer for network I/O
   String  convert_buffer;               // buffer for charset conversions
@@ -1604,6 +1583,11 @@ public:
 
   /* all prepared statements and cursors of this connection */
   Statement_map stmt_map;
+  /* inline support for external stored procedures */
+  sp_external_data *external_data;
+  my_bool *opt_readonly_ptr;
+  inline bool is_readonly() const
+  { return *opt_readonly_ptr; }
   /*
     A pointer to the stack frame of handle_one_connection(),
     which is called first in the thread for handling a client
@@ -1662,9 +1646,6 @@ public:
     chapter 'Miscellaneous functions', for functions GET_LOCK, RELEASE_LOCK.
   */
   User_level_lock *ull;
-#ifndef DBUG_OFF
-  uint dbug_sentry; // watch out for memory corruption
-#endif
   struct st_my_thread_var *mysys_var;
   /*
     Type of current query: COM_STMT_PREPARE, COM_QUERY, etc. Set from
@@ -1866,12 +1847,6 @@ public:
   } transaction;
   Global_read_lock global_read_lock;
   Field      *dup_field;
-#ifndef __WIN__
-  sigset_t signals;
-#endif
-#ifdef SIGNAL_WITH_VIO_CLOSE
-  Vio* active_vio;
-#endif
   /*
     This is to track items changed during execution of a prepared
     statement/stored procedure. It's created by
@@ -2121,9 +2096,6 @@ public:
   CHARSET_INFO *db_charset;
   Warning_info *warning_info;
   Diagnostics_area *stmt_da;
-#if defined(ENABLED_PROFILING)
-  PROFILING  profiling;
-#endif
 
   /*
     Id of current query. Statement can be reused to execute several queries
@@ -2323,28 +2295,13 @@ public:
 
   Locked_tables_list locked_tables_list;
 
-#ifdef WITH_PARTITION_STORAGE_ENGINE
-  partition_info *work_part_info;
-#endif
-
-#ifndef EMBEDDED_LIBRARY
-  /**
-    Array of active audit plugins which have been used by this THD.
-    This list is later iterated to invoke release_thd() on those
-    plugins.
-  */
-  DYNAMIC_ARRAY audit_class_plugins;
-  /**
-    Array of bits indicating which audit classes have already been
-    added to the list of audit plugins which are currently in use.
-  */
-  unsigned long audit_class_mask[MYSQL_AUDIT_CLASS_MASK_SIZE];
-#endif
-
 #if defined(ENABLED_DEBUG_SYNC)
   /* Debug Sync facility. See debug_sync.cc. */
   struct st_debug_sync_control *debug_sync_control;
+#else
+  void *_reserved5_;
 #endif /* defined(ENABLED_DEBUG_SYNC) */
+
   THD();
   ~THD();
 
@@ -3112,6 +3069,95 @@ private:
   bool wakeup_ready;
   mysql_mutex_t LOCK_wakeup_ready;
   mysql_cond_t COND_wakeup_ready;
+public:
+  /*
+    Variant parts (conditional compilation) placed at end of this
+	structure to make it a little more resilient to environmental
+	changes.
+  */
+
+#ifndef EMBEDDED_LIBRARY
+  /**
+    Array of active audit plugins which have been used by this THD.
+    This list is later iterated to invoke release_thd() on those
+    plugins.
+  */
+  DYNAMIC_ARRAY audit_class_plugins;
+  /**
+    Array of bits indicating which audit classes have already been
+    added to the list of audit plugins which are currently in use.
+  */
+  unsigned long audit_class_mask[MYSQL_AUDIT_CLASS_MASK_SIZE];
+#endif
+
+#if defined(ENABLED_PROFILING)
+  PROFILING  profiling;
+#endif
+
+#ifndef __WIN__
+  sigset_t signals;
+#endif
+
+#ifdef SIGNAL_WITH_VIO_CLOSE
+  Vio* active_vio;
+#else
+  void *_reserved1_;
+#endif
+
+#ifdef WITH_PARTITION_STORAGE_ENGINE
+  partition_info *work_part_info;
+#else
+  void *_reserved2_;
+#endif
+
+#if defined(ENABLED_DEBUG_SYNC)
+  /* Debug Sync facility. See debug_sync.cc. */
+  struct st_debug_sync_control *debug_sync_control;
+#else
+  void *_reserved4_;
+#endif /* defined(ENABLED_DEBUG_SYNC) */
+
+#ifdef ERROR_INJECT_SUPPORT
+  ulong      error_inject_value;
+#else
+  ulong _reserved3_;
+#endif
+
+#ifdef EMBEDDED_LIBRARY
+  struct st_mysql  *mysql;
+  unsigned long	 client_stmt_id;
+  unsigned long  client_param_count;
+  struct st_mysql_bind *client_params;
+  char *extra_data;
+  ulong extra_length;
+  struct st_mysql_data *cur_data;
+  struct st_mysql_data *first_data;
+  struct st_mysql_data **data_tail;
+  void clear_data_list();
+  struct st_mysql_data *alloc_new_dataset();
+  /*
+    In embedded server it points to the statement that is processed
+    in the current query. We store some results directly in statement
+    fields then.
+  */
+  struct st_mysql_stmt *current_stmt;
+#endif
+
+#ifdef EMBEDDED_LIBRARY
+  Protocol_emb_text   protocol_text_impl;	// Normal protocol
+  Protocol_emb_binary protocol_binary_impl;	// Binary protocol
+#else
+  Protocol_net_text   protocol_text_impl;	// Normal protocol
+  Protocol_net_binary protocol_binary_impl;	// Binary protocol
+#endif
+
+#ifdef HAVE_QUERY_CACHE
+  Query_cache_tls query_cache_tls;
+#endif
+
+#ifndef DBUG_OFF
+  uint dbug_sentry; // watch out for memory corruption
+#endif
 };
 
 

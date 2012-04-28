@@ -5227,6 +5227,8 @@ const char *Field_iterator_table_ref::get_table_name()
     return table_ref->view_name.str;
   else if (table_ref->is_natural_join)
     return natural_join_it.column_ref()->table_name();
+  else if (table_ref->table_name[0] == '*')
+    return table_ref->alias;
 
   DBUG_ASSERT(!strcmp(table_ref->table_name,
                       table_ref->table->s->table_name.str));

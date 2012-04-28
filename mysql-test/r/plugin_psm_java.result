@@ -1,0 +1,56 @@
+CREATE FUNCTION test.JavaReverse(source TEXT) RETURNS TEXT
+LANGUAGE Java NO SQL
+EXTERNAL NAME 'org.example.mysql.udf.Reverse.go';
+SELECT test.JavaReverse("Hello World") FROM DUAL;
+test.JavaReverse("Hello World")
+dlroW olleH
+DROP FUNCTION test.JavaReverse;
+CREATE FUNCTION test.PigLatin(source TEXT) RETURNS TEXT
+LANGUAGE Java NO SQL
+EXTERNAL NAME 'org.example.mysql.udf.PigLatin.toPigLatin';
+SELECT test.PigLatin("Hello World") FROM DUAL;
+test.PigLatin("Hello World")
+Ellohay Orldway
+SELECT test.PigLatin("A simple test of Java user defined functions") AS foo;
+foo
+Away implesay esttay ofway Avajay userway efinedday unctionsfay
+SET @testvar="A big test. We make a big string to pass into Java!";
+SELECT benchmark(100, @testvar:= test.PigLatin(concat("Simple iterative test, ", @testvar)));
+benchmark(100, @testvar:= test.PigLatin(concat("Simple iterative test, ", @testvar)))
+0
+SELECT LENGTH(@testvar);
+LENGTH(@testvar)
+51192
+DROP FUNCTION test.PigLatin;
+CREATE PROCEDURE test.JavaPrimes(top_limit INT)
+LANGUAGE Java NO SQL
+DYNAMIC RESULT SETS 1
+EXTERNAL NAME 'org.example.mysql.udf.Primes.upTo';
+CALL test.JavaPrimes(100);
+Primes
+2
+3
+5
+7
+11
+13
+17
+19
+23
+29
+31
+37
+41
+43
+47
+53
+59
+61
+67
+71
+73
+79
+83
+89
+97
+DROP PROCEDURE test.JavaPrimes;

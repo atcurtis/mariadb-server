@@ -1829,6 +1829,9 @@ void st_select_lex_unit::init_query()
   found_rows_for_union= 0;
   insert_table_with_stored_vcol= 0;
   derived= 0;
+  sp= 0;
+  spname= 0;
+  sparg_list.empty();
 }
 
 void st_select_lex::init_query()
@@ -3868,6 +3871,8 @@ void st_select_lex::set_explain_type()
       /* If we're a direct child of a UNION, we're the first sibling there */
       if (linkage == DERIVED_TABLE_TYPE)
         type= "DERIVED";
+      else if (linkage == TABLE_FUNCTION_TYPE)
+        type= "TABLE FUNCTION";
       else if (using_materialization)
         type= "MATERIALIZED";
       else

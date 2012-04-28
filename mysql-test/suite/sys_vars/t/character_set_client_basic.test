@@ -71,7 +71,8 @@ SET session character_set_client=utf8;
 SELECT session character_set_client;
 # using another syntax for accessing dynamic variable
 SET global character_set_client=utf8;
---Error ER_BAD_FIELD_ERROR
+# fail because GLOBAL is now reserved
+--Error ER_PARSE_ERROR
 SELECT global character_set_client;
 
 --echo '#--------------------FN_DYNVARS_010_02-------------------------#'

@@ -324,7 +324,8 @@ typedef struct st_lex_reset_slave
 enum sub_select_type
 {
   UNSPECIFIED_TYPE,UNION_TYPE, INTERSECT_TYPE,
-  EXCEPT_TYPE, GLOBAL_OPTIONS_TYPE, DERIVED_TABLE_TYPE, OLAP_TYPE
+  EXCEPT_TYPE, GLOBAL_OPTIONS_TYPE, DERIVED_TABLE_TYPE, OLAP_TYPE,
+  TABLE_FUNCTION_TYPE
 };
 
 enum olap_type 
@@ -530,6 +531,11 @@ public:
   */
   uint8 uncacheable;
   enum sub_select_type linkage;
+  inline bool is_derived_table() const
+  {
+    return (linkage == DERIVED_TABLE_TYPE) ||
+           (linkage == TABLE_FUNCTION_TYPE);
+  }
   bool no_table_names_allowed; /* used for global order by */
 
   static void *operator new(size_t size) throw ()
@@ -667,6 +673,9 @@ public:
   st_select_lex *union_distinct; /* pointer to the last UNION DISTINCT */
   bool describe; /* union exec() called for EXPLAIN */
   Procedure *last_procedure;	 /* Pointer to procedure, if such exists */
+  sp_head *sp;
+  sp_name *spname;
+  List<Item> sparg_list;
 
   /* 
     Insert table with stored virtual columns.
@@ -689,6 +698,9 @@ public:
   st_select_lex* return_after_parsing() { return return_to; }
   void exclude_level();
   void exclude_tree();
+  
+  inline bool is_table_function() const
+  { return (spname != NULL); }
 
   /* UNION methods */
   bool prepare(THD *thd, select_result *result, ulong additional_options);
@@ -1166,10 +1178,12 @@ private:
 
 struct st_sp_chistics
 {
+  LEX_STRING language;
   LEX_STRING comment;
   enum enum_sp_suid_behaviour suid;
   bool detistic;
   enum enum_sp_data_access daccess;
+  uint result_sets;
 };
 
 extern const LEX_STRING null_lex_str;

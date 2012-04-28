@@ -51,6 +51,7 @@
 #include "opt_subselect.h"
 #include "log_slow.h"
 #include "sql_derived.h"
+#include "sp_head.h"
 
 #include "debug_sync.h"          // DEBUG_SYNC
 #include <m_ctype.h>
@@ -2795,7 +2796,7 @@ JOIN::exec()
     Otherwise we would not be able to print the query correctly.
   */ 
   if (items0 && (thd->lex->describe & DESCRIBE_EXTENDED) &&
-      (select_lex->linkage == DERIVED_TABLE_TYPE ||
+      (select_lex->is_derived_table() ||
        exec_tmp_table1 || exec_tmp_table2))
     set_items_ref_array(items0);
 
@@ -2934,7 +2935,7 @@ mysql_select(THD *thd, Item ***rref_pointer_array,
       is it single SELECT in derived table, called in derived table
       creation
     */
-    if (select_lex->linkage != DERIVED_TABLE_TYPE ||
+    if (!select_lex->is_derived_table() ||
 	(select_options & SELECT_DESCRIBE))
     {
       if (select_lex->linkage != GLOBAL_OPTIONS_TYPE)
@@ -21092,7 +21093,13 @@ static void select_describe(JOIN *join, bool need_tmp_table, bool need_order,
 				     join->select_lex->select_number));
     item_list.push_back(new Item_string(join->select_lex->type,
 					strlen(join->select_lex->type), cs));
-    for (uint i=0 ; i < 7; i++)
+    if (join->select_lex->linkage == TABLE_FUNCTION_TYPE)
+    {
+      sp_name *spname= join->unit->spname;
+      item_list.push_back(new Item_string(spname->m_qname.str,
+                                          spname->m_qname.length, cs));
+    }
+    while (item_list.elements < 9)
       item_list.push_back(item_null);
     if (join->thd->lex->describe & DESCRIBE_PARTITIONS)
       item_list.push_back(item_null);
@@ -21996,6 +22003,32 @@ void TABLE_LIST::print(THD *thd, table_map eliminated_tables, String *str,
       }
       append_identifier(thd, str, view_name.str, view_name.length);
       cmp_name= view_name.str;
+    }
+    else if (derived && derived->spname)
+    {
+      // A derived table function table
+      sp_name *spname= derived->spname;
+      str->append(C_STRING_WITH_LEN("table("));
+      if (spname->m_db.length)
+      {
+        append_identifier(thd, str, spname->m_db.str, spname->m_db.length);
+        str->append('.');
+      }
+      append_identifier(thd, str, spname->m_name.str, spname->m_name.length);
+      if (derived->sparg_list.elements)
+      {
+        str->append('(');
+        List_iterator_fast<Item> it(derived->sparg_list);
+        while (Item *item= it++)
+        {
+          item->print(str, query_type);
+          str->append(',');
+        }
+        // remove trailing comma
+        str->length(str->length() - 1);
+        str->append(')');
+      }
+      str->append(')');
     }
     else if (derived)
     {
