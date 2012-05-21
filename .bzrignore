@@ -1142,3 +1142,6 @@ sql/share/mysql
 install_manifest.txt
 plugin/perl_udf/perlxsi.cc
 plugin/perl_udf/perl_udf.cc
+plugin/java_udf/java_udf.jar
+plugin/java_udf/java_udf_example.jar
+plugin/java_udf/java_udf_util.jar
