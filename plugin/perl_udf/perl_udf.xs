@@ -15,6 +15,17 @@
 
 #define PERL_NO_GET_CONTEXT
 
+#include "EXTERN.h"
+#include "perl.h"
+#include "XSUB.h"
+#include "perl_init.h"
+
+#undef my_vsnprintf
+#undef my_snprintf
+#undef my_atof
+#undef my_stat
+#undef U_32
+
 #include <my_global.h>
 #include <my_sys.h>
 #include <my_pthread.h>
@@ -25,23 +36,16 @@
 #include <mysql/plugin.h>
 #include <mysqld_error.h>
 
-#include "EXTERN.h"
-#include "perl.h"
-#include "XSUB.h"
-#include "perl_init.h"
-
 #undef SvPV
 #define SvPV(X,Y) SvPVutf8(X,Y)
 
 EXTERN_C
 CHARSET_INFO *system_charset_info;
 
-EXTERN_C
-void sql_print_warning(const char *format, ...)
-            ATTRIBUTE_FORMAT(printf, 1, 2);
-EXTERN_C
-void sql_print_error(const char *format, ...)
-            ATTRIBUTE_FORMAT(printf, 1, 2);
+extern void sql_print_error(const char *format, ...) ATTRIBUTE_FORMAT(printf, 1, 2);
+extern void sql_print_warning(const char *format, ...) ATTRIBUTE_FORMAT(printf, 1, 2);
+extern void sql_print_information(const char *format, ...)
+  ATTRIBUTE_FORMAT(printf, 1, 2);
 
 EXTERN_C
 uint32 copy_and_convert(char *to, uint32 to_length, CHARSET_INFO *to_cs,
@@ -122,7 +126,7 @@ static st_perl_thread* acquire_perl(MYSQL_THD thd)
 
     if (!(thread->interp= perl_alloc()))
     {
-      my_free(thread, MYF(0));
+      my_free(thread);
       return 0;
     }
 
@@ -140,7 +144,7 @@ static st_perl_thread* acquire_perl(MYSQL_THD thd)
     {
       perl_destruct(thread->interp);
       perl_free(thread->interp);
-      my_free((void*)thread, MYF(0));
+      my_free((void*)thread);
       return 0;
     }
 
@@ -166,7 +170,7 @@ static void release_perl(st_perl_thread *thread)
     perl_destruct(thread->interp);
     perl_free(thread->interp);
     THDVAR(thread->thd, thread)= 0;
-    my_free((void*)thread, MYF(0));
+    my_free((void*)thread);
   }
 }
 
@@ -174,7 +178,8 @@ static void release_perl(st_perl_thread *thread)
 static int udf_report_error(const char *errmsg)
 {
   sql_print_error("PERL: %s", errmsg);
-  return my_message(ER_ERROR_WHEN_EXECUTING_COMMAND, errmsg, MYF(0));  
+  my_message(ER_ERROR_WHEN_EXECUTING_COMMAND, errmsg, MYF(0));  
+  return 0;
 }
 
 static int udf_find_routine(st_perl_thread *thread,
@@ -274,7 +279,7 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
 
   if (error)
   {
-    my_free((void*) *phandle, MYF(0));
+    my_free((void*) *phandle);
     *phandle= NULL;
   }
 
@@ -301,7 +306,7 @@ static int perl_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
     pthread_mutex_unlock(&LOCK_perl);
   }
   
-  my_free((void*) handle, MYF(0));
+  my_free((void*) handle);
   return 0;
 }
 
@@ -554,7 +559,8 @@ mysql_declare_plugin(perl_udf)
   0x0001,
   perl_udf_status,
   perl_udf_variables,
-  NULL
+  NULL,
+  0
 }
 mysql_declare_plugin_end;
 
@@ -648,7 +654,7 @@ MySQLCallback::val_string( int idx, int length=-1 )
 					  RETVAL, src_len, cs, &dummy);
 		sv_setpvn(TARG, tgt_str, tgt_len);
 		SvUTF8_on(TARG);
-		my_free(tgt_str, MYF(0));
+		my_free(tgt_str);
 	    }
 	    else
 	    {
@@ -658,7 +664,7 @@ MySQLCallback::val_string( int idx, int length=-1 )
 		SvUTF8_off(TARG);
 	    }
 	    XSprePUSH; PUSHTARG;
-            my_free(ptr, MYF(0));
+            my_free(ptr);
         }
 
 long long
