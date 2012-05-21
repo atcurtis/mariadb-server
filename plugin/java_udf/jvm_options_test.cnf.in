@@ -1,2 +1,2 @@
 -Djava.awt.headless=true
--Djava.class.path=.:@abs_srcdir@/java_udf.jar:@abs_srcdir@/java_udf_util.jar:@abs_srcdir@/java_udf_example.jar
+-Djava.class.path=.:@CMAKE_CURRENT_BINARY_DIR@/java_udf.jar:@CMAKE_CURRENT_BINARY_DIR@/java_udf_util.jar:@CMAKE_CURRENT_BINARY_DIR@/java_udf_example.jar

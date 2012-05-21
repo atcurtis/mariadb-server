@@ -50,7 +50,7 @@ void Native_jvm::detach()
 
 JavaVMInitArgs *Native_jvm::new_vm_args(const char *vm_options_file) 
 {
-  // fprintf(stderr, "Options file: %s\n", vm_options_file);
+  fprintf(stderr, "Options file: %s\n", vm_options_file);
   
   /*****************************/
   const int MAX_LINES= 20;

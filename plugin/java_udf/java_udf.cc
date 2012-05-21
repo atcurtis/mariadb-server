@@ -81,7 +81,7 @@ static int java_udf_plugin_init(void *arg __attribute__((unused)))
   Jvm *jvm= Jvm_singleton::check();
   if (!jvm)
   {
-    char options_filename[FN_REFLEN+1];
+    static char options_filename[FN_REFLEN+1];
     fn_format(options_filename, jvm_options_file, "", "",
 	          MYF(MY_UNPACK_FILENAME));
     Jvm_singleton::set_default_jvm_options(options_filename);

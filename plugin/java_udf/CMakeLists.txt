@@ -42,7 +42,8 @@ IF(Java_Development_FOUND AND JNI_FOUND AND PERL_FOUND)
 
 
   INCLUDE_DIRECTORIES(${JNI_INCLUDE_DIRS})
-  SET(CMAKE_CXX_FLAGS -DDEFAULT_JVM_OPTIONS_FILE="\\"${PLUGINDIR}/java/jvm_options.cnf\\"")
+  SET(DEFAULT_JVM_OPTIONS_FILE ${PLUGINDIR}/java/jvm_options.cnf)
+  ADD_DEFINITIONS(-DDEFAULT_JVM_OPTIONS_FILE="${DEFAULT_JVM_OPTIONS_FILE}")
   SET(PSMJAVA_SOURCES java_udf.cc java_context.cc jbyte_array.cc
                       native_jvm.cc java_object_parameter.cc
                       jobject_wrapper.cc jvm_interface.cc
@@ -86,8 +87,13 @@ IF(Java_Development_FOUND AND JNI_FOUND AND PERL_FOUND)
   ADD_JAR(java_udf_util ${PSMJAVA_UTIL_SOURCES})
   ADD_JAR(java_udf_example ${PSMJAVA_EXAMPLE_SOURCES})
 
+  CONFIGURE_FILE(${CMAKE_CURRENT_SOURCE_DIR}/jvm_options.cnf.in
+                 ${CMAKE_CURRENT_BINARY_DIR}/jvm_options.cnf)
+  CONFIGURE_FILE(${CMAKE_CURRENT_SOURCE_DIR}/jvm_options_test.cnf.in
+                 ${CMAKE_CURRENT_BINARY_DIR}/jvm_options_test.cnf)
+
   MYSQL_ADD_PLUGIN(psm_java ${PSMJAVA_SOURCES}
-    LINK_LIBRARIES ${JNI_LIBRARIES}
+    LINK_LIBRARIES ${JAVA_JVM_LIBRARY}
     DEPENDENCIES java_udf java_udf_util java_udf_example
     MODULE_ONLY MODULE_OUTPUT_NAME "psm_java")
 
