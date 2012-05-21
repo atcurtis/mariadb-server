@@ -357,14 +357,14 @@ sp_instr_external::~sp_instr_external()
 
 int sp_instr_external::execute(THD *thd, select_result *result, uint *nextp)
 {
-  int res;
+  int res= -1;
   const CSET_STRING query_backup= thd->query_string;
   DBUG_ENTER("sp_instr_external::execute");
 
   if (thd->is_readonly() && (m_daccess == SP_MODIFIES_SQL_DATA))
   {
     my_error(ER_OPTION_PREVENTS_STATEMENT, MYF(0), "--read-only");
-    DBUG_RETURN(-1);
+    goto end;
   }
 
   DBUG_ASSERT(m_routine);
@@ -383,6 +383,13 @@ int sp_instr_external::execute(THD *thd, select_result *result, uint *nextp)
     
     if (!thd->is_error())
       thd->stmt_da->reset_diagnostics_area();
+  }
+
+end:
+  SELECT_LEX *sl= thd->lex->all_selects_list;
+  for (; sl; sl= sl->next_select_in_list())
+  {
+    sl->first_execution= TRUE;
   }
 
   DBUG_RETURN(res);
@@ -1844,7 +1851,8 @@ ext_advanced_command(MYSQL *mysql, enum enum_server_command command,
   net_clear_error(net);
   emb->current_stmt= stmt;
 
-  thd->store_globals();                // Fix if more than one connect
+  //thd->store_globals();                // Fix if more than one connect
+
   /* 
      We have to call free_old_query before we start to fill mysql->fields 
      for new query. In the case of embedded server we collect field data

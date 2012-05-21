@@ -165,7 +165,7 @@ static void release_perl(st_perl_thread *thread)
   if (!(--thread->use_count))
   {
     dTHXa(thread->interp);
-    PERL_SET_CONTEXT(aTHX);    
+    PERL_SET_CONTEXT(aTHX);
     PL_perl_destruct_level= 1;
     perl_destruct(thread->interp);
     perl_free(thread->interp);
@@ -445,6 +445,7 @@ static int perl_udf_init(void *arg)
     {
       strxnmov(perl_version, sizeof(perl_version), SvPV_nolen(sv), NullS);
       error= 0;
+      SvREFCNT_dec(sv);
     }
   }
 

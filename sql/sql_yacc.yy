@@ -15310,7 +15310,7 @@ sp_external_body:
 	  i= new sp_instr_external(sp->instructions(), Lex->spcont, 
 	                           name, lang, sp->m_chistics->result_sets, 
 	                           sp->m_chistics->daccess,
-	                           Lex);
+	                           thd->lex);
 	  sp->add_instr(i);
 	  sp->restore_lex(thd);
       
@@ -15319,7 +15319,7 @@ sp_external_body:
 	  if (sp->m_chistics->result_sets)
 	    sp->m_flags|= sp_head::MULTI_RESULTS;
 
-      if (i->fixup_external())
+          if (i->fixup_external())
 	  {
 		MYSQL_YYABORT;
 	  }
