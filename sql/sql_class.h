@@ -2295,13 +2295,6 @@ public:
 
   Locked_tables_list locked_tables_list;
 
-#if defined(ENABLED_DEBUG_SYNC)
-  /* Debug Sync facility. See debug_sync.cc. */
-  struct st_debug_sync_control *debug_sync_control;
-#else
-  void *_reserved5_;
-#endif /* defined(ENABLED_DEBUG_SYNC) */
-
   THD();
   ~THD();
 

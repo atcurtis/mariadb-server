@@ -939,7 +939,7 @@ void Protocol_emb_text::remove_last_row()
 }
 
 
-bool Transport_embedded::send_fields(THD *thd, List<Item> *list, uint flags)
+bool Transport_embedded::send_result_set_metadata(THD *thd, List<Item> *list, uint flags)
 {
   List_iterator_fast<Item> it(*list);
   Item                     *item;
@@ -948,7 +948,7 @@ bool Transport_embedded::send_fields(THD *thd, List<Item> *list, uint flags)
   CHARSET_INFO             *thd_cs= thd->variables.character_set_results;
   CHARSET_INFO             *cs= system_charset_info;
   MYSQL_DATA               *data;
-  DBUG_ENTER("Transport_embedded::send_fields");
+  DBUG_ENTER("Transport_embedded::send_result_set_metadata");
 
   if (!thd->mysql)            // bootstrap file handling
     DBUG_RETURN(0);
