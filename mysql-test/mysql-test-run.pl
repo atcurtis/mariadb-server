@@ -1344,8 +1344,6 @@ sub command_line_setup {
                                     "$basedir/share/mysql/charsets",
                                     "$basedir/sql/share/charsets",
                                     "$basedir/share/charsets");
-  if ( $opt_comment )
-
   if ($path_plugin_libdir)
   {
     $path_plugin_libdir= mtr_path_exists($path_plugin_libdir);
@@ -2374,7 +2372,7 @@ sub environment_setup {
   if ($mysql_version_id >= 50100) {
     my $lib_psmexample_plugin=
       mtr_file_exists(vs_config_dirs('plugin/example_udf', 'psm_example.dll'),
-                      "$basedir/plugin/example_udf/.libs/psm_example.so",
+                      "$basedir/plugin/example_udf/psm_example.so",
                       "$path_plugin_libdir/psm_example.so");
     $ENV{'PSMEXAMPLE_PLUGIN'}=
       ($lib_psmexample_plugin ? basename($lib_psmexample_plugin) : "");
@@ -2388,7 +2386,7 @@ sub environment_setup {
   if ($mysql_version_id >= 50100) {
     my $lib_psmjava_plugin=
       mtr_file_exists(vs_config_dirs('plugin/java_udf', 'psm_java.dll'),
-                      "$basedir/plugin/java_udf/.libs/psm_java.so",
+                      "$basedir/plugin/java_udf/psm_java.so",
                       "$path_plugin_libdir/psm_java.so");
     $ENV{'PSMJAVA_PLUGIN'}=
       ($lib_psmjava_plugin ? basename($lib_psmjava_plugin) : "");
@@ -2403,7 +2401,7 @@ sub environment_setup {
   if ($mysql_version_id >= 50100) {
     my $lib_psmperl_plugin=
       mtr_file_exists(vs_config_dirs('plugin/perl_udf', 'psm_perl.dll'),
-                      "$basedir/plugin/perl_udf/.libs/psm_perl.so",
+                      "$basedir/plugin/perl_udf/psm_perl.so",
                       "$path_plugin_libdir/psm_perl.so");
     $ENV{'PSMPERL_PLUGIN'}=
       ($lib_psmperl_plugin ? basename($lib_psmperl_plugin) : "");
