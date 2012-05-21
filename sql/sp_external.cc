@@ -1833,18 +1833,18 @@ ext_advanced_command(MYSQL *mysql, enum enum_server_command command,
   if (mysql->status != MYSQL_STATUS_READY)
   {
     set_mysql_error(mysql, CR_COMMANDS_OUT_OF_SYNC, unknown_sqlstate);
-    return 1;
+    goto end;
   }
 
   /* Clear result variables */
   emb->clear_error();
+  thd->stmt_da->reset_diagnostics_area();
   mysql->affected_rows= ~(my_ulonglong) 0;
   mysql->field_count= 0;
   net_clear_error(net);
   emb->current_stmt= stmt;
 
   thd->store_globals();                // Fix if more than one connect
-  lex_start(thd);
   /* 
      We have to call free_old_query before we start to fill mysql->fields 
      for new query. In the case of embedded server we collect field data
@@ -1863,13 +1863,13 @@ ext_advanced_command(MYSQL *mysql, enum enum_server_command command,
 
   result= emb->i->dispatch_command(command, thd, NULL, (char *) arg, arg_length + 1);
   emb->cur_data= 0;
+  thd->mysys_var= NULL;
 
   if (!skip_check)
     result= thd->is_error() ? -1 : 0;
 
-  if (!thd->is_error())
-    thd->stmt_da->reset_diagnostics_area();
-
+end:
+  thd->mysys_var= NULL;
   return result;
 }
 

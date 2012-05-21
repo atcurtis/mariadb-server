@@ -4499,7 +4499,10 @@ finish:
     if (thd->killed < KILL_CONNECTION)
     {
       thd->killed= NOT_KILLED;
-      thd->mysys_var->abort= 0;
+      if (thd->mysys_var)
+      {
+        thd->mysys_var->abort= 0;
+      }
     }
     if (thd->is_error() || (thd->variables.option_bits & OPTION_MASTER_SQL_ERROR))
       trans_rollback_stmt(thd);
