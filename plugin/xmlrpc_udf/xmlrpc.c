@@ -82,7 +82,7 @@ static xmlrpc_client *acquire_session(xmlrpc_env *env, MYSQL_THD thd)
 
     if (env->fault_occurred)
     {
-      my_free((void*) session, MYF(0));
+      my_free((void*) session);
       return NULL;
     }
 
@@ -107,7 +107,7 @@ static void release_session(MYSQL_THD thd)
   {
     xmlrpc_client_destroy(session->client);
     THDVAR(thd, session)= 0;
-    my_free((void*) session, MYF(0));
+    my_free((void*) session);
   }
 }
 
@@ -304,14 +304,15 @@ parse_xmlrpc_url(xmlrpc_env *env, const char *url, int url_length,
   return server;
   
 cleanup:
-  my_free((void*) tmp, MYF(MY_ALLOW_ZERO_PTR));
+  my_free((void*) tmp);
   if (server)
     xmlrpc_server_info_free(server);
   return NULL;
 }
 
 
-static int xmlrpc_plugin_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
+static int xmlrpc_plugin_find(MYSQL_THD thd __attribute__((unused)),
+                              MYSQL_PSM_ROUTINE *handle,
                               const char *name, int name_length)
 {
   xmlrpc_env env;
@@ -497,7 +498,7 @@ static void get_value_time(xmlrpc_env *env, xmlrpc_value *result,
     int intvalue;
     xmlrpc_read_int(env, result, &intvalue);
     XMLRPC_FAIL_IF_FAULT(env);
-    number_to_datetime(intvalue, p_time, TIME_FUZZY_DATE, &cut);
+    number_to_datetime(intvalue, 0, p_time, TIME_FUZZY_DATE, &cut);
     break;
   }
   case XMLRPC_TYPE_BOOL:
@@ -508,7 +509,7 @@ static void get_value_time(xmlrpc_env *env, xmlrpc_value *result,
     double dblvalue= 0.0;
     xmlrpc_read_double(env, result, &dblvalue);
     XMLRPC_FAIL_IF_FAULT(env);
-    number_to_datetime((longlong) dblvalue, p_time, TIME_FUZZY_DATE, &cut);
+    number_to_datetime((longlong) dblvalue, 0, p_time, TIME_FUZZY_DATE, &cut);
     break;
   }
   case XMLRPC_TYPE_DATETIME:
@@ -537,7 +538,7 @@ static void get_value_time(xmlrpc_env *env, xmlrpc_value *result,
     XMLRPC_FAIL_IF_FAULT(env);
     bzero(buffer, sizeof(buffer));
     memcpy(buffer, ptr, min(len, sizeof(buffer)));
-    number_to_datetime(sint8korr(buffer), p_time, TIME_FUZZY_DATE, &cut);
+    number_to_datetime(sint8korr(buffer), 0, p_time, TIME_FUZZY_DATE, &cut);
     free((void*) ptr);
     break;
   }
@@ -559,7 +560,7 @@ static const char *get_value_string(xmlrpc_env *env, xmlrpc_value *result,
     xmlrpc_read_int(env, result, &intvalue);
     XMLRPC_FAIL_IF_FAULT(env);
     *len= (int) (longlong10_to_str(intvalue, buf, 10) - buf);
-    cs= &my_charset_latin1;
+    *cs= &my_charset_latin1;
     return buf;
   }
   case XMLRPC_TYPE_BOOL:
@@ -567,8 +568,8 @@ static const char *get_value_string(xmlrpc_env *env, xmlrpc_value *result,
     xmlrpc_bool boolvalue;
     xmlrpc_read_bool(env, result, &boolvalue);
     XMLRPC_FAIL_IF_FAULT(env);
-    *len= my_sprintf(buf, (buf, boolvalue ? "TRUE" : "FALSE"));
-    cs= &my_charset_latin1;
+    *len= my_snprintf(buf, *len, "%s", boolvalue ? "TRUE" : "FALSE");
+    *cs= &my_charset_latin1;
     return buf;
   }
   case XMLRPC_TYPE_DOUBLE:
@@ -576,8 +577,8 @@ static const char *get_value_string(xmlrpc_env *env, xmlrpc_value *result,
     double dblvalue= 0.0;
     xmlrpc_read_double(env, result, &dblvalue);
     XMLRPC_FAIL_IF_FAULT(env);
-    *len= my_sprintf(buf, (buf, "%.14g", dblvalue));
-    cs= &my_charset_latin1;
+    *len= my_snprintf(buf, *len, "%.14g", dblvalue);
+    *cs= &my_charset_latin1;
     return buf;
   }
   case XMLRPC_TYPE_DATETIME:
@@ -586,14 +587,13 @@ static const char *get_value_string(xmlrpc_env *env, xmlrpc_value *result,
     xmlrpc_read_datetime_str(env, result, &str);
     XMLRPC_FAIL_IF_FAULT(env);
     *len= my_snprintf(buf, *len, "%s", str);
-    cs= &my_charset_latin1;
+    *cs= &my_charset_latin1;
     return buf;
   }
   case XMLRPC_TYPE_STRING:
   {
     const char *str;
     size_t length;
-    int dummy;
     xmlrpc_read_string_lp(env, result, &length, &str);
     XMLRPC_FAIL_IF_FAULT(env);
     if ((length >= (size_t) *len) && !(buf= (char*) malloc(length + 1)))
@@ -660,7 +660,7 @@ static void store_value(xmlrpc_env *env, MYSQL_PSM_CONTEXT context,
     XMLRPC_FAIL_IF_FAULT(env);
     context->cb->store_string(context, -1, str, len, cs);
     if (str != buffer)
-      my_free((void*) str, MYF(0));
+      my_free((void*) str);
     break;
   }
   case MYSQL_TYPE_NULL:
@@ -1020,7 +1020,7 @@ static void store_result(xmlrpc_env *env, MYSQL_PSM_CONTEXT context,
     size_t len;
     xmlrpc_read_base64(env, result, &len, &ptr);
     XMLRPC_FAIL_IF_FAULT(env);
-    context->cb->store_string(context, -1, ptr, len,
+    context->cb->store_string(context, -1, (char*) ptr, len,
                               &my_charset_bin);
     free((void*) ptr);
     break;
@@ -1116,7 +1116,7 @@ val_field(xmlrpc_env *env, MYSQL_PSM_CONTEXT context, int i)
     CHARSET_INFO *cs;
     MYSQL_TIME l_time;
     if (!context->cb->val_string(context, i, buf, &length, &cs) ||
-        str_to_time(buf, length, &l_time, &cut))
+        str_to_time(buf, length, &l_time, 0, &cut))
       goto cleanup;
     my_snprintf(buf, sizeof(buf)-1, "%02d%02d%02d",
                 l_time.hour, l_time.minute, l_time.second);
@@ -1156,7 +1156,7 @@ val_field(xmlrpc_env *env, MYSQL_PSM_CONTEXT context, int i)
         int addlen= length / cs->mbminlen * utf8->mbmaxlen;
         char *tgtstr= (char*) my_alloca(addlen+1);
         int tgtlen= copy_and_convert(tgtstr, addlen, utf8,
-                                     res, length, cs, &cut);
+                                     res, length, cs, (uint*)&cut);
         tgtstr[tgtlen]= 0;
         value= xmlrpc_string_new_lp(env, tgtlen, tgtstr);
         my_afree((void*) tgtstr);
@@ -1169,10 +1169,10 @@ val_field(xmlrpc_env *env, MYSQL_PSM_CONTEXT context, int i)
         if (!tgtstr)
       goto cleanup;
         tgtlen= copy_and_convert(tgtstr, addlen, utf8,
-                                 res, length, cs, &cut);
+                                 res, length, cs, (uint*)&cut);
         tgtstr[tgtlen]= 0;
         value= xmlrpc_string_new_lp(env, tgtlen, tgtstr);
-        my_free((void*) tgtstr, MYF(0));
+        my_free((void*) tgtstr);
       }
       my_afree((void*) str);
     } while (!value);
@@ -1263,11 +1263,12 @@ cleanup:
 }
 
 
-static int xmlrpc_plugin_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
+static int xmlrpc_plugin_release(MYSQL_THD thd __attribute__((unused)),
+                                 MYSQL_PSM_ROUTINE handle)
 {
   if (handle && handle->server)
     xmlrpc_server_info_free(handle->server);
-  my_free(handle, MYF(MY_ALLOW_ZERO_PTR));
+  my_free(handle);
   return 0;
 };
 
