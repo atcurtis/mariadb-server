@@ -207,49 +207,6 @@ struct handlerton;
  struct Mysql_replication {
    int interface_version;
  };
-typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
-typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
-struct st_mysql_time;
-struct st_mysql_psmcallbacks
-{
-  int (*store_null)(MYSQL_PSM_CONTEXT, int idx);
-  int (*store_string)(MYSQL_PSM_CONTEXT, int idx,
-                      const char *str, int length, const struct charset_info_st *cs);
-  int (*store_double)(MYSQL_PSM_CONTEXT, int idx, double nr, int precision);
-  int (*store_integer)(MYSQL_PSM_CONTEXT, int idx, long long nr, char unsigned_val);
-  int (*store_time)(MYSQL_PSM_CONTEXT, int idx, struct st_mysql_time *ltime);
-  int (*val_null)(MYSQL_PSM_CONTEXT, int idx);
-  const char *(*val_string)(MYSQL_PSM_CONTEXT, int idx,
-                            char *str, int *length,
-                            const struct charset_info_st **cs);
-  long long (*val_integer)(MYSQL_PSM_CONTEXT, int idx);
-  double (*val_double)(MYSQL_PSM_CONTEXT, int idx);
-  int (*field_ptr)(MYSQL_PSM_CONTEXT, int idx,
-                   int *field_type, void **ptr, int *length);
-  int (*row_field)(MYSQL_PSM_CONTEXT, const char *title,
-                   int field_type, int size, int precision);
-  int (*row_prepare)(MYSQL_PSM_CONTEXT);
-  int (*row_send)(MYSQL_PSM_CONTEXT);
-  int (*row_send_eof)(MYSQL_PSM_CONTEXT);
-  int (*field_metadata)(MYSQL_PSM_CONTEXT, int idx,
-                        int *max_length, char *maybe_null,
-      char *const_item, char *arg_type,
-      const char **attributes, int *attribute_length);
-};
-struct st_mysql_psmcontext
-{
-  const struct st_mysql_psmcallbacks *cb;
-  void* thd;
-  int arg_count;
-  int psm_phase;
-};
-struct st_mysql_psmlanguage
-{
-  int interface_version;
-  int (*find)(void*, MYSQL_PSM_ROUTINE *handle, const char *name, int name_length);
-  int (*release)(void*, MYSQL_PSM_ROUTINE handle);
-  int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
-};
 struct st_mysql_value
 {
   int (*value_type)(struct st_mysql_value *);

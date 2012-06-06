@@ -19,7 +19,7 @@
 #include <m_string.h>
 #include <my_sys.h>
 #include <mysql.h>
-#include <mysql/plugin.h>
+#include <mysql/plugin_psm.h>
 #include "java_context.h"
 #include "jvm_singleton.h"
 #include "jvm_interface.h"

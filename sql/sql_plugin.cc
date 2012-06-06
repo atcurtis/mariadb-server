@@ -35,6 +35,7 @@
 #include <mysql/plugin_auth.h>
 #include "lock.h"                               // MYSQL_LOCK_IGNORE_TIMEOUT
 #include <mysql/plugin_auth.h>
+#include <mysql/plugin_psm.h>
 #define REPORT_TO_LOG  1
 #define REPORT_TO_USER 2
 

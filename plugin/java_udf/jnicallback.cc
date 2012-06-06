@@ -3,7 +3,7 @@
 #include <m_ctype.h>
 #include <m_string.h>
 #include <mysql.h>
-#include <mysql/plugin.h>
+#include <mysql/plugin_psm.h>
 #include "jnicallback.h"
 #include "jniutils.h"
 

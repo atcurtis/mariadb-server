@@ -15278,7 +15278,7 @@ sp_external_flags:
 	;
 	  
 
-sp_external_body:
+sp_external_head:
 	EXTERNAL_SYM
 	{
 	  if (!Lex->sphead->m_chistics->language.str ||
@@ -15288,6 +15288,10 @@ sp_external_body:
 	    MYSQL_YYABORT;
 	  }
 	}
+	;
+
+sp_external_body:
+	sp_external_head
 	sp_c_external_name
 	sp_c_parameter_style_clause
 	sp_external_flags
@@ -15297,7 +15301,7 @@ sp_external_body:
 	  Lex_input_stream *lip= YYLIP;
 	  sp_head *sp= lex->sphead;
 	  sp_instr_external *i;
-	  LEX_STRING name= $3, lang= sp->m_chistics->language;
+	  LEX_STRING name= $2, lang= sp->m_chistics->language;
 
 	  name.str= strmake_root(thd->mem_root, 
 	                         name.str, name.length);
@@ -15323,7 +15327,6 @@ sp_external_body:
 	  {
 		MYSQL_YYABORT;
 	  }
-
 	}
 	;
 
