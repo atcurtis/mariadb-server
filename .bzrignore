@@ -1141,6 +1141,9 @@ sql/share/errmsg.sys
 sql/share/mysql
 install_manifest.txt
 sql/db.opt
+./_CPack_Packages
+./install_manifest_*.txt
+typescript
 plugin/perl_udf/perlxsi.cc
 plugin/perl_udf/perl_udf.cc
 plugin/java_udf/java_udf.jar
