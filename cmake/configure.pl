@@ -19,7 +19,8 @@ use strict;
 use Cwd 'abs_path';
 use File::Basename;
 
-my $cmakeargs = "";
+my $cmakeargs = "-G Ninja";
+#my $cmakeargs = "";
 
 # Find source root directory
 # Assume this script is in <srcroot>/cmake
