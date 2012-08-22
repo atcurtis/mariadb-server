@@ -29,10 +29,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #define PERL_NO_GET_CONTEXT
 
-#include "EXTERN.h"
-#include "perl.h"
-#include "XSUB.h"
-#include "perl_init.h"
+#include <EXTERN.h>
+#include <perl.h>
+#include <XSUB.h>
+#include <perl_init.h>
 
 #undef my_vsnprintf
 #undef my_snprintf
