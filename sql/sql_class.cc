@@ -768,9 +768,9 @@ THD::THD()
    derived_tables_processing(FALSE),
    spcont(NULL),
    m_parser_state(NULL),
-   main_warning_info(0, false),
+   main_warning_info(0, false)
 #if defined(ENABLED_DEBUG_SYNC)
-   debug_sync_control(0)
+   , debug_sync_control(0)
 #endif /* defined(ENABLED_DEBUG_SYNC) */
 {
   ulong tmp;
