@@ -22186,6 +22186,7 @@ void TABLE_LIST::print(THD *thd, table_map eliminated_tables, String *str,
         str->append(')');
       }
       str->append(')');
+      cmp_name= "";
     }
     else if (derived)
     {
