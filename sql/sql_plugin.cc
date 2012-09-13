@@ -1545,7 +1545,15 @@ int plugin_init(int *argc, char **argv, int flags)
 
   /* prepare debug_sync service */
   DBUG_ASSERT(strcmp(list_of_services[5].name, "debug_sync_service") == 0);
-  list_of_services[5].service= *(void**)&debug_sync_C_callback_ptr;
+  {
+    union
+    {
+      void (*ptr)(MYSQL_THD, const char *, size_t);
+      void *voidptr;
+    } u;
+    u.ptr = debug_sync_C_callback_ptr;
+    list_of_services[5].service= u.voidptr;
+  }
 
   mysql_mutex_lock(&LOCK_plugin);
 
