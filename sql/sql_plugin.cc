@@ -2444,6 +2444,7 @@ typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_str_t, char *);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_str_t, char *);
+typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_opaque_t, void *);
 
 typedef DECLARE_MYSQL_SYSVAR_TYPELIB(sysvar_enum_t, unsigned long);
 typedef DECLARE_MYSQL_THDVAR_TYPELIB(thdvar_enum_t, unsigned long);
@@ -2862,6 +2863,9 @@ static st_bookmark *register_var(const char *plugin, const char *name,
   case PLUGIN_VAR_DOUBLE:
     size= sizeof(double);
     break;
+  case PLUGIN_VAR_OPAQUE:
+    size= sizeof(void*);
+    break;
   default:
     DBUG_ASSERT(0);
     return NULL;
@@ -3067,6 +3071,11 @@ static char **mysql_sys_var_str(THD* thd, int offset)
 static double *mysql_sys_var_double(THD* thd, int offset)
 {
   return (double *) intern_sys_var_ptr(thd, offset, true);
+}
+
+static void **mysql_sys_var_ptr(THD* thd, int offset)
+{
+  return (void **) intern_sys_var_ptr(thd, offset, true);
 }
 
 void plugin_thdvar_init(THD *thd)
@@ -3643,6 +3652,9 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
     case PLUGIN_VAR_DOUBLE:
       ((thdvar_double_t *) opt)->resolve= mysql_sys_var_double;
       break;
+    case PLUGIN_VAR_OPAQUE:
+      ((thdvar_opaque_t *) opt)->resolve= mysql_sys_var_ptr;
+      break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",
                       opt->flags, plugin_name);
@@ -3711,6 +3723,9 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
         opt->check= check_func_double;
       if (!opt->update)
         opt->update= update_func_double;
+      break;
+    case PLUGIN_VAR_OPAQUE:
+      /* this type is opaque */
       break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",
