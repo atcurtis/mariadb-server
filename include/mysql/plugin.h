@@ -90,13 +90,15 @@ typedef struct st_mysql_xid MYSQL_XID;
 #define MYSQL_AUDIT_PLUGIN           5
 #define MYSQL_REPLICATION_PLUGIN     6
 #define MYSQL_AUTHENTICATION_PLUGIN  7
-#define MYSQL_MAX_PLUGIN_TYPE_NUM    12  /* The number of plugin types   */
+#define MYSQL_MAX_PLUGIN_TYPE_NUM    13  /* The number of plugin types   */
 
 /* MariaDB plugin types */
 #define MariaDB_PASSWORD_VALIDATION_PLUGIN  8
 #define MariaDB_ENCRYPTION_PLUGIN 9
 #define MariaDB_DATA_TYPE_PLUGIN  10
 #define MariaDB_FUNCTION_PLUGIN 11
+
+#define MariaDB_PSM_PLUGIN 12
 
 /* We use the following strings to define licenses for plugins */
 #define PLUGIN_LICENSE_PROPRIETARY 0
@@ -229,6 +231,7 @@ struct st_mysql_show_var SHOW_FUNC_ENTRY(const char *name,
 */
 
 
+#define PLUGIN_VAR_OPAQUE       0x0000
 #define PLUGIN_VAR_BOOL         0x0001
 #define PLUGIN_VAR_INT          0x0002
 #define PLUGIN_VAR_LONG         0x0003
@@ -508,6 +511,11 @@ DECLARE_MYSQL_THDVAR_TYPELIB(name, unsigned long long) = { \
 DECLARE_MYSQL_THDVAR_SIMPLE(name, double) = { \
   PLUGIN_VAR_DOUBLE | PLUGIN_VAR_THDLOCAL | ((opt) & PLUGIN_VAR_MASK), \
   #name, comment, check, update, -1, def, min, max, blk, NULL }
+
+#define MYSQL_THDVAR_OPAQUE(name, opt, comment, check, update, def) \
+DECLARE_MYSQL_THDVAR_BASIC(name, void *) = { \
+  PLUGIN_VAR_OPAQUE | PLUGIN_VAR_THDLOCAL | ((opt) & PLUGIN_VAR_MASK), \
+  #name, comment, check, update, -1, def, NULL}
 
 /* accessor macros */
 
