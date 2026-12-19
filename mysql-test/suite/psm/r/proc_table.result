@@ -1,0 +1,44 @@
+#
+# mysql.proc.language can hold the name of a plugin
+#
+SELECT COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA='mysql' AND TABLE_NAME='proc' AND COLUMN_NAME='language';
+COLUMN_TYPE	COLLATION_NAME	COLUMN_DEFAULT	IS_NULLABLE
+char(64)	utf8mb3_general_ci	'SQL'	NO
+CREATE PROCEDURE test.p0() SELECT 'before' AS p0;
+#
+# A table from an older version, before mariadb-upgrade has been run
+#
+ALTER TABLE mysql.proc MODIFY language enum('SQL') DEFAULT 'SQL' NOT NULL;
+FLUSH TABLES;
+CALL test.p0();
+p0
+before
+CREATE PROCEDURE test.p1() SELECT 'old table' AS p1;
+CALL test.p1();
+p1
+old table
+SHOW CREATE PROCEDURE test.p1;
+Procedure	sql_mode	Create Procedure	character_set_client	collation_connection	Database Collation
+p1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` PROCEDURE `p1`()
+SELECT 'old table' AS p1	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SELECT name, language FROM mysql.proc WHERE db='test' ORDER BY name;
+name	language
+p0	SQL
+p1	SQL
+ALTER PROCEDURE test.p1 COMMENT 'changed';
+DROP PROCEDURE test.p1;
+# Upgrade
+SELECT COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA='mysql' AND TABLE_NAME='proc' AND COLUMN_NAME='language';
+COLUMN_TYPE	COLLATION_NAME	COLUMN_DEFAULT	IS_NULLABLE
+char(64)	utf8mb3_general_ci	'SQL'	NO
+SELECT name, language FROM mysql.proc WHERE db='test' ORDER BY name;
+name	language
+p0	SQL
+CALL test.p0();
+p0
+before
+DROP PROCEDURE test.p0;

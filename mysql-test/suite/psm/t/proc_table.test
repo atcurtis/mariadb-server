@@ -1,0 +1,41 @@
+--source include/not_embedded.inc
+
+--echo #
+--echo # mysql.proc.language can hold the name of a plugin
+--echo #
+
+SELECT COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA='mysql' AND TABLE_NAME='proc' AND COLUMN_NAME='language';
+
+CREATE PROCEDURE test.p0() SELECT 'before' AS p0;
+
+--echo #
+--echo # A table from an older version, before mariadb-upgrade has been run
+--echo #
+
+ALTER TABLE mysql.proc MODIFY language enum('SQL') DEFAULT 'SQL' NOT NULL;
+FLUSH TABLES;
+
+CALL test.p0();
+CREATE PROCEDURE test.p1() SELECT 'old table' AS p1;
+CALL test.p1();
+SHOW CREATE PROCEDURE test.p1;
+SELECT name, language FROM mysql.proc WHERE db='test' ORDER BY name;
+ALTER PROCEDURE test.p1 COMMENT 'changed';
+DROP PROCEDURE test.p1;
+
+--echo # Upgrade
+--exec $MYSQL_UPGRADE --upgrade-system-tables --force --silent > $MYSQLTEST_VARDIR/tmp/upgrade.log 2>&1
+--remove_file $MYSQLTEST_VARDIR/tmp/upgrade.log
+
+SELECT COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA='mysql' AND TABLE_NAME='proc' AND COLUMN_NAME='language';
+SELECT name, language FROM mysql.proc WHERE db='test' ORDER BY name;
+CALL test.p0();
+DROP PROCEDURE test.p0;
+
+let $datadir= `SELECT @@datadir`;
+--error 0,1
+--remove_file $datadir/mariadb_upgrade_info

@@ -504,6 +504,9 @@ ALTER TABLE proc ADD character_set_client
 ALTER TABLE proc MODIFY character_set_client
                         char(32) collate utf8mb3_bin DEFAULT NULL;
 
+# A routine can be in a language which is provided by a plugin
+ALTER TABLE proc MODIFY language char(64) DEFAULT 'SQL' NOT NULL;
+
 ALTER TABLE proc MODIFY type enum('FUNCTION',
                                   'PROCEDURE',
                                   'PACKAGE',

@@ -129,7 +129,7 @@ def	mysql	proc	db	1	''	NO	char	64	192	NULL	NULL	NULL	utf8mb3	utf8mb3_bin	char(64
 def	mysql	proc	db_collation	19	NULL	YES	char	64	192	NULL	NULL	NULL	utf8mb3	utf8mb3_bin	char(64)			select,insert,update,references		NEVER	NULL	NO	NO
 def	mysql	proc	definer	12	''	NO	varchar	384	1152	NULL	NULL	NULL	utf8mb3	utf8mb3_bin	varchar(384)			select,insert,update,references		NEVER	NULL	NO	NO
 def	mysql	proc	is_deterministic	7	'NO'	NO	enum	3	9	NULL	NULL	NULL	utf8mb3	utf8mb3_general_ci	enum('YES','NO')			select,insert,update,references		NEVER	NULL	NO	NO
-def	mysql	proc	language	5	'SQL'	NO	enum	3	9	NULL	NULL	NULL	utf8mb3	utf8mb3_general_ci	enum('SQL')			select,insert,update,references		NEVER	NULL	NO	NO
+def	mysql	proc	language	5	'SQL'	NO	char	64	192	NULL	NULL	NULL	utf8mb3	utf8mb3_general_ci	char(64)			select,insert,update,references		NEVER	NULL	NO	NO
 def	mysql	proc	modified	14	'0000-00-00 00:00:00'	NO	timestamp	NULL	NULL	NULL	NULL	0	NULL	NULL	timestamp			select,insert,update,references		NEVER	NULL	NO	NO
 def	mysql	proc	name	2	''	NO	char	64	192	NULL	NULL	NULL	utf8mb3	utf8mb3_general_ci	char(64)	PRI		select,insert,update,references		NEVER	NULL	NO	NO
 def	mysql	proc	param_list	9	NULL	NO	blob	65535	65535	NULL	NULL	NULL	NULL	NULL	blob			select,insert,update,references		NEVER	NULL	NO	NO
@@ -452,7 +452,7 @@ NULL	mysql	innodb_table_stats	sum_of_other_index_sizes	bigint	NULL	NULL	NULL	NUL
 3.0000	mysql	proc	name	char	64	192	utf8mb3	utf8mb3_general_ci	char(64)
 3.0000	mysql	proc	type	enum	12	36	utf8mb3	utf8mb3_general_ci	enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY')
 3.0000	mysql	proc	specific_name	char	64	192	utf8mb3	utf8mb3_general_ci	char(64)
-3.0000	mysql	proc	language	enum	3	9	utf8mb3	utf8mb3_general_ci	enum('SQL')
+3.0000	mysql	proc	language	char	64	192	utf8mb3	utf8mb3_general_ci	char(64)
 3.0000	mysql	proc	sql_data_access	enum	17	51	utf8mb3	utf8mb3_general_ci	enum('CONTAINS_SQL','NO_SQL','READS_SQL_DATA','MODIFIES_SQL_DATA')
 3.0000	mysql	proc	is_deterministic	enum	3	9	utf8mb3	utf8mb3_general_ci	enum('YES','NO')
 3.0000	mysql	proc	security_type	enum	7	21	utf8mb3	utf8mb3_general_ci	enum('INVOKER','DEFINER')

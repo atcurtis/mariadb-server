@@ -141,8 +141,8 @@ TABLE_FIELD_TYPE proc_table_fields[MYSQL_PROC_FIELD_COUNT] =
   },
   {
     { STRING_WITH_LEN("language") },
-    { STRING_WITH_LEN("enum('SQL')") },
-    { NULL, 0 }
+    { STRING_WITH_LEN("char(64)") },
+    { STRING_WITH_LEN("utf8mb") }
   },
   {
     { STRING_WITH_LEN("sql_data_access") },
@@ -244,6 +244,39 @@ TABLE_FIELD_TYPE proc_table_fields[MYSQL_PROC_FIELD_COUNT] =
 
 static const TABLE_FIELD_DEF
 proc_table_def= {MYSQL_PROC_FIELD_COUNT, proc_table_fields, 0, (uint*) 0 };
+
+/*
+  Older versions had enum('SQL') for the language. SQL routines must keep
+  working after the server is upgraded and before mariadb-upgrade is run.
+*/
+static const struct Proc_table_def_enum_language: public TABLE_FIELD_DEF
+{
+  TABLE_FIELD_TYPE m_fields[MYSQL_PROC_FIELD_COUNT];
+  Proc_table_def_enum_language()
+   :TABLE_FIELD_DEF(proc_table_def)
+  {
+    memcpy(m_fields, proc_table_fields, sizeof(m_fields));
+    m_fields[MYSQL_PROC_FIELD_LANGUAGE].type=
+      { STRING_WITH_LEN("enum('SQL')") };
+    m_fields[MYSQL_PROC_FIELD_LANGUAGE].cset= { NULL, 0 };
+    field= m_fields;
+  }
+} proc_table_def_enum_language;
+
+
+static bool proc_table_has_enum_language(const TABLE *table)
+{
+  return table->s->fields > MYSQL_PROC_FIELD_LANGUAGE &&
+         table->field[MYSQL_PROC_FIELD_LANGUAGE]->real_type() ==
+         MYSQL_TYPE_ENUM;
+}
+
+
+static const TABLE_FIELD_DEF *get_proc_table_def(const TABLE *table)
+{
+  return proc_table_has_enum_language(table) ? &proc_table_def_enum_language :
+                                               &proc_table_def;
+}
 
 /*************************************************************************/
 
@@ -501,7 +534,7 @@ TABLE *open_proc_table_for_read(THD *thd)
   if (open_system_tables_for_read(thd, &table))
     DBUG_RETURN(NULL);
 
-  if (!proc_table_intact.check(table.table, &proc_table_def))
+  if (!proc_table_intact.check(table.table, get_proc_table_def(table.table)))
     DBUG_RETURN(table.table);
 
   thd->commit_whole_transaction_and_close_tables();
@@ -543,7 +576,7 @@ static TABLE *open_proc_table_for_update(THD *thd)
   if (!(table= open_system_table_for_update(thd, &table_list)))
     DBUG_RETURN(NULL);
 
-  if (!proc_table_intact.check(table, &proc_table_def))
+  if (!proc_table_intact.check(table, get_proc_table_def(table)))
     DBUG_RETURN(table);
 
   thd->commit_whole_transaction_and_close_tables();
