@@ -31,47 +31,38 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef _SP_PSM_H_
 #define _SP_PSM_H_
 
+#include "sp_instr.h"
 #include <mysql/plugin_psm.h>
-
-#ifdef USE_PRAGMA_INTERFACE
-#pragma interface			/* gcc class implementation */
-#endif
 
 
 //
-// Call out to some prepared SQL statement.
+// Run a routine which is written in an external language: the only
+// instruction of its sp_head.
 //
 class sp_instr_external : public sp_instr
 {
 public:
 
-  LEX_STRING m_name;
-  LEX_STRING m_language;
+  LEX_CSTRING m_name;
+  LEX_CSTRING m_language;
   uint m_result_sets;
-  enum enum_sp_data_access m_daccess;
 
   sp_instr_external(uint ip, sp_pcontext *ctx, 
-                    LEX_STRING &name, LEX_STRING &language,
-                    uint result_sets, enum enum_sp_data_access daccess,
-					LEX *lex);
-  virtual ~sp_instr_external();
+                    const LEX_CSTRING &name, const LEX_CSTRING &language,
+                    uint result_sets)
+   :sp_instr(ip, ctx),
+    m_name(name), m_language(language), m_result_sets(result_sets)
+  { }
+  virtual ~sp_instr_external() = default;
   
-  int fixup_external();
+  int execute(THD *thd, uint *nextp) override;
 
-  virtual int execute(THD *thd, select_result *result, uint *nextp);
+  void print(String *str) override;
 
-  virtual int exec_core(THD *thd, select_result *result, uint *nextp);
+  PSI_statement_info* get_psi_info() override { return & psi_info; }
+  static PSI_statement_info psi_info;
 
-  virtual void print(String *str);
-  
-  int exec_external(THD *thd, select_result *result, uint *nextp);
-
-  int dispatch_command(enum enum_server_command command,
-                       THD *thd, select_result *result,
-                       char* packet, uint packet_length);
-  void stmt_parse(THD *thd, char *rawbuf, uint length,
-                  Parser_state *parser_state);
-
+#ifdef PSM_INLINE_SQL
 private:
 
   MYSQL_PSM_ROUTINE m_routine;
@@ -125,12 +116,11 @@ public:
   static int psm_rsrow_prepare(MYSQL_PSM_CONTEXT);
   static int psm_rsrow_send(MYSQL_PSM_CONTEXT);
   static int psm_rsrow_send_eof(MYSQL_PSM_CONTEXT);
+#endif /* PSM_INLINE_SQL */
 }; // class sp_instr_external : public sp_instr
 
 
-
-
-int sp_initialize_language(st_plugin_int *plugin);
-int sp_finalize_language(st_plugin_int *plugin);
+bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
+bool check_external_routine_create(THD *thd, const st_sp_chistics &chistics);
 
 #endif /* _SP_PSM_H_ */

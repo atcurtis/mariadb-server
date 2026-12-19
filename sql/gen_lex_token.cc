@@ -131,6 +131,7 @@ void compute_tokens()
   set_token(WITH_ROLLUP_SYM, "WITH ROLLUP");
   set_token(WITH_SYSTEM_SYM, "WITH SYSTEM");
   set_token(FOR_SYSTEM_TIME_SYM, "FOR SYSTEM_TIME");
+  set_token(DYNAMIC_RESULT_SETS_SYM, "DYNAMIC RESULT SETS");
   set_token(VALUES_IN_SYM, "VALUES IN");
   set_token(VALUES_LESS_SYM, "VALUES LESS");
   set_token(NOT2_SYM, "!");

@@ -182,7 +182,9 @@ public:
     HAS_COLUMN_TYPE_REFS= 8192,
     /* Set if has FETCH GROUP NEXT ROW instr. Used to ensure that only
        functions with AGGREGATE keyword use the instr. */
-    HAS_AGGREGATE_INSTR= 16384
+    HAS_AGGREGATE_INSTR= 16384,
+    /* The body is EXTERNAL NAME, see sp_external.h */
+    HAS_EXTERNAL_BODY= 32768
   };
 
   sp_package *m_parent;
@@ -378,6 +380,9 @@ public:
   /** Set the statement-definition (body-definition) end position. */
   void
   set_stmt_end(THD *thd, const char *cpp_body_end);
+
+  bool
+  add_result_sets_to_body(THD *thd);
 
   bool
   execute_trigger(THD *thd,

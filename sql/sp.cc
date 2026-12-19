@@ -29,6 +29,7 @@
                     // load_db_opt_by_name
 #include "sql_table.h"                          // write_bin_log
 #include "sp_head.h"
+#include "sp_external.h"
 #include "sp_cache.h"
 #include "transaction.h"
 #include "lock.h"                               // lock_object_name
@@ -688,6 +689,12 @@ bool st_sp_chistics::read_from_mysql_proc_row(THD *thd, TABLE *table)
   if (table->field[MYSQL_PROC_FIELD_COMMENT]->val_str_nopad(thd->mem_root,
                                                             &comment))
     return true;
+
+  if (table->field[MYSQL_PROC_FIELD_LANGUAGE]->val_str_nopad(thd->mem_root,
+                                                             &str))
+    return true;
+  set_language(str);
+  result_sets= 0;
 
   return false;
 }
@@ -1361,6 +1368,15 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
     my_error(ER_SP_STORE_FAILED, MYF(0), type_str(), sp->m_name.str);
     goto done;
   }
+  else if (sp->chistics().is_external() && proc_table_has_enum_language(table))
+  {
+    /* Before CREATE OR REPLACE drops the old routine */
+    push_warning(thd, Sql_condition::WARN_LEVEL_WARN, ER_UNKNOWN_ERROR,
+                 "mysql.proc does not support routines in this language. "
+                 "Please use mariadb-upgrade to fix this");
+    my_error(ER_CANT_CREATE_SROUTINE, MYF(0), sp->m_name.str);
+    goto done;
+  }
   else
   {
     /* Checking if the routine already exists */
@@ -1441,6 +1457,13 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
     store_failed= store_failed ||
       table->field[MYSQL_PROC_FIELD_NAME]->
         store(sp->m_name, system_charset_info);
+
+    if (sp->chistics().is_external())
+    {
+      store_failed= store_failed ||
+        table->field[MYSQL_PROC_FIELD_LANGUAGE]->
+          store(sp->chistics().language, system_charset_info);
+    }
 
     if (sp->agg_type() != DEFAULT_AGGREGATE)
     {
@@ -1766,6 +1789,14 @@ Sp_handler::sp_update_routine(THD *thd, const Database_qualified_name *name,
 
   if ((ret= db_find_routine_aux(thd, name, table)) == SP_OK)
   {
+    st_sp_chistics old_chistics;
+    if (old_chistics.read_from_mysql_proc_row(thd, table) ||
+        check_external_routine_access(thd, old_chistics))
+    {
+      ret= SP_INTERNAL_ERROR;
+      goto err;
+    }
+
     if (type() == SP_TYPE_FUNCTION && ! trust_function_creators &&
         mysql_bin_log.is_open() &&
         (chistics->daccess == SP_CONTAINS_SQL ||
@@ -3192,6 +3223,12 @@ Sp_handler::show_create_sp(THD *thd, String *buf,
     buf->append(returns.str, returns.length);   // Not \0 terminated
   }
   buf->append('\n');
+  if (chistics.is_external())
+  {
+    buf->append(STRING_WITH_LEN("    LANGUAGE "));
+    append_identifier(thd, buf, &chistics.language);
+    buf->append('\n');
+  }
   switch (chistics.daccess) {
   case SP_NO_SQL:
     buf->append(STRING_WITH_LEN("    NO SQL\n"));

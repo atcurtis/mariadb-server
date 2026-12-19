@@ -425,6 +425,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  <NONE> END_OF_INPUT           /* INTERNAL */
 %token  <kwd>  COLON_ORACLE_SYM       /* INTERNAL */
 %token  <kwd>  PARAM_MARKER           /* INTERNAL */
+%token  <NONE> DYNAMIC_RESULT_SETS_SYM /* INTERNAL */
 %token  <NONE> FOR_SYSTEM_TIME_SYM    /* INTERNAL */
 %token  <NONE> LEFT_PAREN_ALT         /* INTERNAL */
 %token  <NONE> LEFT_PAREN_WITH        /* INTERNAL */
@@ -902,6 +903,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  <kwd>  EXPORT_SYM
 %token  <kwd>  EXTENDED_SYM
 %token  <kwd>  EXTENT_SIZE_SYM
+%token  <kwd>  EXTERNAL_SYM                  /* SQL-2003-R */
 %token  <kwd>  FAST_SYM
 %token  <kwd>  FAULTS_SYM
 %token  <kwd>  FEDERATED_SYM                 /* MariaDB privilege */
@@ -1892,6 +1894,7 @@ rule:
         prepare execute deallocate
         statement
         sp_c_chistics sp_a_chistics sp_chistic sp_c_chistic xa
+        sp_external_body sp_body_standalone
         opt_field_or_var_spec fields_or_vars opt_load_data_set_spec
         view_list_opt view_list view_select
         trigger_tail event_tail
@@ -3340,7 +3343,7 @@ sp_chistic:
           COMMENT_SYM TEXT_STRING_sys
           { Lex->sp_chistics.comment= $2; }
         | LANGUAGE_SYM SQL_SYM
-          { /* Just parse it, we only have one language for now. */ }
+          { Lex->sp_chistics.language= null_clex_str; }
         | NO_SYM SQL_SYM
           { Lex->sp_chistics.daccess= SP_NO_SQL; }
         | CONTAINS_SYM SQL_SYM
@@ -3357,6 +3360,19 @@ sp_chistic:
 sp_c_chistic:
           sp_chistic            { }
         | opt_not DETERMINISTIC_SYM { Lex->sp_chistics.detistic= ! $1; }
+        | LANGUAGE_SYM ident
+          { Lex->sp_chistics.set_language($2); }
+        | DYNAMIC_RESULT_SETS_SYM ulong_num
+          { Lex->sp_chistics.result_sets= (uint) MY_MIN($2, UINT_MAX32); }
+        ;
+
+/* The body of a routine in a language which is provided by a plugin */
+sp_external_body:
+          EXTERNAL_SYM NAME_SYM TEXT_STRING
+          {
+            if (unlikely(Lex->sp_body_external(thd, $3)))
+              MYSQL_YYABORT;
+          }
         ;
 
 sp_suid:
@@ -16925,6 +16941,7 @@ keyword_func_sp_var_and_label:
         | EXPORT_SYM
         | EXTENDED_SYM
         | EXTENT_SIZE_SYM
+        | EXTERNAL_SYM
         | ENABLE_SYM
         | ENDS_SYM
         | ENGINE_SYM
@@ -19567,7 +19584,7 @@ sf_c_chistics_and_body_standalone:
             Lex->sphead->set_c_chistics(Lex->sp_chistics);
             Lex->sphead->set_body_start(thd, YYLIP->get_cpp_tok_start());
           }
-          sp_proc_stmt_in_returns_clause force_lookahead
+          sf_body_standalone force_lookahead
           {
             if (unlikely(Lex->sp_body_finalize_function(thd)))
               MYSQL_YYABORT;
@@ -19588,11 +19605,21 @@ sp_tail_standalone:
             Lex->sphead->set_c_chistics(Lex->sp_chistics);
             Lex->sphead->set_body_start(thd, YYLIP->get_cpp_tok_start());
           }
-          sp_proc_stmt force_lookahead
+          sp_body_standalone force_lookahead
           {
             if (unlikely(Lex->sp_body_finalize_procedure(thd)))
               MYSQL_YYABORT;
           }
+        ;
+
+sf_body_standalone:
+          sp_proc_stmt_in_returns_clause
+        | sp_external_body
+        ;
+
+sp_body_standalone:
+          sp_proc_stmt
+        | sp_external_body
         ;
 
 
@@ -20484,7 +20511,7 @@ sf_c_chistics_and_body_standalone:
             lex->sphead->set_c_chistics(lex->sp_chistics);
             lex->sphead->set_body_start(thd, YYLIP->get_cpp_tok_start());
           }
-          sp_tail_is sp_body force_lookahead
+          sp_body_standalone force_lookahead
           {
             if (unlikely(Lex->sp_body_finalize_function(thd)))
               MYSQL_YYABORT;
@@ -20505,13 +20532,17 @@ sp_tail_standalone:
             Lex->sphead->set_c_chistics(Lex->sp_chistics);
             Lex->sphead->set_body_start(thd, YYLIP->get_cpp_tok_start());
           }
-          sp_tail_is
-          sp_body
+          sp_body_standalone
           opt_trailing_sp_name
           {
-            if (unlikely(Lex->sp_body_finalize_procedure_standalone(thd, $8)))
+            if (unlikely(Lex->sp_body_finalize_procedure_standalone(thd, $7)))
               MYSQL_YYABORT;
           }
+        ;
+
+sp_body_standalone:
+          sp_tail_is sp_body { }
+        | sp_external_body
         ;
 
 %endif ORACLE

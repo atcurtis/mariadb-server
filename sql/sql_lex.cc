@@ -27,6 +27,7 @@
 #include <m_ctype.h>
 #include <hash.h>
 #include "sp_head.h"
+#include "sp_external.h"
 #include "sp.h"
 #include "sp_instr.h"                          // class sp_instr, ...
 #include "sql_select.h"
@@ -1915,6 +1916,24 @@ int ORAlex(YYSTYPE *yylval, THD *thd)
 }
 
 
+/*
+  Check whether the word is next, after optional white space. If it is, return
+  the position after it.
+*/
+
+static const char *skip_space_and_word(CHARSET_INFO *cs, const char *ptr,
+                                       const char *end, const LEX_CSTRING &word)
+{
+  while (ptr < end && my_isspace(cs, *ptr))
+    ptr++;
+  if ((size_t) (end - ptr) < word.length ||
+      strncasecmp(ptr, word.str, word.length))
+    return NULL;
+  ptr+= word.length;
+  return ptr < end && cs->ident_map[(uchar) *ptr] ? NULL : ptr;
+}
+
+
 int Lex_input_stream::lex_token(YYSTYPE *yylval, THD *thd)
 {
   int token;
@@ -1985,6 +2004,28 @@ int Lex_input_stream::lex_token(YYSTYPE *yylval, THD *thd)
       return FOR_SYM;
     }
     break;
+  case DYNAMIC_SYM:
+  {
+    /*
+      DYNAMIC can also be a label or a variable at the start of the body of
+      a routine. The three words DYNAMIC RESULT SETS can not be anything else.
+      With IGNORE_SPACE the white space after DYNAMIC was already skipped.
+    */
+    CHARSET_INFO *cs= thd->charset();
+    const char *end= get_end_of_query();
+    const char *ptr= skip_space_and_word(cs, get_ptr(), end,
+                                         {STRING_WITH_LEN("RESULT")});
+    if (ptr && skip_space_and_word(cs, ptr, end, {STRING_WITH_LEN("SETS")}))
+    {
+      for (uint i= 0; i < 2; i++)
+      {
+        token= lex_one_token(yylval, thd);
+        add_digest_token(token, yylval);
+      }
+      return DYNAMIC_RESULT_SETS_SYM;
+    }
+    break;
+  }
   case VALUES:
     if (curr_sel &&
         (curr_sel->parsing_place == BEFORE_OPT_LIST ||
@@ -8265,9 +8306,66 @@ bool LEX::sp_body_finalize_routine(THD *thd)
 {
   if (sphead->check_unresolved_goto())
     return true;
+  if (!(sphead->m_flags & sp_head::HAS_EXTERNAL_BODY))
+  {
+    const st_sp_chistics &chistics= sphead->chistics();
+    if (chistics.is_external() || chistics.result_sets)
+    {
+      my_error(ER_WRONG_USAGE, MYF(0),
+               chistics.is_external() ? "LANGUAGE" : "DYNAMIC RESULT SETS",
+               "an SQL routine body");
+      return true;
+    }
+  }
   sphead->set_stmt_end(thd, thd->m_parser_state->m_lip.get_cpp_tok_start());
+  if (sphead->chistics().result_sets && sphead->add_result_sets_to_body(thd))
+    return true;
   sphead->restore_thd_mem_root(thd);
   return false;
+}
+
+
+/*
+  EXTERNAL NAME 'name' instead of an SQL body.
+
+  Whether the language exists is checked only when the routine is created:
+  after that it must be possible to load, show and drop the routine without
+  its plugin.
+*/
+
+bool LEX::sp_body_external(THD *thd, const LEX_CSTRING &text)
+{
+  const st_sp_chistics &chistics= sphead->chistics();
+  sp_instr *instr;
+  LEX_CSTRING name;
+
+  /* Not system_charset_info, which would replace 4 byte characters with '?' */
+  if (thd->convert_string(&name, &my_charset_utf8mb4_general_ci,
+                          text.str, text.length, thd->charset()))
+    return true;
+
+  if (!chistics.is_external())
+  {
+    my_error(ER_WRONG_USAGE, MYF(0), "EXTERNAL NAME", "LANGUAGE SQL");
+    return true;
+  }
+  if (sphead->m_handler->type() == SP_TYPE_FUNCTION)
+  {
+    if (chistics.result_sets)
+    {
+      my_error(ER_WRONG_USAGE, MYF(0), "DYNAMIC RESULT SETS", "FUNCTION");
+      return true;
+    }
+    sphead->m_flags|= sp_head::HAS_RETURN;
+  }
+  else if (chistics.result_sets)
+    sphead->m_flags|= sp_head::MULTI_RESULTS;
+  sphead->m_flags|= sp_head::HAS_EXTERNAL_BODY;
+
+  instr= new (thd->mem_root) sp_instr_external(sphead->instructions(), spcont,
+                                               name, chistics.language,
+                                               chistics.result_sets);
+  return instr == NULL || sphead->add_instr(instr);
 }
 
 

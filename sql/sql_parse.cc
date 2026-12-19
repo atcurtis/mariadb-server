@@ -76,6 +76,7 @@
 #include "sql_digest.h"
 
 #include "sp_head.h"
+#include "sp_external.h"
 #include "sp.h"
 #include "sp_cache.h"
 #include "events.h"
@@ -3109,6 +3110,9 @@ mysql_create_routine(THD *thd, LEX *lex)
 
   if (check_access(thd, CREATE_PROC_ACL, lex->sphead->m_db.str,
                    NULL, NULL, 0, 0))
+    return true;
+
+  if (check_external_routine_create(thd, lex->sphead->chistics()))
     return true;
 
   /* Checking the drop permissions if CREATE OR REPLACE is used */

@@ -1,0 +1,53 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# Code in an external language runs inside the server: SUPER is needed
+# to create or alter a routine, as well as the usual privileges
+#
+CREATE PROCEDURE test.ext() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE PROCEDURE test.ext2() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE USER maker@localhost;
+GRANT CREATE ROUTINE, ALTER ROUTINE, EXECUTE ON test.* TO maker@localhost;
+connect  maker,localhost,maker,,test;
+CREATE PROCEDURE test.new1() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR 42000: Access denied; you need (at least one of) the SUPER privilege(s) for this operation
+CREATE OR REPLACE PROCEDURE test.ext() LANGUAGE Deep_Thought EXTERNAL NAME 'other';
+ERROR 42000: Access denied; you need (at least one of) the SUPER privilege(s) for this operation
+ALTER PROCEDURE test.ext SQL SECURITY INVOKER;
+ERROR 42000: Access denied; you need (at least one of) the SUPER privilege(s) for this operation
+# It is not told which languages exist
+CREATE PROCEDURE test.new1() LANGUAGE NoSuch EXTERNAL NAME 'compute';
+ERROR 42000: Access denied; you need (at least one of) the SUPER privilege(s) for this operation
+# SQL routines are as before
+CREATE PROCEDURE test.new1() SELECT 1;
+CREATE OR REPLACE PROCEDURE test.new1() SELECT 2;
+ALTER PROCEDURE test.new1 SQL SECURITY INVOKER;
+DROP PROCEDURE test.new1;
+# Removing an external routine needs nothing more
+DROP PROCEDURE test.ext2;
+disconnect maker;
+connection default;
+# Nothing was changed
+SHOW CREATE PROCEDURE test.ext;
+Procedure	ext
+sql_mode	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION
+Create Procedure	CREATE DEFINER=`root`@`localhost` PROCEDURE `ext`()
+    LANGUAGE `Deep_Thought`
+EXTERNAL NAME 'compute'
+character_set_client	latin1
+collation_connection	latin1_swedish_ci
+Database Collation	utf8mb4_uca1400_ai_ci
+ALTER PROCEDURE test.ext SQL SECURITY INVOKER;
+SELECT security_type FROM mysql.proc WHERE name='ext';
+security_type
+INVOKER
+# SUPER alone is not enough
+CREATE USER super@localhost;
+GRANT SUPER ON *.* TO super@localhost;
+connect  super,localhost,super,,"*NO-ONE*";
+CREATE PROCEDURE test.new1() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR 42000: Access denied for user 'super'@'localhost' to database 'test'
+disconnect super;
+connection default;
+DROP PROCEDURE test.ext;
+DROP USER maker@localhost, super@localhost;
+UNINSTALL PLUGIN Deep_Thought;

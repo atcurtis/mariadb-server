@@ -1,0 +1,260 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# The definition survives SHOW CREATE and a reload
+#
+CREATE PROCEDURE test.UltimateAnswer() 
+DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE DEFINER=`root`@`localhost` PROCEDURE `UltimateAnswer`()
+    LANGUAGE `Deep_Thought`
+DYNAMIC RESULT SETS 1 EXTERNAL NAME 'compute'
+SELECT language, body, body_utf8 FROM mysql.proc WHERE db='test';
+language	body	body_utf8
+Deep_Thought	DYNAMIC RESULT SETS 1 EXTERNAL NAME 'compute'	DYNAMIC RESULT SETS 1 EXTERNAL NAME 'compute'
+DROP PROCEDURE test.UltimateAnswer;
+same after reload: 1
+DROP PROCEDURE test.UltimateAnswer;
+# The lexer skips white space differently in these modes
+SET @old_mode= @@sql_mode;
+SET sql_mode= 'IGNORE_SPACE';
+CREATE PROCEDURE test.p1() DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE DEFINER=`root`@`localhost` PROCEDURE `p1`()
+    LANGUAGE `Deep_Thought`
+DYNAMIC RESULT SETS 1 EXTERNAL NAME 'compute'
+DROP PROCEDURE test.p1;
+DROP PROCEDURE test.p1;
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought dynamic  result
+sets 1 EXTERNAL NAME 'compute';
+DROP PROCEDURE test.p1;
+SET sql_mode= 'ANSI';
+CREATE PROCEDURE test.p1() DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE DEFINER="root"@"localhost" PROCEDURE "p1"()
+    LANGUAGE "Deep_Thought"
+DYNAMIC RESULT SETS 1 EXTERNAL NAME 'compute'
+DROP PROCEDURE test.p1;
+DROP PROCEDURE test.p1;
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought dynamic  result
+sets 1 EXTERNAL NAME 'compute';
+DROP PROCEDURE test.p1;
+SET sql_mode= 'ORACLE';
+CREATE PROCEDURE test.p1() DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE DEFINER="root"@"localhost" PROCEDURE "p1"()
+    LANGUAGE "Deep_Thought"
+DYNAMIC RESULT SETS 1 EXTERNAL NAME 'compute'
+DROP PROCEDURE test.p1;
+DROP PROCEDURE test.p1;
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought dynamic  result
+sets 1 EXTERNAL NAME 'compute';
+DROP PROCEDURE test.p1;
+SET sql_mode= @old_mode;
+# The plugin gets the whole name. A message of the server ends before a
+# 4 byte character, a name which was converted would have a '?' there
+SET NAMES utf8mb4;
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought EXTERNAL NAME 'grün 🐬';
+DROP PROCEDURE test.p1;
+SET NAMES latin1;
+# A name with quotes and backslashes
+CREATE FUNCTION test.f1(a INT) RETURNS INT NO SQL DETERMINISTIC
+LANGUAGE Deep_Thought COMMENT 'c' EXTERNAL NAME 'it''s a \\ "test"';
+SET @old_mode= @@sql_mode;
+SET sql_mode= 'NO_BACKSLASH_ESCAPES';
+CREATE FUNCTION test.f2(a INT) RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'it''s a \ "test"';
+SET sql_mode= 'ORACLE';
+CREATE FUNCTION test.f3(a INT) RETURN INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE PROCEDURE test.p3
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SET sql_mode= @old_mode;
+SHOW CREATE FUNCTION test.f1;
+Function	f1
+sql_mode	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION
+Create Function	CREATE DEFINER=`root`@`localhost` FUNCTION `f1`(a INT) RETURNS int(11)
+    LANGUAGE `Deep_Thought`
+    NO SQL
+    DETERMINISTIC
+    COMMENT 'c'
+EXTERNAL NAME 'it''s a \\ "test"'
+character_set_client	latin1
+collation_connection	latin1_swedish_ci
+Database Collation	utf8mb4_uca1400_ai_ci
+SHOW CREATE FUNCTION test.f2;
+Function	f2
+sql_mode	NO_BACKSLASH_ESCAPES
+Create Function	CREATE DEFINER=`root`@`localhost` FUNCTION `f2`(a INT) RETURNS int(11)
+    LANGUAGE `Deep_Thought`
+EXTERNAL NAME 'it''s a \ "test"'
+character_set_client	latin1
+collation_connection	latin1_swedish_ci
+Database Collation	utf8mb4_uca1400_ai_ci
+SHOW CREATE FUNCTION test.f3;
+Function	f3
+sql_mode	PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ORACLE,NO_KEY_OPTIONS,NO_TABLE_OPTIONS,NO_FIELD_OPTIONS,NO_AUTO_CREATE_USER,SIMULTANEOUS_ASSIGNMENT
+Create Function	CREATE DEFINER="root"@"localhost" FUNCTION "f3"(a INT) RETURN int(11)
+    LANGUAGE "Deep_Thought"
+EXTERNAL NAME 'answer'
+character_set_client	latin1
+collation_connection	latin1_swedish_ci
+Database Collation	utf8mb4_uca1400_ai_ci
+SHOW CREATE PROCEDURE test.p3;
+Procedure	p3
+sql_mode	PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ORACLE,NO_KEY_OPTIONS,NO_TABLE_OPTIONS,NO_FIELD_OPTIONS,NO_AUTO_CREATE_USER,SIMULTANEOUS_ASSIGNMENT
+Create Procedure	CREATE DEFINER="root"@"localhost" PROCEDURE "p3"()
+    LANGUAGE "Deep_Thought"
+EXTERNAL NAME 'compute'
+character_set_client	latin1
+collation_connection	latin1_swedish_ci
+Database Collation	utf8mb4_uca1400_ai_ci
+SELECT ROUTINE_NAME, ROUTINE_BODY, EXTERNAL_NAME, EXTERNAL_LANGUAGE, PARAMETER_STYLE
+FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA='test'
+  ORDER BY ROUTINE_NAME;
+ROUTINE_NAME	ROUTINE_BODY	EXTERNAL_NAME	EXTERNAL_LANGUAGE	PARAMETER_STYLE
+f1	EXTERNAL	NULL	Deep_Thought	SQL
+f2	EXTERNAL	NULL	Deep_Thought	SQL
+f3	EXTERNAL	NULL	Deep_Thought	SQL
+p3	EXTERNAL	NULL	Deep_Thought	SQL
+#
+# SHOW CREATE and DROP work without the plugin
+#
+UNINSTALL PLUGIN Deep_Thought;
+connect  con1,localhost,root,,;
+SHOW CREATE FUNCTION test.f1;
+Function	f1
+sql_mode	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION
+Create Function	CREATE DEFINER=`root`@`localhost` FUNCTION `f1`(a INT) RETURNS int(11)
+    LANGUAGE `Deep_Thought`
+    NO SQL
+    DETERMINISTIC
+    COMMENT 'c'
+EXTERNAL NAME 'it''s a \\ "test"'
+character_set_client	latin1
+collation_connection	latin1_swedish_ci
+Database Collation	utf8mb4_uca1400_ai_ci
+DROP FUNCTION test.f1;
+DROP FUNCTION test.f2;
+DROP FUNCTION test.f3;
+DROP PROCEDURE test.p3;
+disconnect con1;
+connection default;
+#
+# Errors
+#
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Plugin 'Deep_Thought' is not loaded
+CREATE PROCEDURE test.p1() LANGUAGE NoSuch EXTERNAL NAME 'x';
+ERROR HY000: Plugin 'NoSuch' is not loaded
+# A plugin of another type
+CREATE PROCEDURE test.p1() LANGUAGE MyISAM EXTERNAL NAME 'x';
+ERROR HY000: Plugin 'MyISAM' is not loaded
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought SELECT 1;
+ERROR HY000: Incorrect usage of LANGUAGE and an SQL routine body
+CREATE FUNCTION test.p1() RETURNS INT LANGUAGE Deep_Thought RETURN 1;
+ERROR HY000: Incorrect usage of LANGUAGE and an SQL routine body
+CREATE PROCEDURE test.p1() EXTERNAL NAME 'x';
+ERROR HY000: Incorrect usage of EXTERNAL NAME and LANGUAGE SQL
+CREATE PROCEDURE test.p1() LANGUAGE SQL EXTERNAL NAME 'x';
+ERROR HY000: Incorrect usage of EXTERNAL NAME and LANGUAGE SQL
+CREATE PROCEDURE test.p1() DYNAMIC RESULT SETS 1 SELECT 1;
+ERROR HY000: Incorrect usage of DYNAMIC RESULT SETS and an SQL routine body
+CREATE FUNCTION test.p1() RETURNS INT DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'x';
+ERROR HY000: Incorrect usage of DYNAMIC RESULT SETS and FUNCTION
+CREATE AGGREGATE FUNCTION test.p1(a INT) RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'x';
+ERROR HY000: Aggregate specific instruction(FETCH GROUP NEXT ROW) missing from the aggregate function
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought EXTERNAL 'x';
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near ''x'' at line 1
+BEGIN NOT ATOMIC EXTERNAL NAME 'x'; END;
+$$
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'NAME 'x'; END' at line 1
+CREATE PROCEDURE test.p1() LANGUAGE SQL SELECT 1;
+ALTER PROCEDURE test.p1 LANGUAGE Deep_Thought;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'Deep_Thought' at line 1
+ALTER PROCEDURE test.p1 LANGUAGE SQL;
+DROP PROCEDURE test.p1;
+SET sql_mode= 'ORACLE';
+CREATE PACKAGE pk LANGUAGE Deep_Thought AS PROCEDURE p1; END;
+$$
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'LANGUAGE Deep_Thought AS PROCEDURE p1; END' at line 1
+CREATE PACKAGE pk AS PROCEDURE p1; END;
+$$
+CREATE PACKAGE BODY pk AS PROCEDURE p1 LANGUAGE Deep_Thought AS BEGIN NULL; END; END;
+$$
+ERROR HY000: Incorrect usage of LANGUAGE and an SQL routine body
+DROP PACKAGE pk;
+SET sql_mode= @old_mode;
+#
+# mysql.proc has not been upgraded: nothing is lost
+#
+ALTER TABLE mysql.proc MODIFY language enum('SQL') DEFAULT 'SQL' NOT NULL;
+FLUSH TABLES;
+CREATE PROCEDURE test.p1() SELECT 'still here';
+CREATE OR REPLACE PROCEDURE test.p1()
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Cannot create stored routine `p1`. Check warnings
+SHOW WARNINGS;
+Level	Code	Message
+Warning	1105	mysql.proc does not support routines in this language. Please use mariadb-upgrade to fix this
+Error	1607	Cannot create stored routine `p1`. Check warnings
+CALL test.p1();
+still here
+still here
+DROP PROCEDURE test.p1;
+ALTER TABLE mysql.proc MODIFY language char(64) DEFAULT 'SQL' NOT NULL;
+FLUSH TABLES;
+#
+# The new words are not reserved
+#
+CREATE TABLE t1 (external INT, result INT, sets INT);
+INSERT INTO t1 VALUES (1,2,3);
+SELECT external, result, sets FROM t1 result;
+external	result	sets
+1	2	3
+SELECT 1 external, 2 name;
+external	name
+1	2
+DROP TABLE t1;
+CREATE PROCEDURE p1()
+external: BEGIN
+DECLARE external, result, sets INT DEFAULT 5;
+SET external= 1, result= 2;
+SELECT external, result, sets;
+LEAVE external;
+END;
+$$
+CALL p1();
+external	result	sets
+1	2	5
+DROP PROCEDURE p1;
+CREATE PROCEDURE p1()
+dynamic: BEGIN
+DECLARE dynamic INT DEFAULT 7;
+SELECT dynamic result;
+SELECT dynamic result FROM (SELECT 8 dynamic) result;
+LEAVE dynamic;
+END;
+$$
+CREATE OR REPLACE FUNCTION f1() RETURNS INT
+dynamic: BEGIN
+RETURN 9;
+END;
+$$
+CALL p1();
+result
+7
+result
+7
+SELECT f1();
+f1()
+9
+DROP PROCEDURE p1;
+DROP FUNCTION f1;
+CREATE PROCEDURE p1() DYNAMIC RESULT SETSX 1 SELECT 1;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'RESULT SETSX 1 SELECT 1' at line 1
+CREATE PROCEDURE p1() dynamic
+result   sets 2 LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+DROP PROCEDURE p1;
+UNINSTALL PLUGIN Deep_Thought;

@@ -32,6 +32,7 @@
 #include "my_json_writer.h"
 #include "sp_instr.h"
 #include "sp_head.h"
+#include "sp_external.h"
 #include "sp.h"
 #include "sp_pcontext.h"
 #include "sp_rcontext.h"
@@ -75,6 +76,7 @@ void init_sp_psi_keys()
   PSI_server->register_statement(category, & sp_instr_agg_cfetch::psi_info, 1);
   PSI_server->register_statement(category, & sp_instr_cursor_copy_struct::psi_info, 1);
   PSI_server->register_statement(category, & sp_instr_error::psi_info, 1);
+  PSI_server->register_statement(category, & sp_instr_external::psi_info, 1);
   PSI_server->register_statement(category, & sp_instr_set_case_expr::psi_info, 1);
   PSI_server->register_statement(category, & sp_instr_copen_by_ref::psi_info, 1);
   PSI_server->register_statement(category, & sp_instr_cclose_by_ref::psi_info, 1);
@@ -897,6 +899,35 @@ sp_head::set_stmt_end(THD *thd, const char *cpp_body_end)
 
   m_defstr= thd->strmake_lex_cstring_trim_whitespace(
                    Lex_cstring(lip->get_cpp_buf(), cpp_body_end));
+}
+
+
+/*
+  mysql.proc has no column for DYNAMIC RESULT SETS of an external routine.
+  Keep it in front of the body, where the parser finds it again.
+*/
+
+bool
+sp_head::add_result_sets_to_body(THD *thd)
+{
+  char buff[64];
+  LEX_CSTRING prefix= { buff,
+                        (size_t) my_snprintf(buff, sizeof(buff),
+                                             "DYNAMIC RESULT SETS %u ",
+                                             m_chistics.result_sets) };
+  for (LEX_CSTRING *body : { &m_body, &m_body_utf8 })
+  {
+    char *to= (char*) thd->alloc(prefix.length + body->length + 1);
+    if (!to)
+      return true;
+    memcpy(to, prefix.str, prefix.length);
+    if (body->length)
+      memcpy(to + prefix.length, body->str, body->length);
+    body->str= to;
+    body->length+= prefix.length;
+    to[body->length]= 0;
+  }
+  return false;
 }
 
 
@@ -2953,6 +2984,10 @@ sp_head::set_chistics(const st_sp_chistics &chistics)
     m_chistics.comment.str= strmake_root(mem_root,
                                          m_chistics.comment.str,
                                          m_chistics.comment.length);
+  if (m_chistics.is_external())
+    m_chistics.language.str= strmake_root(mem_root,
+                                          m_chistics.language.str,
+                                          m_chistics.language.length);
 }
 
 
@@ -2972,7 +3007,10 @@ sp_head::set_info(longlong created, longlong modified,
 {
   m_created= created;
   m_modified= modified;
+  // This one comes from the parser, not from mysql.proc
+  uint save_result_sets= m_chistics.result_sets;
   set_chistics(chistics);
+  m_chistics.result_sets= save_result_sets;
   m_sql_mode= sql_mode;
 }
 

@@ -27,6 +27,66 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
+#include "mariadb.h"
+#include "sql_priv.h"
+#include "sql_class.h"
+#include "sql_acl.h"
+#include "sql_plugin.h"
+#include "sp_head.h"
+#include "sp_external.h"
+
+
+PSI_statement_info sp_instr_external::psi_info=
+{ 0, "external", 0};
+
+
+/*
+  The code of an external routine runs inside the server, with everything
+  the server can do. Deciding what to run needs SUPER, calling it does not.
+*/
+
+bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics)
+{
+  return chistics.is_external() && check_global_access(thd, SUPER_ACL);
+}
+
+
+bool check_external_routine_create(THD *thd, const st_sp_chistics &chistics)
+{
+  if (!chistics.is_external())
+    return false;
+  if (check_external_routine_access(thd, chistics))
+    return true;
+  if (!my_plugin_lock_by_name(thd, &chistics.language, MariaDB_PSM_PLUGIN))
+  {
+    my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), chistics.language.str);
+    return true;
+  }
+  return false;
+}
+
+
+int sp_instr_external::execute(THD *thd, uint *nextp)
+{
+  DBUG_ENTER("sp_instr_external::execute");
+  my_error(ER_NOT_SUPPORTED_YET, MYF(0), "EXTERNAL NAME");
+  *nextp= m_ip+1;
+  DBUG_RETURN(-1);
+}
+
+
+void sp_instr_external::print(String *str)
+{
+  str->append(STRING_WITH_LEN("external "));
+  str->append(&m_language);
+  str->append(' ');
+  str->append(&m_name);
+}
+
+
+/* Below is the 5.5 code which has not been ported yet */
+#ifdef PSM_INLINE_SQL
+
 #include "sql_priv.h"
 #include "sql_audit.h"
 #include "sql_base.h"         // close_thread_tables et al
@@ -2948,3 +3008,5 @@ RestoreProtocol::~RestoreProtocol()
   context->thd->net= net;
   context->save_packet.swap(context->thd->packet);
 }
+
+#endif /* PSM_INLINE_SQL */

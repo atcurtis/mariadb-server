@@ -1670,8 +1670,18 @@ struct st_sp_chistics
   bool detistic;
   enum enum_sp_data_access daccess;
   enum enum_sp_aggregate_type agg_type;
+  LEX_CSTRING language;         // A PSM LANGUAGE plugin, or {NULL,0} for SQL
+  uint result_sets;             // DYNAMIC RESULT SETS, is not in mysql.proc
   void init() { bzero(this, sizeof(*this)); }
   void set(const st_sp_chistics &other) { *this= other; }
+  bool is_external() const { return language.str != NULL; }
+  void set_language(const LEX_CSTRING &name)
+  {
+    if (name.length == 3 && !strncasecmp(name.str, "SQL", 3))
+      language= null_clex_str;
+    else
+      language= name;
+  }
   bool read_from_mysql_proc_row(THD *thd, TABLE *table);
 };
 
@@ -4000,6 +4010,7 @@ public:
                                      const Sp_handler *sph,
                                      enum_sp_aggregate_type agg_type);
   bool sp_body_finalize_routine(THD *);
+  bool sp_body_external(THD *, const LEX_CSTRING &text);
   bool sp_body_finalize_trigger(THD *);
   bool sp_body_finalize_event(THD *);
   bool sp_body_finalize_function(THD *);

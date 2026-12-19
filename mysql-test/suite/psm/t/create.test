@@ -1,0 +1,209 @@
+--source suite/psm/include/have_deep_thought.inc
+--enable_prepare_warnings
+
+--echo #
+--echo # The definition survives SHOW CREATE and a reload
+--echo #
+
+CREATE PROCEDURE test.UltimateAnswer() 
+    DYNAMIC RESULT SETS 1
+	LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+let $def= query_get_value(SHOW CREATE PROCEDURE test.UltimateAnswer, Create Procedure, 1);
+echo $def;
+SELECT language, body, body_utf8 FROM mysql.proc WHERE db='test';
+DROP PROCEDURE test.UltimateAnswer;
+--disable_query_log
+eval $def;
+--enable_query_log
+let $def2= query_get_value(SHOW CREATE PROCEDURE test.UltimateAnswer, Create Procedure, 1);
+--let $assert_same= `SELECT "$def" = "$def2"`
+echo same after reload: $assert_same;
+DROP PROCEDURE test.UltimateAnswer;
+
+--echo # The lexer skips white space differently in these modes
+SET @old_mode= @@sql_mode;
+let $n= 1;
+while ($n <= 3)
+{
+  let $mode= `SELECT ELT($n, 'IGNORE_SPACE', 'ANSI', 'ORACLE')`;
+  eval SET sql_mode= '$mode';
+  CREATE PROCEDURE test.p1() DYNAMIC RESULT SETS 1
+    LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+  let $def= query_get_value(SHOW CREATE PROCEDURE test.p1, Create Procedure, 1);
+  echo $def;
+  DROP PROCEDURE test.p1;
+  --disable_query_log
+  eval $def;
+  --enable_query_log
+  DROP PROCEDURE test.p1;
+  CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought dynamic  result
+    sets 1 EXTERNAL NAME 'compute';
+  DROP PROCEDURE test.p1;
+  inc $n;
+}
+SET sql_mode= @old_mode;
+
+--echo # The plugin gets the whole name. A message of the server ends before a
+--echo # 4 byte character, a name which was converted would have a '?' there
+SET NAMES utf8mb4;
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought EXTERNAL NAME 'grün 🐬';
+DROP PROCEDURE test.p1;
+SET NAMES latin1;
+
+--echo # A name with quotes and backslashes
+CREATE FUNCTION test.f1(a INT) RETURNS INT NO SQL DETERMINISTIC
+  LANGUAGE Deep_Thought COMMENT 'c' EXTERNAL NAME 'it''s a \\ "test"';
+SET @old_mode= @@sql_mode;
+SET sql_mode= 'NO_BACKSLASH_ESCAPES';
+CREATE FUNCTION test.f2(a INT) RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'it''s a \ "test"';
+SET sql_mode= 'ORACLE';
+CREATE FUNCTION test.f3(a INT) RETURN INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE PROCEDURE test.p3
+  LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SET sql_mode= @old_mode;
+--vertical_results
+SHOW CREATE FUNCTION test.f1;
+SHOW CREATE FUNCTION test.f2;
+SHOW CREATE FUNCTION test.f3;
+SHOW CREATE PROCEDURE test.p3;
+--horizontal_results
+
+SELECT ROUTINE_NAME, ROUTINE_BODY, EXTERNAL_NAME, EXTERNAL_LANGUAGE, PARAMETER_STYLE
+  FROM INFORMATION_SCHEMA.ROUTINES WHERE ROUTINE_SCHEMA='test'
+  ORDER BY ROUTINE_NAME;
+
+--echo #
+--echo # SHOW CREATE and DROP work without the plugin
+--echo #
+UNINSTALL PLUGIN Deep_Thought;
+connect (con1,localhost,root,,);
+--vertical_results
+SHOW CREATE FUNCTION test.f1;
+--horizontal_results
+DROP FUNCTION test.f1;
+DROP FUNCTION test.f2;
+DROP FUNCTION test.f3;
+DROP PROCEDURE test.p3;
+disconnect con1;
+connection default;
+
+--echo #
+--echo # Errors
+--echo #
+--error ER_PLUGIN_IS_NOT_LOADED
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+--disable_query_log
+--source suite/psm/include/have_deep_thought.inc
+--enable_query_log
+--error ER_PLUGIN_IS_NOT_LOADED
+CREATE PROCEDURE test.p1() LANGUAGE NoSuch EXTERNAL NAME 'x';
+--echo # A plugin of another type
+--error ER_PLUGIN_IS_NOT_LOADED
+CREATE PROCEDURE test.p1() LANGUAGE MyISAM EXTERNAL NAME 'x';
+--error ER_WRONG_USAGE
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought SELECT 1;
+--error ER_WRONG_USAGE
+CREATE FUNCTION test.p1() RETURNS INT LANGUAGE Deep_Thought RETURN 1;
+--error ER_WRONG_USAGE
+CREATE PROCEDURE test.p1() EXTERNAL NAME 'x';
+--error ER_WRONG_USAGE
+CREATE PROCEDURE test.p1() LANGUAGE SQL EXTERNAL NAME 'x';
+--error ER_WRONG_USAGE
+CREATE PROCEDURE test.p1() DYNAMIC RESULT SETS 1 SELECT 1;
+--error ER_WRONG_USAGE
+CREATE FUNCTION test.p1() RETURNS INT DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'x';
+--error ER_INVALID_AGGREGATE_FUNCTION
+CREATE AGGREGATE FUNCTION test.p1(a INT) RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'x';
+--error ER_PARSE_ERROR
+CREATE PROCEDURE test.p1() LANGUAGE Deep_Thought EXTERNAL 'x';
+--delimiter $$
+--error ER_PARSE_ERROR
+BEGIN NOT ATOMIC EXTERNAL NAME 'x'; END;
+$$
+--delimiter ;
+
+CREATE PROCEDURE test.p1() LANGUAGE SQL SELECT 1;
+--error ER_PARSE_ERROR
+ALTER PROCEDURE test.p1 LANGUAGE Deep_Thought;
+ALTER PROCEDURE test.p1 LANGUAGE SQL;
+DROP PROCEDURE test.p1;
+
+SET sql_mode= 'ORACLE';
+--delimiter $$
+--error ER_PARSE_ERROR
+CREATE PACKAGE pk LANGUAGE Deep_Thought AS PROCEDURE p1; END;
+$$
+CREATE PACKAGE pk AS PROCEDURE p1; END;
+$$
+--error ER_WRONG_USAGE
+CREATE PACKAGE BODY pk AS PROCEDURE p1 LANGUAGE Deep_Thought AS BEGIN NULL; END; END;
+$$
+--delimiter ;
+DROP PACKAGE pk;
+SET sql_mode= @old_mode;
+
+--echo #
+--echo # mysql.proc has not been upgraded: nothing is lost
+--echo #
+ALTER TABLE mysql.proc MODIFY language enum('SQL') DEFAULT 'SQL' NOT NULL;
+FLUSH TABLES;
+CREATE PROCEDURE test.p1() SELECT 'still here';
+--error ER_CANT_CREATE_SROUTINE
+CREATE OR REPLACE PROCEDURE test.p1()
+  LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SHOW WARNINGS;
+CALL test.p1();
+DROP PROCEDURE test.p1;
+ALTER TABLE mysql.proc MODIFY language char(64) DEFAULT 'SQL' NOT NULL;
+FLUSH TABLES;
+
+--echo #
+--echo # The new words are not reserved
+--echo #
+CREATE TABLE t1 (external INT, result INT, sets INT);
+INSERT INTO t1 VALUES (1,2,3);
+SELECT external, result, sets FROM t1 result;
+SELECT 1 external, 2 name;
+DROP TABLE t1;
+--delimiter $$
+CREATE PROCEDURE p1()
+external: BEGIN
+  DECLARE external, result, sets INT DEFAULT 5;
+  SET external= 1, result= 2;
+  SELECT external, result, sets;
+  LEAVE external;
+END;
+$$
+--delimiter ;
+CALL p1();
+DROP PROCEDURE p1;
+--delimiter $$
+CREATE PROCEDURE p1()
+dynamic: BEGIN
+  DECLARE dynamic INT DEFAULT 7;
+  SELECT dynamic result;
+  SELECT dynamic result FROM (SELECT 8 dynamic) result;
+  LEAVE dynamic;
+END;
+$$
+CREATE OR REPLACE FUNCTION f1() RETURNS INT
+dynamic: BEGIN
+  RETURN 9;
+END;
+$$
+--delimiter ;
+CALL p1();
+SELECT f1();
+DROP PROCEDURE p1;
+DROP FUNCTION f1;
+--error ER_PARSE_ERROR
+CREATE PROCEDURE p1() DYNAMIC RESULT SETSX 1 SELECT 1;
+CREATE PROCEDURE p1() dynamic
+	result   sets 2 LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+DROP PROCEDURE p1;
+
+UNINSTALL PLUGIN Deep_Thought;

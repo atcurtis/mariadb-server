@@ -1,0 +1,53 @@
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # Code in an external language runs inside the server: SUPER is needed
+--echo # to create or alter a routine, as well as the usual privileges
+--echo #
+
+CREATE PROCEDURE test.ext() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE PROCEDURE test.ext2() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE USER maker@localhost;
+GRANT CREATE ROUTINE, ALTER ROUTINE, EXECUTE ON test.* TO maker@localhost;
+
+connect (maker,localhost,maker,,test);
+--error ER_SPECIFIC_ACCESS_DENIED_ERROR
+CREATE PROCEDURE test.new1() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+--error ER_SPECIFIC_ACCESS_DENIED_ERROR
+CREATE OR REPLACE PROCEDURE test.ext() LANGUAGE Deep_Thought EXTERNAL NAME 'other';
+--error ER_SPECIFIC_ACCESS_DENIED_ERROR
+ALTER PROCEDURE test.ext SQL SECURITY INVOKER;
+--echo # It is not told which languages exist
+--error ER_SPECIFIC_ACCESS_DENIED_ERROR
+CREATE PROCEDURE test.new1() LANGUAGE NoSuch EXTERNAL NAME 'compute';
+
+--echo # SQL routines are as before
+CREATE PROCEDURE test.new1() SELECT 1;
+CREATE OR REPLACE PROCEDURE test.new1() SELECT 2;
+ALTER PROCEDURE test.new1 SQL SECURITY INVOKER;
+DROP PROCEDURE test.new1;
+
+--echo # Removing an external routine needs nothing more
+DROP PROCEDURE test.ext2;
+disconnect maker;
+connection default;
+
+--echo # Nothing was changed
+--vertical_results
+SHOW CREATE PROCEDURE test.ext;
+--horizontal_results
+ALTER PROCEDURE test.ext SQL SECURITY INVOKER;
+SELECT security_type FROM mysql.proc WHERE name='ext';
+
+--echo # SUPER alone is not enough
+CREATE USER super@localhost;
+GRANT SUPER ON *.* TO super@localhost;
+connect (super,localhost,super,,"*NO-ONE*");
+--error ER_DBACCESS_DENIED_ERROR
+CREATE PROCEDURE test.new1() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+disconnect super;
+connection default;
+
+DROP PROCEDURE test.ext;
+DROP USER maker@localhost, super@localhost;
+UNINSTALL PLUGIN Deep_Thought;
