@@ -1,0 +1,651 @@
+SET NAMES utf8mb4;
+#
+# What is sent for each type
+#
+# TINYINT
+SELECT test.f(-5) AS sent;
+sent
+int -5
+DROP FUNCTION test.f;
+# BOOLEAN
+SELECT test.f(TRUE) AS sent;
+sent
+int 1
+DROP FUNCTION test.f;
+# INT
+SELECT test.f(-2147483648) AS sent;
+sent
+int -2147483648
+DROP FUNCTION test.f;
+# INT UNSIGNED
+SELECT test.f(5) AS sent;
+sent
+int 5
+DROP FUNCTION test.f;
+# INT UNSIGNED
+SELECT test.f(4294967295) AS sent;
+sent
+i8 4294967295
+DROP FUNCTION test.f;
+# BIGINT
+SELECT test.f(-9223372036854775808) AS sent;
+sent
+i8 -9223372036854775808
+DROP FUNCTION test.f;
+# BIGINT UNSIGNED
+SELECT test.f(9223372036854775807) AS sent;
+sent
+i8 9223372036854775807
+DROP FUNCTION test.f;
+# DOUBLE
+SELECT test.f(1.5) AS sent;
+sent
+double 1.5
+DROP FUNCTION test.f;
+# FLOAT
+SELECT test.f(0.25) AS sent;
+sent
+double 0.25
+DROP FUNCTION test.f;
+# DECIMAL(30,10)
+SELECT test.f(12345678901234567890.0123456789) AS sent;
+sent
+str 12345678901234567890.0123456789
+DROP FUNCTION test.f;
+# BIT(10)
+SELECT test.f(b'1000000001') AS sent;
+sent
+base64 0201
+DROP FUNCTION test.f;
+# YEAR
+SELECT test.f(1979) AS sent;
+sent
+int 1979
+DROP FUNCTION test.f;
+# DATE
+SELECT test.f('1979-10-12') AS sent;
+sent
+dateTime 19791012T00:00:00
+DROP FUNCTION test.f;
+# TIME(3)
+SELECT test.f('-25:14:15.678') AS sent;
+sent
+str -25:14:15.678
+DROP FUNCTION test.f;
+# DATETIME(6)
+SELECT test.f('1979-10-12 13:14:15.678901') AS sent;
+sent
+dateTime 19791012T13:14:15
+DROP FUNCTION test.f;
+# TIMESTAMP
+SELECT test.f('1979-10-12 13:14:15') AS sent;
+sent
+dateTime 19791012T13:14:15
+DROP FUNCTION test.f;
+# VARCHAR(20) CHARACTER SET latin1
+SELECT test.f('grün') AS sent;
+sent
+str grün
+DROP FUNCTION test.f;
+# VARCHAR(20) CHARACTER SET utf8mb4
+SELECT test.f('<&> grün €') AS sent;
+sent
+str <&> grün €
+DROP FUNCTION test.f;
+# CHAR(5) CHARACTER SET utf16
+SELECT test.f('ab') AS sent;
+sent
+str ab
+DROP FUNCTION test.f;
+# ENUM('x','y')
+SELECT test.f('y') AS sent;
+sent
+str y
+DROP FUNCTION test.f;
+# LONGTEXT
+SELECT test.f(REPEAT('ü', 10000)) AS sent;
+sent
+str of 10000, üüüüü
+DROP FUNCTION test.f;
+# VARBINARY(9)
+SELECT test.f(x'00FF') AS sent;
+sent
+base64 00ff
+DROP FUNCTION test.f;
+# BLOB
+SELECT test.f(x'0041FF') AS sent;
+sent
+base64 0041ff
+DROP FUNCTION test.f;
+# INT
+SELECT test.f(NULL) AS sent;
+sent
+NoneType None
+DROP FUNCTION test.f;
+# What can not be sent
+# BIGINT UNSIGNED
+SELECT test.f(18446744073709551615) AS sent;
+ERROR HY000: Error when executing command XMLRPC: the integer is too large
+DROP FUNCTION test.f;
+SET sql_mode= DEFAULT;
+# DATE
+SELECT test.f('0000-00-00') AS sent;
+ERROR HY000: Error when executing command XMLRPC: not a full date
+DROP FUNCTION test.f;
+SET sql_mode= DEFAULT;
+# DATETIME
+SELECT test.f('1979-10-00 00:00:00') AS sent;
+ERROR HY000: Error when executing command XMLRPC: not a full date
+DROP FUNCTION test.f;
+SET sql_mode= DEFAULT;
+# TEXT
+SELECT test.f(CHAR(1 USING latin1)) AS sent;
+ERROR HY000: Error when executing command XMLRPC: XML does not allow the character 0x01, send it as BLOB
+DROP FUNCTION test.f;
+SET sql_mode= DEFAULT;
+# TEXT
+SELECT test.f(CONCAT('a', CHAR(0 USING latin1), 'b')) AS sent;
+ERROR HY000: Error when executing command XMLRPC: XML does not allow the character 0x00, send it as BLOB
+DROP FUNCTION test.f;
+SET sql_mode= DEFAULT;
+#
+# There and back
+#
+# INT
+SELECT test.f(-5) <=> -5 AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# BIGINT
+SELECT test.f(2147483647) <=> 2147483647 AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# DOUBLE
+SELECT test.f(-1.5e300) <=> -1.5e300 AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# DECIMAL(30,10)
+SELECT test.f(12345678901234567890.0123456789) <=> 12345678901234567890.0123456789 AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# DATE
+SELECT test.f('1979-10-12') <=> '1979-10-12' AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# DATETIME
+SELECT test.f('1979-10-12 13:14:15') <=> '1979-10-12 13:14:15' AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# TIME
+SELECT test.f('-25:14:15') <=> '-25:14:15' AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# LONGTEXT CHARACTER SET utf8mb4
+SELECT test.f(CONCAT(REPEAT('🐬', 5000), '<&>]]>
+
+	 ')) <=> CONCAT(REPEAT('🐬', 5000), '<&>]]>
+
+	 ') AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# LONGBLOB
+SELECT test.f(REPEAT(x'00FF41', 5000)) <=> REPEAT(x'00FF41', 5000) AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# BIT(10)
+SELECT test.f(b'1000000001') <=> b'1000000001' AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# DOUBLE
+SELECT test.f(1.7976931348623157e308) <=> 1.7976931348623157e308 AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# DOUBLE
+SELECT test.f(2.2250738585072014e-308/3) <=> 2.2250738585072014e-308/3 AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+# TEXT CHARACTER SET latin1
+SELECT test.f(REPEAT('€', 1000)) <=> REPEAT('€', 1000) AS same, test.f(NULL);
+same	test.f(NULL)
+1	NULL
+DROP FUNCTION test.f;
+#
+# Functions
+#
+CREATE FUNCTION test.cnt(a INT, b TEXT, c DATE) RETURNS INT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.count';
+SELECT test.cnt(1, 'x', NULL);
+test.cnt(1, 'x', NULL)
+3
+DROP FUNCTION test.cnt;
+CREATE FUNCTION test.get_value(a TEXT) RETURNS BIGINT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.get';
+SELECT test.get_value('i8_one');
+test.get_value('i8_one')
+9007199254740993
+# Only a procedure can have a result set
+SELECT test.get_value('scalars');
+ERROR 0A000: Not allowed to return a result set from a function
+SELECT test.get_value('row');
+ERROR 0A000: Not allowed to return a result set from a function
+# With nothing to send as a result set
+SELECT test.get_value('empty_array');
+ERROR 0A000: Not allowed to return a result set from a function
+SELECT test.get_value('empty_struct');
+ERROR HY000: Error when executing command XMLRPC: the result is empty
+DROP FUNCTION test.get_value;
+#
+# Result sets
+#
+CREATE PROCEDURE test.get_value(a TEXT) NO SQL DYNAMIC RESULT SETS 1
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.get';
+CALL test.get_value('scalars');
+ARRAY
+3
+1
+2
+CALL test.get_value('mixed');
+ARRAY
+1
+two
+3.5
+NULL
+1
+CALL test.get_value('numbers');
+ARRAY
+1
+2.5
+NULL
+CALL test.get_value('dates');
+ARRAY
+1979-10-12 13:14:15
+NULL
+ARRAY
+0x00FF01
+0x74657874
+CALL test.get_value('nulls');
+ARRAY
+NULL
+NULL
+CALL test.get_value('rows');
+id	name	born	heads
+1	Arthur	1979-10-12 13:14:15	NULL
+2	Zaphod ü	NULL	2
+NULL	NULL	NULL	NULL
+CALL test.get_value('row');
+id	pi	yes	none	bin
+42	3.25	1	NULL	abc
+CALL test.get_value('columns');
+a	b	c
+1	x	NULL
+2	NULL	NULL
+3	NULL	NULL
+CALL test.get_value('some_arrays');
+a	b
+NULL	x
+CALL test.get_value('nested');
+id	list
+1	NULL
+CALL test.get_value('nested_rows');
+id	more
+1	NULL
+2	text
+CALL test.get_value('array_in_array');
+ARRAY
+NULL
+NULL
+CALL test.get_value('empty_array');
+ARRAY
+CALL test.get_value('empty_struct');
+CALL test.get_value('empty_name');
+
+1
+CALL test.get_value('i8');
+ARRAY
+9007199254740993
+-9223372036854775808
+CALL test.get_value('dolphin');
+ARRAY
+🐬
+a	b
+c
+CALL test.get_value('no_first');
+a	b
+NULL	NULL
+1	NULL
+3	2
+CALL test.get_value('fractions');
+ARRAY
+1979-10-12 13:14:15.000000
+1979-10-12 13:14:15.678901
+CALL test.get_value('rows');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				id	id	8	20	1	Y	32768	0	63
+def				name	name	253	128	9	Y	0	0	224
+def				born	born	12	19	19	Y	128	0	63
+def				heads	heads	8	20	1	Y	32768	0	63
+id	name	born	heads
+1	Arthur	1979-10-12 13:14:15	NULL
+2	Zaphod ü	NULL	2
+NULL	NULL	NULL	NULL
+CALL test.get_value('row');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				id	id	8	20	2	Y	32768	0	63
+def				pi	pi	5	0	4	Y	32768	31	63
+def				yes	yes	8	20	1	Y	32768	0	63
+def				none	none	253	128	0	Y	0	0	224
+def				bin	bin	252	4294967295	3	Y	144	0	63
+id	pi	yes	none	bin
+42	3.25	1	NULL	abc
+# A result which is no set is ignored
+CALL test.get_value('i8_one');
+CALL test.get_value('rows_mixed');
+ERROR HY000: Error when executing command XMLRPC: row 2 of the reply is not a struct
+# Large ones
+CALL test.get_value('long');
+CALL test.get_value('many');
+70007
+1999	row 1999
+# None allowed
+ALTER PROCEDURE test.get_value COMMENT 'still the same';
+CREATE PROCEDURE test.get_value0(a TEXT) NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.get';
+CALL test.get_value0('rows');
+ERROR 0A000: PROCEDURE test.get_value0 can't return a result set in the given context
+CALL test.get_value0('i8_one');
+DROP PROCEDURE test.get_value0;
+#
+# Things go wrong
+#
+CALL test.get_value('not_xml');
+ERROR HY000: Error when executing command XMLRPC: not valid XML: Start tag expected, '<' not found
+CALL test.get_value('cut');
+ERROR HY000: Error when executing command XMLRPC: not valid XML: Premature end of data in tag params line 1
+# A value which can not be stored
+CALL test.get_value('bad_date');
+ARRAY
+1979-10-12 13:14:15
+ERROR 22007: Incorrect datetime value: '1979-02-31 00:00:00' for column ``.``.`ARRAY` at row 0
+CALL test.get_value('wide');
+ERROR HY000: Error when executing command XMLRPC: the reply has too many columns
+# No more than 4 MB
+CALL test.get_value('large');
+CALL test.get_value('huge');
+ERROR HY000: Error when executing command XMLRPC: the reply is larger than 4194304 bytes
+# The server gives no answer
+CALL test.get_value('no such value');
+ERROR HY000: Error when executing command XMLRPC: no answer
+# The connection is still fine
+CALL test.get_value('scalars');
+ARRAY
+3
+1
+2
+CREATE FUNCTION test.f() RETURNS INT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.fail';
+SELECT test.f();
+ERROR HY000: Error when executing command XMLRPC: RPC failed at server.  So long, and thanks for all the fish
+CREATE PROCEDURE test.handled()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+SET @a= test.f();
+SELECT 'went on';
+END|
+CALL test.handled();
+caught
+caught
+went on
+went on
+DROP PROCEDURE test.handled;
+DROP FUNCTION test.f;
+# Replies which crashed xmlrpc-c, and others which are just wrong
+CREATE FUNCTION test.i8(a TEXT) RETURNS BIGINT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.i8';
+CREATE FUNCTION test.raw_value(a TEXT) RETURNS TEXT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.raw';
+CREATE PROCEDURE test.document(a TEXT) NO SQL DYNAMIC RESULT SETS 1
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.document';
+CREATE PROCEDURE test.nested(a INT) NO SQL DYNAMIC RESULT SETS 1
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.nested';
+CREATE FUNCTION test.endless() RETURNS TEXT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.endless';
+SELECT test.i8('-9223372036854775808'), test.i8(' +42\n');
+test.i8('-9223372036854775808')	test.i8(' +42\n')
+-9223372036854775808	42
+SELECT test.i8('9223372036854775808');
+ERROR HY000: Error when executing command XMLRPC: bad integer '9223372036854775808' in the reply
+SELECT test.i8('-9223372036854775809');
+ERROR HY000: Error when executing command XMLRPC: bad integer '-9223372036854775809' in the reply
+SELECT test.i8('99999999999999999999');
+ERROR HY000: Error when executing command XMLRPC: bad integer '99999999999999999999' in the reply
+SELECT test.i8('abc');
+ERROR HY000: Error when executing command XMLRPC: bad integer 'abc' in the reply
+SELECT test.i8('5x');
+ERROR HY000: Error when executing command XMLRPC: bad integer '5x' in the reply
+SELECT test.i8('1.5');
+ERROR HY000: Error when executing command XMLRPC: bad integer '1.5' in the reply
+SELECT test.i8('');
+ERROR HY000: Error when executing command XMLRPC: bad integer '' in the reply
+CALL test.nested(60);
+ARRAY
+NULL
+CALL test.nested(70);
+ERROR HY000: Error when executing command XMLRPC: the values in the reply are nested too deep
+CALL test.nested(7000);
+ERROR HY000: Error when executing command XMLRPC: the values in the reply are nested too deep
+CALL test.nested(-7000);
+ERROR HY000: Error when executing command XMLRPC: unexpected element a in the reply
+SELECT test.endless();
+ERROR HY000: Error when executing command XMLRPC: the reply is larger than 4194304 bytes
+SELECT test.raw_value('') AS c1, test.raw_value(' no type ') AS c2, test.raw_value('<string/>') AS c3, test.raw_value('<string> </string>') AS c4,
+test.raw_value('<string><![CDATA[<b>]]>&amp;&#x41;</string>') AS c5, test.raw_value('\n <i4>7</i4> \n') AS c6,
+test.raw_value('<nil/>') AS c7, test.raw_value('<ex:nil xmlns:ex="x"/>') AS c8, test.raw_value('<boolean>1</boolean>') AS c9,
+test.raw_value('<double>-.5e1</double>') AS c10, test.raw_value('<base64> aGk= \n</base64>') AS c11, test.raw_value('<base64/>') AS c12,
+test.raw_value('<dateTime.iso8601>1979-10-12T13:14:15.25Z</dateTime.iso8601>') AS c13,
+test.raw_value('<!-- x --><string>a<!-- x -->b</string>') AS c14;
+c1	c2	c3	c4	c5	c6	c7	c8	c9	c10	c11	c12	c13	c14
+	 no type 		 	<b>&A	7	NULL	NULL	1	-5	hi		1979-10-12 13:14:15.250000	ab
+SELECT HEX(test.raw_value('<string>a&#xD;&#xA;b</string>'));
+HEX(test.raw_value('<string>a&#xD;&#xA;b</string>'))
+610D0A62
+SELECT test.raw_value('<int>1</int>2');
+ERROR HY000: Error when executing command XMLRPC: unexpected text in the reply
+SELECT test.raw_value('<int>1</int><int>2</int>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element int in the reply
+SELECT test.raw_value('<int><int>1</int></int>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element int in the reply
+SELECT test.raw_value('<float>1</float>');
+ERROR HY000: Error when executing command XMLRPC: unknown type float in the reply
+SELECT test.raw_value('<int>2147483648x</int>');
+ERROR HY000: Error when executing command XMLRPC: bad integer '2147483648x' in the reply
+SELECT test.raw_value('<boolean>2</boolean>');
+ERROR HY000: Error when executing command XMLRPC: bad boolean '2' in the reply
+SELECT test.raw_value('<double>nan</double>');
+ERROR HY000: Error when executing command XMLRPC: bad double 'nan' in the reply
+SELECT test.raw_value('<double>0x10</double>');
+ERROR HY000: Error when executing command XMLRPC: bad double '0x10' in the reply
+SELECT test.raw_value('<double>1e999</double>');
+ERROR HY000: Error when executing command XMLRPC: bad double '1e999' in the reply
+SELECT test.raw_value('<double></double>');
+ERROR HY000: Error when executing command XMLRPC: bad double '' in the reply
+SELECT test.raw_value('<base64>a*</base64>');
+ERROR HY000: Error when executing command XMLRPC: bad base64 value in the reply
+SELECT test.raw_value('<dateTime.iso8601>19791312T00:00:00</dateTime.iso8601>');
+ERROR HY000: Error when executing command XMLRPC: bad dateTime '19791312T00:00:00' in the reply
+SELECT test.raw_value('<dateTime.iso8601>yesterday</dateTime.iso8601>');
+ERROR HY000: Error when executing command XMLRPC: bad dateTime 'yesterday' in the reply
+SELECT test.raw_value('<dateTime.iso8601>19791012T13:14:15+02:00</dateTime.iso8601>');
+ERROR HY000: Error when executing command XMLRPC: bad dateTime '19791012T13:14:15+02:00' in the reply
+SELECT test.raw_value('<array/>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element array in the reply
+SELECT test.raw_value('<array><data><int>1</int></data></array>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element int in the reply
+SELECT test.raw_value('<struct><member><value>1</value></member></struct>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element value in the reply
+SELECT test.raw_value('<struct><member><name>a</name></member></struct>');
+ERROR HY000: Error when executing command XMLRPC: the reply is not an XML-RPC response
+SELECT test.raw_value('<string>&x;</string>');
+ERROR HY000: Error when executing command XMLRPC: not valid XML: Entity 'x' not defined
+CALL test.document('');
+ERROR HY000: Error when executing command XMLRPC: the reply is empty
+CALL test.document(' ');
+ERROR HY000: Error when executing command XMLRPC: not valid XML
+CALL test.document('<methodResponse/>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element methodResponse in the reply
+CALL test.document('<methodCall/>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element methodCall in the reply
+CALL test.document('<methodResponse><params/></methodResponse>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element params in the reply
+CALL test.document('<methodResponse><params><param><value>1</value></param><param><value>2</value></param></params></methodResponse>');
+ERROR HY000: Error when executing command XMLRPC: unexpected element param in the reply
+CALL test.document('<methodResponse><params><param><value>1</value></param></params></methodResponse><x/>');
+ERROR HY000: Error when executing command XMLRPC: not valid XML
+CALL test.document('<!DOCTYPE x [<!ENTITY a "aaa">]><methodResponse><params><param><value>&a;</value></param></params></methodResponse>');
+ERROR HY000: Error when executing command XMLRPC: the reply has a DTD or an entity
+CALL test.document('<!DOCTYPE x SYSTEM "file:///etc/passwd"><methodResponse><params><param><value>1</value></param></params></methodResponse>');
+ERROR HY000: Error when executing command XMLRPC: the reply has a DTD or an entity
+CALL test.document('<methodResponse><fault><value>1</value></fault></methodResponse>');
+ERROR HY000: Error when executing command XMLRPC: RPC failed at server.  
+CALL test.document('<methodResponse><fault><value><struct><member><name>faultString</name><value>%s%n</value></member></struct></value></fault></methodResponse>');
+ERROR HY000: Error when executing command XMLRPC: RPC failed at server.  %s%n
+DROP FUNCTION test.i8;
+DROP FUNCTION test.raw_value;
+DROP FUNCTION test.endless;
+DROP PROCEDURE test.document;
+DROP PROCEDURE test.nested;
+CREATE FUNCTION test.f(a TEXT) RETURNS DATETIME(6) NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.get';
+SELECT test.f('fraction');
+test.f('fraction')
+1979-10-12 13:14:15.678901
+DROP FUNCTION test.f;
+# Port 1 refuses the connection
+CREATE FUNCTION test.f() RETURNS INT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'xmlrpc://127.0.0.1:1/RPC2;test.count';
+SELECT test.f();
+ERROR HY000: Error when executing command XMLRPC: not connected
+DROP FUNCTION test.f;
+# A redirect is not followed
+SELECT test.f();
+ERROR HY000: Error when executing command XMLRPC: HTTP response code is 302, not 200
+DROP FUNCTION test.f;
+SELECT test.f();
+ERROR HY000: Error when executing command XMLRPC: HTTP response code is 404, not 200
+DROP FUNCTION test.f;
+# It can not use SQL, so it must say so
+CREATE FUNCTION test.f() RETURNS INT
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.count';
+SELECT test.f();
+ERROR HY000: Error when executing command XMLRPC: the routine must be declared NO SQL
+ALTER FUNCTION test.f NO SQL;
+SELECT test.f();
+test.f()
+0
+DROP FUNCTION test.f;
+#
+# The URL
+#
+# xmlrpc://HOST/RPC2;test.path
+result
+/RPC2
+# XmlRpc://HOST/RPC2;test.path
+result
+/RPC2
+# xmlrpc://HOST;test.path
+result
+/
+# xmlrpc://HOST/;test.path
+result
+/
+# xmlrpc://HOST/a?b=c;test.path
+result
+/a?b=c
+# xmlrpc://HOST/a@b:c;test.path
+result
+/a@b:c
+# xmlrpc://HOST/RPC2;test.auth
+result
+none
+# xmlrpc://zaphod:beeble:brox@@HOST/RPC2;test.auth
+result
+zaphod:beeble:brox@
+# xmlrpc://zaphod@HOST/RPC2;test.auth
+result
+zaphod:
+# xmlrpc://HOST/RPC2;xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+result
+a long name
+# Malformed
+# xmlrpc
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# http://HOST/RPC2;test.path
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpcx://HOST/RPC2;test.path
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc:/HOST/RPC2;test.path
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc://HOST/RPC2
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc://HOST/RPC2;
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc://HOST/RPC2;test.path?1
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc:///RPC2;test.path
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc://zaphod:x@/RPC2;test.path
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# With a zero byte
+CREATE FUNCTION test.f() RETURNS TEXT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'xmlrpc://127.0.0.1:1/;a\0b';
+SELECT test.f();
+ERROR HY000: Error when executing command XMLRPC: malformed url
+DROP FUNCTION test.f;
+#
+# KILL and max_statement_time stop a call
+#
+CREATE FUNCTION test.sleeping(a INT) RETURNS INT NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.sleep';
+connect  con2,localhost,root,,;
+connection default;
+SELECT test.sleeping(30);
+connection con2;
+connection default;
+ERROR 70100: Query execution was interrupted
+SET STATEMENT max_statement_time=0.5 FOR SELECT test.sleeping(30);
+ERROR 70100: Query was interrupted: execution time limit 0.5 sec exceeded
+in_time
+1
+SELECT test.sleeping(0);
+test.sleeping(0)
+0
+DROP FUNCTION test.sleeping;
+#
+# Another session which has used the plugin does not keep it loaded
+#
+connection con2;
+CALL test.get_value('scalars');
+ARRAY
+3
+1
+2
+connection default;
+SELECT COUNT(*) FROM information_schema.plugins WHERE plugin_name = 'XMLRPC';
+COUNT(*)
+0
+connection con2;
+CALL test.get_value('scalars');
+ERROR HY000: Plugin 'XMLRPC' is not loaded
+disconnect con2;
+connection default;
+DROP PROCEDURE test.get_value;

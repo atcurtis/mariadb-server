@@ -743,6 +743,8 @@ struct st_mysql_psmcontext
   const struct st_mysql_psmcallbacks *cb;
   THD* thd;
   unsigned int arg_count;
+  char is_function;
+  char no_sql;
 public:
   st_mysql_psmcontext() {}
   inline int store_null(int idx)

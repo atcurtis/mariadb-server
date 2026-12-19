@@ -1,0 +1,397 @@
+--source suite/psm/include/have_xmlrpc.inc
+--disable_query_log
+CALL mtr.add_suppression("Plugin 'XMLRPC' is of maturity level");
+--enable_query_log
+SET NAMES utf8mb4;
+
+--echo #
+--echo # What is sent for each type
+--echo #
+let $n= 1;
+while ($n <= 24)
+{
+  let $type= `SELECT ELT($n, 'TINYINT', 'BOOLEAN', 'INT', 'INT UNSIGNED', 'INT UNSIGNED',
+    'BIGINT', 'BIGINT UNSIGNED', 'DOUBLE', 'FLOAT', 'DECIMAL(30,10)', 'BIT(10)', 'YEAR',
+    'DATE', 'TIME(3)', 'DATETIME(6)', 'TIMESTAMP',
+    'VARCHAR(20) CHARACTER SET latin1', 'VARCHAR(20) CHARACTER SET utf8mb4',
+    'CHAR(5) CHARACTER SET utf16', "ENUM('x','y')", 'LONGTEXT', 'VARBINARY(9)', 'BLOB', 'INT')`;
+  let $value= `SELECT ELT($n, "-5", "TRUE", "-2147483648", "5", "4294967295",
+    "-9223372036854775808", "9223372036854775807", "1.5", "0.25", "12345678901234567890.0123456789", "b'1000000001'", "1979",
+    "'1979-10-12'", "'-25:14:15.678'", "'1979-10-12 13:14:15.678901'", "'1979-10-12 13:14:15'",
+    "'grün'", "'<&> grün €'", "'ab'", "'y'", "REPEAT('ü', 10000)", "x'00FF'", "x'0041FF'", "NULL")`;
+  --disable_query_log
+  eval CREATE FUNCTION test.f(a $type) RETURNS TEXT CHARACTER SET utf8mb4 NO SQL
+    LANGUAGE XMLRPC EXTERNAL NAME '$url;test.describe';
+  --enable_query_log
+  --echo # $type
+  eval SELECT test.f($value) AS sent;
+  DROP FUNCTION test.f;
+  inc $n;
+}
+
+--echo # What can not be sent
+let $n= 1;
+while ($n <= 5)
+{
+  let $type= `SELECT ELT($n, 'BIGINT UNSIGNED', 'DATE', 'DATETIME', 'TEXT', 'TEXT')`;
+  let $value= `SELECT ELT($n, "18446744073709551615", "'0000-00-00'", "'1979-10-00 00:00:00'", "CHAR(1 USING latin1)", "CONCAT('a', CHAR(0 USING latin1), 'b')")`;
+  --disable_query_log
+  SET sql_mode= '';
+  eval CREATE FUNCTION test.f(a $type) RETURNS TEXT CHARACTER SET utf8mb4 NO SQL
+    LANGUAGE XMLRPC EXTERNAL NAME '$url;test.describe';
+  --enable_query_log
+  --echo # $type
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  eval SELECT test.f($value) AS sent;
+  DROP FUNCTION test.f;
+  SET sql_mode= DEFAULT;
+  inc $n;
+}
+
+--echo #
+--echo # There and back
+--echo #
+let $n= 1;
+while ($n <= 13)
+{
+  let $type= `SELECT ELT($n, 'INT', 'BIGINT', 'DOUBLE', 'DECIMAL(30,10)', 'DATE', 'DATETIME',
+    'TIME', 'LONGTEXT CHARACTER SET utf8mb4', 'LONGBLOB', 'BIT(10)', 'DOUBLE', 'DOUBLE', 'TEXT CHARACTER SET latin1')`;
+  let $value= `SELECT ELT($n, "-5", "2147483647", "-1.5e300", "12345678901234567890.0123456789", "'1979-10-12'", "'1979-10-12 13:14:15'",
+    "'-25:14:15'", "CONCAT(REPEAT('🐬', 5000), '<&>]]>\r\n\r\n\t ')", "REPEAT(x'00FF41', 5000)", "b'1000000001'", "1.7976931348623157e308", "2.2250738585072014e-308/3", "REPEAT('€', 1000)")`;
+  --disable_query_log
+  eval CREATE FUNCTION test.f(a $type) RETURNS $type NO SQL
+    LANGUAGE XMLRPC EXTERNAL NAME '$url;test.echo';
+  --enable_query_log
+  --echo # $type
+  eval SELECT test.f($value) <=> $value AS same, test.f(NULL);
+  DROP FUNCTION test.f;
+  inc $n;
+}
+
+--echo #
+--echo # Functions
+--echo #
+--replace_result $url URL
+eval CREATE FUNCTION test.cnt(a INT, b TEXT, c DATE) RETURNS INT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.count';
+SELECT test.cnt(1, 'x', NULL);
+DROP FUNCTION test.cnt;
+--replace_result $url URL
+eval CREATE FUNCTION test.get_value(a TEXT) RETURNS BIGINT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.get';
+SELECT test.get_value('i8_one');
+--echo # Only a procedure can have a result set
+--error ER_SP_NO_RETSET
+SELECT test.get_value('scalars');
+--error ER_SP_NO_RETSET
+SELECT test.get_value('row');
+--echo # With nothing to send as a result set
+--error ER_SP_NO_RETSET
+SELECT test.get_value('empty_array');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.get_value('empty_struct');
+DROP FUNCTION test.get_value;
+
+--echo #
+--echo # Result sets
+--echo #
+--replace_result $url URL
+eval CREATE PROCEDURE test.get_value(a TEXT) NO SQL DYNAMIC RESULT SETS 1
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.get';
+CALL test.get_value('scalars');
+CALL test.get_value('mixed');
+CALL test.get_value('numbers');
+CALL test.get_value('dates');
+--exec $MYSQL --binary-as-hex -e "CALL test.get_value('binary')"
+CALL test.get_value('nulls');
+CALL test.get_value('rows');
+CALL test.get_value('row');
+CALL test.get_value('columns');
+CALL test.get_value('some_arrays');
+CALL test.get_value('nested');
+CALL test.get_value('nested_rows');
+CALL test.get_value('array_in_array');
+CALL test.get_value('empty_array');
+CALL test.get_value('empty_struct');
+CALL test.get_value('empty_name');
+CALL test.get_value('i8');
+CALL test.get_value('dolphin');
+CALL test.get_value('no_first');
+CALL test.get_value('fractions');
+--enable_metadata
+--disable_ps_protocol
+--disable_cursor_protocol
+CALL test.get_value('rows');
+CALL test.get_value('row');
+--enable_cursor_protocol
+--enable_ps_protocol
+--disable_metadata
+--echo # A result which is no set is ignored
+CALL test.get_value('i8_one');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.get_value('rows_mixed');
+--echo # Large ones
+--disable_result_log
+CALL test.get_value('long');
+CALL test.get_value('many');
+--enable_result_log
+--exec $MYSQL -N -e "CALL test.get_value('long')" | wc -c
+--exec $MYSQL -N -e "CALL test.get_value('many')" | tail -1
+
+--echo # None allowed
+ALTER PROCEDURE test.get_value COMMENT 'still the same';
+--replace_result $url URL
+eval CREATE PROCEDURE test.get_value0(a TEXT) NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.get';
+--error ER_SP_BADSELECT
+CALL test.get_value0('rows');
+CALL test.get_value0('i8_one');
+DROP PROCEDURE test.get_value0;
+
+--echo #
+--echo # Things go wrong
+--echo #
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.get_value('not_xml');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.get_value('cut');
+--echo # A value which can not be stored
+--error ER_TRUNCATED_WRONG_VALUE
+CALL test.get_value('bad_date');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.get_value('wide');
+--echo # No more than 4 MB
+--disable_result_log
+CALL test.get_value('large');
+--enable_result_log
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.get_value('huge');
+--echo # The server gives no answer
+--replace_regex /XMLRPC: .*(reply|reset).*/XMLRPC: no answer/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.get_value('no such value');
+--echo # The connection is still fine
+CALL test.get_value('scalars');
+
+--replace_result $url URL
+eval CREATE FUNCTION test.f() RETURNS INT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.fail';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.f();
+DELIMITER |;
+CREATE PROCEDURE test.handled()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+  SET @a= test.f();
+  SELECT 'went on';
+END|
+DELIMITER ;|
+CALL test.handled();
+DROP PROCEDURE test.handled;
+DROP FUNCTION test.f;
+
+--echo # Replies which crashed xmlrpc-c, and others which are just wrong
+--replace_result $url URL
+eval CREATE FUNCTION test.i8(a TEXT) RETURNS BIGINT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.i8';
+--replace_result $url URL
+eval CREATE FUNCTION test.raw_value(a TEXT) RETURNS TEXT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.raw';
+--replace_result $url URL
+eval CREATE PROCEDURE test.document(a TEXT) NO SQL DYNAMIC RESULT SETS 1
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.document';
+--replace_result $url URL
+eval CREATE PROCEDURE test.nested(a INT) NO SQL DYNAMIC RESULT SETS 1
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.nested';
+--replace_result $url URL
+eval CREATE FUNCTION test.endless() RETURNS TEXT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.endless';
+SELECT test.i8('-9223372036854775808'), test.i8(' +42\n');
+let $n= 1;
+while ($n <= 7)
+{
+  let $nr= `SELECT ELT($n, '9223372036854775808', '-9223372036854775809', '99999999999999999999', 'abc', '5x', '1.5', '')`;
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  eval SELECT test.i8('$nr');
+  inc $n;
+}
+CALL test.nested(60);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.nested(70);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.nested(7000);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.nested(-7000);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.endless();
+
+SELECT test.raw_value('') AS c1, test.raw_value(' no type ') AS c2, test.raw_value('<string/>') AS c3, test.raw_value('<string> </string>') AS c4,
+  test.raw_value('<string><![CDATA[<b>]]>&amp;&#x41;</string>') AS c5, test.raw_value('\n <i4>7</i4> \n') AS c6,
+  test.raw_value('<nil/>') AS c7, test.raw_value('<ex:nil xmlns:ex="x"/>') AS c8, test.raw_value('<boolean>1</boolean>') AS c9,
+  test.raw_value('<double>-.5e1</double>') AS c10, test.raw_value('<base64> aGk= \n</base64>') AS c11, test.raw_value('<base64/>') AS c12,
+  test.raw_value('<dateTime.iso8601>1979-10-12T13:14:15.25Z</dateTime.iso8601>') AS c13,
+  test.raw_value('<!-- x --><string>a<!-- x -->b</string>') AS c14;
+SELECT HEX(test.raw_value('<string>a&#xD;&#xA;b</string>'));
+let $n= 1;
+while ($n <= 19)
+{
+  let $xml= `SELECT ELT($n, '<int>1</int>2', '<int>1</int><int>2</int>', '<int><int>1</int></int>', '<float>1</float>',
+    '<int>2147483648x</int>', '<boolean>2</boolean>', '<double>nan</double>', '<double>0x10</double>', '<double>1e999</double>',
+    '<double></double>', '<base64>a*</base64>', '<dateTime.iso8601>19791312T00:00:00</dateTime.iso8601>',
+    '<dateTime.iso8601>yesterday</dateTime.iso8601>', '<dateTime.iso8601>19791012T13:14:15+02:00</dateTime.iso8601>',
+    '<array/>', '<array><data><int>1</int></data></array>', '<struct><member><value>1</value></member></struct>',
+    '<struct><member><name>a</name></member></struct>', '<string>&x;</string>')`;
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  eval SELECT test.raw_value('$xml');
+  inc $n;
+}
+let $n= 1;
+while ($n <= 11)
+{
+  let $xml= `SELECT ELT($n, '', ' ', '<methodResponse/>', '<methodCall/>', '<methodResponse><params/></methodResponse>',
+    '<methodResponse><params><param><value>1</value></param><param><value>2</value></param></params></methodResponse>',
+    '<methodResponse><params><param><value>1</value></param></params></methodResponse><x/>',
+    '<!DOCTYPE x [<!ENTITY a "aaa">]><methodResponse><params><param><value>&a;</value></param></params></methodResponse>',
+    '<!DOCTYPE x SYSTEM "file:///etc/passwd"><methodResponse><params><param><value>1</value></param></params></methodResponse>',
+    '<methodResponse><fault><value>1</value></fault></methodResponse>',
+    '<methodResponse><fault><value><struct><member><name>faultString</name><value>%s%n</value></member></struct></value></fault></methodResponse>')`;
+  --replace_regex /(not valid XML).*/\1/
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  eval CALL test.document('$xml');
+  inc $n;
+}
+DROP FUNCTION test.i8;
+DROP FUNCTION test.raw_value;
+DROP FUNCTION test.endless;
+DROP PROCEDURE test.document;
+DROP PROCEDURE test.nested;
+
+--replace_result $url URL
+eval CREATE FUNCTION test.f(a TEXT) RETURNS DATETIME(6) NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.get';
+SELECT test.f('fraction');
+DROP FUNCTION test.f;
+
+--echo # Port 1 refuses the connection
+CREATE FUNCTION test.f() RETURNS INT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME 'xmlrpc://127.0.0.1:1/RPC2;test.count';
+--replace_regex /XMLRPC: [^:]*connect.*/XMLRPC: not connected/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.f();
+DROP FUNCTION test.f;
+
+--echo # A redirect is not followed
+let $n= 1;
+while ($n <= 2)
+{
+  let $path= `SELECT ELT($n, 'moved', 'missing')`;
+  --disable_query_log
+  eval CREATE FUNCTION test.f() RETURNS INT NO SQL
+    LANGUAGE XMLRPC EXTERNAL NAME 'xmlrpc://127.0.0.1:$xmlrpc_port/$path;test.count';
+  --enable_query_log
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  SELECT test.f();
+  DROP FUNCTION test.f;
+  inc $n;
+}
+
+--echo # It can not use SQL, so it must say so
+--replace_result $url URL
+eval CREATE FUNCTION test.f() RETURNS INT
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.count';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.f();
+ALTER FUNCTION test.f NO SQL;
+SELECT test.f();
+DROP FUNCTION test.f;
+
+--echo #
+--echo # The URL
+--echo #
+let $n= 1;
+while ($n <= 10)
+{
+  let $name= `SELECT ELT($n,
+    'xmlrpc://HOST/RPC2;test.path', 'XmlRpc://HOST/RPC2;test.path', 'xmlrpc://HOST;test.path',
+    'xmlrpc://HOST/;test.path', 'xmlrpc://HOST/a?b=c;test.path', 'xmlrpc://HOST/a@b:c;test.path',
+    'xmlrpc://HOST/RPC2;test.auth', 'xmlrpc://zaphod:beeble:brox@@HOST/RPC2;test.auth',
+    'xmlrpc://zaphod@HOST/RPC2;test.auth', CONCAT('xmlrpc://HOST/RPC2;', REPEAT('x', 200)))`;
+  --echo # $name
+  let $name= `SELECT REPLACE('$name', 'HOST', '127.0.0.1:$xmlrpc_port')`;
+  --disable_query_log
+  eval CREATE FUNCTION test.f() RETURNS TEXT NO SQL LANGUAGE XMLRPC EXTERNAL NAME '$name';
+  SELECT test.f() AS result;
+  DROP FUNCTION test.f;
+  --enable_query_log
+  inc $n;
+}
+--echo # Malformed
+let $n= 1;
+while ($n <= 9)
+{
+  let $name= `SELECT ELT($n,
+    'xmlrpc', 'http://HOST/RPC2;test.path', 'xmlrpcx://HOST/RPC2;test.path', 'xmlrpc:/HOST/RPC2;test.path',
+    'xmlrpc://HOST/RPC2', 'xmlrpc://HOST/RPC2;', 'xmlrpc://HOST/RPC2;test.path?1', 'xmlrpc:///RPC2;test.path',
+    'xmlrpc://zaphod:x@/RPC2;test.path')`;
+  --echo # $name
+  let $name= `SELECT REPLACE('$name', 'HOST', '127.0.0.1:$xmlrpc_port')`;
+  --disable_query_log
+  eval CREATE FUNCTION test.f() RETURNS TEXT NO SQL LANGUAGE XMLRPC EXTERNAL NAME '$name';
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  SELECT test.f() AS result;
+  DROP FUNCTION test.f;
+  --enable_query_log
+  inc $n;
+}
+
+--echo # With a zero byte
+CREATE FUNCTION test.f() RETURNS TEXT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME 'xmlrpc://127.0.0.1:1/;a\0b';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.f();
+DROP FUNCTION test.f;
+
+--echo #
+--echo # KILL and max_statement_time stop a call
+--echo #
+--replace_result $url URL
+eval CREATE FUNCTION test.sleeping(a INT) RETURNS INT NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.sleep';
+let $con1= `SELECT CONNECTION_ID()`;
+let $start= `SELECT UNIX_TIMESTAMP()`;
+connect (con2,localhost,root,,);
+connection default;
+send SELECT test.sleeping(30);
+connection con2;
+let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+  WHERE info = 'SELECT test.sleeping(30)' AND id = $con1;
+--source include/wait_condition.inc
+--sleep 0.5
+--disable_query_log
+eval KILL QUERY $con1;
+--enable_query_log
+connection default;
+--error ER_QUERY_INTERRUPTED
+reap;
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time=0.5 FOR SELECT test.sleeping(30);
+--disable_query_log
+eval SELECT UNIX_TIMESTAMP() - $start < 8 AS in_time;
+--enable_query_log
+SELECT test.sleeping(0);
+DROP FUNCTION test.sleeping;
+
+--echo #
+--echo # Another session which has used the plugin does not keep it loaded
+--echo #
+connection con2;
+CALL test.get_value('scalars');
+connection default;
+--source suite/psm/include/stop_xmlrpc.inc
+SELECT COUNT(*) FROM information_schema.plugins WHERE plugin_name = 'XMLRPC';
+connection con2;
+--error ER_PLUGIN_IS_NOT_LOADED
+CALL test.get_value('scalars');
+disconnect con2;
+connection default;
+DROP PROCEDURE test.get_value;

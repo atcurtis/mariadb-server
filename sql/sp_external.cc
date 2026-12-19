@@ -112,6 +112,8 @@ public:
     cb= &callbacks;
     thd= thd_arg;
     arg_count= m_spcont->argument_count();
+    is_function= m_spcont->m_sp->m_handler->type() == SP_TYPE_FUNCTION;
+    no_sql= m_spcont->m_sp->daccess() == SP_NO_SQL;
   }
   ~Psm_context()
   {

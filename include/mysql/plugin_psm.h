@@ -111,6 +111,8 @@ struct st_mysql_psmcontext
   const struct st_mysql_psmcallbacks *cb;
   MYSQL_THD thd;
   unsigned int arg_count;
+  char is_function;             /* there is a result to store */
+  char no_sql;                  /* the routine was declared NO SQL */
 
 #ifdef __cplusplus
 public:
