@@ -1,0 +1,54 @@
+--source include/have_binlog_format_mixed_or_statement.inc
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # The server can not know whether an external function gives the same
+--echo # value on a replica, unless it is declared DETERMINISTIC
+--echo #
+SET @old_trust= @@global.log_bin_trust_function_creators;
+CREATE TABLE t1 (a INT);
+SET GLOBAL log_bin_trust_function_creators= 0;
+--error ER_BINLOG_UNSAFE_ROUTINE
+CREATE FUNCTION test.plain(a INT) RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SET GLOBAL log_bin_trust_function_creators= 1;
+CREATE FUNCTION test.plain(a INT) RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE FUNCTION test.no_sql(a INT) RETURNS INT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE FUNCTION test.det(a INT) RETURNS INT DETERMINISTIC
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE FUNCTION test.indirect(a INT) RETURNS INT RETURN test.plain(a);
+
+SET binlog_format= STATEMENT;
+CALL mtr.add_suppression('Unsafe statement written to the binary log');
+--disable_ps2_protocol
+INSERT INTO t1 VALUES (test.plain(1));
+INSERT INTO t1 VALUES (test.no_sql(2));
+INSERT INTO t1 VALUES (test.indirect(3));
+--echo # No warning
+INSERT INTO t1 VALUES (test.det(4));
+SELECT test.plain(5);
+
+--echo # In mixed mode the rows are logged
+SET binlog_format= MIXED;
+RESET MASTER;
+INSERT INTO t1 VALUES (test.plain(6));
+INSERT INTO t1 VALUES (test.det(7));
+--enable_ps2_protocol
+--source include/show_binlog_events.inc
+
+--echo # Creating a routine is logged completely
+RESET MASTER;
+CREATE PROCEDURE test.p1() COMMENT 'x' DYNAMIC RESULT SETS 3
+  LANGUAGE Deep_Thought EXTERNAL NAME 'it''s';
+--source include/show_binlog_events.inc
+
+DROP PROCEDURE test.p1;
+DROP FUNCTION test.plain;
+DROP FUNCTION test.no_sql;
+DROP FUNCTION test.det;
+DROP FUNCTION test.indirect;
+DROP TABLE t1;
+SET GLOBAL log_bin_trust_function_creators= @old_trust;
+UNINSTALL PLUGIN Deep_Thought;

@@ -443,7 +443,7 @@ static int test_misuse(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
   size_t length;
   int rule= (int) cb->val_integer(context, 0);
 
-  if (rule >= 10 &&
+  if (rule >= 10 && rule <= 16 &&
       (cb->row_field(context, "a", MYSQL_TYPE_LONG, 11, 0) ||
        cb->row_field(context, "b", MYSQL_TYPE_LONG, 11, 0) ||
        cb->row_prepare(context) ||
@@ -487,6 +487,8 @@ static int test_misuse(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
     return cb->store_null(context, -1) || cb->row_send(context);
   case 16:                                      /* fails after a row */
     return cb->store_null(context, -1) || cb->row_send(context) || 1;
+  case 17:                                      /* reads the result */
+    return cb->val_null(context, -1) < 0;
   }
   return 0;
 }

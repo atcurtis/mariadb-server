@@ -320,7 +320,7 @@ ERROR HY000: Error when executing command Deep_Thought: no such parameter
 CALL test.misuse(3);
 ERROR HY000: Error when executing command Deep_Thought: no such parameter
 CALL test.misuse(4);
-ERROR HY000: Error when executing command Deep_Thought: no such parameter
+ERROR HY000: Error when executing command Deep_Thought: there is no result
 CALL test.misuse(5);
 ERROR HY000: Error when executing command Deep_Thought: row_prepare() without columns or in a row
 CALL test.misuse(6);

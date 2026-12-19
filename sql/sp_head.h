@@ -384,6 +384,10 @@ public:
   bool
   add_result_sets_to_body(THD *thd);
 
+  /* Statements which use this routine are not safe to log as statements */
+  void set_unsafe(LEX::enum_binlog_stmt_unsafe type)
+  { unsafe_flags|= 1U << type; }
+
   bool
   execute_trigger(THD *thd,
                   const LEX_CSTRING *db_name,

@@ -247,6 +247,15 @@ public:
 
   bool set_return_value(THD *thd, Item **return_value_item);
 
+  /// Get the field of the return value, to store the value directly.
+  /// Returns NULL if it is not a function.
+  Field *return_value_field_for_store()
+  {
+    if (m_return_value_fld)
+      m_return_value_set= true;
+    return m_return_value_fld;
+  }
+
   /*
     Run the event handler for all SP variables (i.e. Fields in m_var_table)
     in the range [start..end-1].

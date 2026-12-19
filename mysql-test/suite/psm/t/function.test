@@ -1,0 +1,125 @@
+--source include/have_sequence.inc
+--source suite/psm/include/have_deep_thought.inc
+SET NAMES utf8mb4;
+
+CREATE FUNCTION test.answer() RETURNS VARCHAR(64)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT test.answer();
+SET @a= test.answer();
+SELECT @a;
+
+--echo #
+--echo # All types, over a table
+--echo #
+CREATE TABLE t1 (
+  id INT PRIMARY KEY,
+  i INT, u BIGINT UNSIGNED, d DOUBLE, n DECIMAL(30,10),
+  v VARCHAR(20) CHARACTER SET utf8mb4, b BLOB, dt DATETIME(6), t TIME, e ENUM('x','y'));
+INSERT INTO t1
+  SELECT seq, CAST(seq AS SIGNED)-500, 18446744073709551615-seq, seq/7, seq/7, CONCAT('grün 🐬', seq),
+         CONCAT(x'0041FF', seq), '1979-10-12 13:14:15.678901' + INTERVAL seq DAY,
+         SEC_TO_TIME(seq), 1 + seq % 2
+  FROM seq_1_to_1000;
+UPDATE t1 SET i=NULL, u=NULL, d=NULL, n=NULL, v=NULL, b=NULL, dt=NULL, t=NULL, e=NULL
+  WHERE id % 10 = 0;
+
+let $n= 1;
+while ($n <= 9)
+{
+  let $col= `SELECT ELT($n, 'i', 'u', 'd', 'n', 'v', 'b', 'dt', 't', 'e')`;
+  let $type= `SELECT ELT($n, 'INT', 'BIGINT UNSIGNED', 'DOUBLE', 'DECIMAL(30,10)',
+    'VARCHAR(20) CHARACTER SET utf8mb4', 'BLOB', 'DATETIME(6)', 'TIME', "ENUM('x','y')")`;
+  eval CREATE FUNCTION test.echo(a $type) RETURNS $type
+    LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+  eval SELECT COUNT(*), COUNT($col), SUM(test.echo($col) <=> $col) AS same FROM t1;
+  eval SELECT COUNT(*) FROM t1 WHERE test.echo($col) <=> $col;
+  DROP FUNCTION test.echo;
+  inc $n;
+}
+
+--echo #
+--echo # Expressions, SQL functions and triggers
+--echo #
+CREATE FUNCTION test.echo(a INT) RETURNS INT DETERMINISTIC NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT test.echo(test.echo(1) + test.echo(2)) + 1 AS four;
+SELECT id FROM t1 WHERE test.echo(id) BETWEEN 4 AND 6 ORDER BY test.echo(-id);
+SELECT test.echo(id % 3) AS g, COUNT(*) FROM t1 GROUP BY g;
+CREATE FUNCTION test.outer1(a INT) RETURNS INT RETURN test.echo(a) * 2;
+SELECT test.outer1(21);
+CREATE VIEW v1 AS SELECT test.echo(id) AS x FROM t1;
+SELECT MAX(x) FROM v1;
+PREPARE s1 FROM 'SELECT test.echo(?)';
+SET @x= 5;
+EXECUTE s1 USING @x;
+SET @x= NULL;
+EXECUTE s1 USING @x;
+DEALLOCATE PREPARE s1;
+CREATE TABLE t2 (a INT, b INT);
+CREATE TRIGGER t2_bi BEFORE INSERT ON t2 FOR EACH ROW SET NEW.b= test.echo(NEW.a);
+INSERT INTO t2 (a) VALUES (1), (2), (NULL);
+SELECT * FROM t2;
+DROP TABLE t2;
+DROP VIEW v1;
+DROP FUNCTION test.outer1;
+
+--echo # A value which does not fit
+CREATE FUNCTION test.small(a INT) RETURNS TINYINT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT test.small(300);
+
+--echo # Oracle mode
+SET @old_mode= @@sql_mode;
+SET sql_mode= 'ORACLE';
+CREATE FUNCTION test.ora(a VARCHAR2(10)) RETURN VARCHAR2(10)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT test.ora('abc');
+DROP FUNCTION test.ora;
+SET sql_mode= @old_mode;
+
+--echo #
+--echo # Errors
+--echo #
+CREATE FUNCTION test.f1() RETURNS INT LANGUAGE Deep_Thought EXTERNAL NAME 'no_result';
+--error ER_SP_NORETURNEND
+SELECT test.f1();
+CREATE OR REPLACE FUNCTION test.f1() RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+--error ER_SP_NO_RETSET
+SELECT test.f1();
+CREATE OR REPLACE FUNCTION test.f1() RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'fail_silently';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.f1() FROM t1;
+--echo # The result can only be written
+CREATE OR REPLACE FUNCTION test.f1(rule INT) RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'misuse';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.f1(17);
+--echo # No part of the table is changed by a failed statement
+CREATE OR REPLACE FUNCTION test.f1() RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'fail_silently';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+UPDATE t1 SET i= test.f1();
+SELECT COUNT(*) FROM t1 WHERE i = id - 500;
+DROP FUNCTION test.f1;
+DROP FUNCTION test.small;
+DROP FUNCTION test.echo;
+DROP FUNCTION test.answer;
+DROP TABLE t1;
+--echo #
+--echo # Warnings reach the statement, also when it uses a table
+--echo #
+SET @old_mode= @@sql_mode, sql_mode= '';
+CREATE FUNCTION test.short(a TEXT) RETURNS VARCHAR(3) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE TABLE test.t1 (a TEXT);
+INSERT INTO test.t1 VALUES ('abcd'), ('ab'), ('efgh');
+SELECT short('abcd');
+SELECT short(a) FROM test.t1;
+DROP TABLE test.t1;
+DROP FUNCTION test.short;
+SET sql_mode= @old_mode;
+
+UNINSTALL PLUGIN Deep_Thought;

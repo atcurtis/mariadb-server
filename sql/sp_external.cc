@@ -274,6 +274,14 @@ Field *Psm_context::field_to_store(int idx)
     misuse("too many values in a row");
     return NULL;
   }
+  if (idx == -1)
+  {
+    Field *field= m_spcont->return_value_field_for_store();
+    if (field && field->cmp_type() != ROW_RESULT)
+      return field;
+    misuse(field ? "unsupported type of result" : "there is no result");
+    return NULL;
+  }
   return parameter(idx);
 }
 
@@ -505,6 +513,12 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
   DBUG_ENTER("sp_instr_external::execute");
 
   *nextp= m_ip+1;
+
+  /*
+    As for an SQL instruction. Without it sp_head::execute() does not see that
+    there are new warnings if the caller's statement has the same id.
+  */
+  thd->set_query_id(next_query_id());
 
   if (!(plugin= my_plugin_lock_by_name(NULL, &m_language, MariaDB_PSM_PLUGIN)))
   {

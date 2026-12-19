@@ -8357,6 +8357,12 @@ bool LEX::sp_body_external(THD *thd, const LEX_CSTRING &text)
       return true;
     }
     sphead->m_flags|= sp_head::HAS_RETURN;
+    /*
+      As for a UDF, nobody knows what the code does. NO SQL is not enough:
+      the function can read the clock or the network.
+    */
+    if (!chistics.detistic)
+      sphead->set_unsafe(BINLOG_STMT_UNSAFE_UDF);
   }
   else if (chistics.result_sets)
     sphead->m_flags|= sp_head::MULTI_RESULTS;

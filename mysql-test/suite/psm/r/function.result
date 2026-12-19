@@ -1,0 +1,225 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET NAMES utf8mb4;
+CREATE FUNCTION test.answer() RETURNS VARCHAR(64)
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT test.answer();
+test.answer()
+Forty-Two
+SET @a= test.answer();
+SELECT @a;
+@a
+Forty-Two
+#
+# All types, over a table
+#
+CREATE TABLE t1 (
+id INT PRIMARY KEY,
+i INT, u BIGINT UNSIGNED, d DOUBLE, n DECIMAL(30,10),
+v VARCHAR(20) CHARACTER SET utf8mb4, b BLOB, dt DATETIME(6), t TIME, e ENUM('x','y'));
+INSERT INTO t1
+SELECT seq, CAST(seq AS SIGNED)-500, 18446744073709551615-seq, seq/7, seq/7, CONCAT('grün 🐬', seq),
+CONCAT(x'0041FF', seq), '1979-10-12 13:14:15.678901' + INTERVAL seq DAY,
+SEC_TO_TIME(seq), 1 + seq % 2
+FROM seq_1_to_1000;
+UPDATE t1 SET i=NULL, u=NULL, d=NULL, n=NULL, v=NULL, b=NULL, dt=NULL, t=NULL, e=NULL
+WHERE id % 10 = 0;
+CREATE FUNCTION test.echo(a INT) RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(i), SUM(test.echo(i) <=> i) AS same FROM t1;
+COUNT(*)	COUNT(i)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(i) <=> i;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a BIGINT UNSIGNED) RETURNS BIGINT UNSIGNED
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(u), SUM(test.echo(u) <=> u) AS same FROM t1;
+COUNT(*)	COUNT(u)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(u) <=> u;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a DOUBLE) RETURNS DOUBLE
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(d), SUM(test.echo(d) <=> d) AS same FROM t1;
+COUNT(*)	COUNT(d)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(d) <=> d;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a DECIMAL(30,10)) RETURNS DECIMAL(30,10)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(n), SUM(test.echo(n) <=> n) AS same FROM t1;
+COUNT(*)	COUNT(n)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(n) <=> n;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a VARCHAR(20) CHARACTER SET utf8mb4) RETURNS VARCHAR(20) CHARACTER SET utf8mb4
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(v), SUM(test.echo(v) <=> v) AS same FROM t1;
+COUNT(*)	COUNT(v)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(v) <=> v;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a BLOB) RETURNS BLOB
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(b), SUM(test.echo(b) <=> b) AS same FROM t1;
+COUNT(*)	COUNT(b)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(b) <=> b;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a DATETIME(6)) RETURNS DATETIME(6)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(dt), SUM(test.echo(dt) <=> dt) AS same FROM t1;
+COUNT(*)	COUNT(dt)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(dt) <=> dt;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a TIME) RETURNS TIME
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(t), SUM(test.echo(t) <=> t) AS same FROM t1;
+COUNT(*)	COUNT(t)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(t) <=> t;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+CREATE FUNCTION test.echo(a ENUM('x','y')) RETURNS ENUM('x','y')
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT COUNT(*), COUNT(e), SUM(test.echo(e) <=> e) AS same FROM t1;
+COUNT(*)	COUNT(e)	same
+1000	900	1000
+SELECT COUNT(*) FROM t1 WHERE test.echo(e) <=> e;
+COUNT(*)
+1000
+DROP FUNCTION test.echo;
+#
+# Expressions, SQL functions and triggers
+#
+CREATE FUNCTION test.echo(a INT) RETURNS INT DETERMINISTIC NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT test.echo(test.echo(1) + test.echo(2)) + 1 AS four;
+four
+4
+SELECT id FROM t1 WHERE test.echo(id) BETWEEN 4 AND 6 ORDER BY test.echo(-id);
+id
+6
+5
+4
+SELECT test.echo(id % 3) AS g, COUNT(*) FROM t1 GROUP BY g;
+g	COUNT(*)
+0	333
+1	334
+2	333
+CREATE FUNCTION test.outer1(a INT) RETURNS INT RETURN test.echo(a) * 2;
+SELECT test.outer1(21);
+test.outer1(21)
+42
+CREATE VIEW v1 AS SELECT test.echo(id) AS x FROM t1;
+SELECT MAX(x) FROM v1;
+MAX(x)
+1000
+PREPARE s1 FROM 'SELECT test.echo(?)';
+SET @x= 5;
+EXECUTE s1 USING @x;
+test.echo(?)
+5
+SET @x= NULL;
+EXECUTE s1 USING @x;
+test.echo(?)
+NULL
+DEALLOCATE PREPARE s1;
+CREATE TABLE t2 (a INT, b INT);
+CREATE TRIGGER t2_bi BEFORE INSERT ON t2 FOR EACH ROW SET NEW.b= test.echo(NEW.a);
+INSERT INTO t2 (a) VALUES (1), (2), (NULL);
+SELECT * FROM t2;
+a	b
+1	1
+2	2
+NULL	NULL
+DROP TABLE t2;
+DROP VIEW v1;
+DROP FUNCTION test.outer1;
+# A value which does not fit
+CREATE FUNCTION test.small(a INT) RETURNS TINYINT
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT test.small(300);
+ERROR 22003: Out of range value for column 'test.small(300)' at row 0
+# Oracle mode
+SET @old_mode= @@sql_mode;
+SET sql_mode= 'ORACLE';
+CREATE FUNCTION test.ora(a VARCHAR2(10)) RETURN VARCHAR2(10)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+SELECT test.ora('abc');
+test.ora('abc')
+abc
+DROP FUNCTION test.ora;
+SET sql_mode= @old_mode;
+#
+# Errors
+#
+CREATE FUNCTION test.f1() RETURNS INT LANGUAGE Deep_Thought EXTERNAL NAME 'no_result';
+SELECT test.f1();
+ERROR 2F005: FUNCTION f1 ended without RETURN
+CREATE OR REPLACE FUNCTION test.f1() RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SELECT test.f1();
+ERROR 0A000: Not allowed to return a result set from a function
+CREATE OR REPLACE FUNCTION test.f1() RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'fail_silently';
+SELECT test.f1() FROM t1;
+ERROR HY000: Error when executing command Deep_Thought: fail_silently
+# The result can only be written
+CREATE OR REPLACE FUNCTION test.f1(rule INT) RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'misuse';
+SELECT test.f1(17);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+# No part of the table is changed by a failed statement
+CREATE OR REPLACE FUNCTION test.f1() RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'fail_silently';
+UPDATE t1 SET i= test.f1();
+ERROR HY000: Error when executing command Deep_Thought: fail_silently
+SELECT COUNT(*) FROM t1 WHERE i = id - 500;
+COUNT(*)
+900
+DROP FUNCTION test.f1;
+DROP FUNCTION test.small;
+DROP FUNCTION test.echo;
+DROP FUNCTION test.answer;
+DROP TABLE t1;
+#
+# Warnings reach the statement, also when it uses a table
+#
+SET @old_mode= @@sql_mode, sql_mode= '';
+CREATE FUNCTION test.short(a TEXT) RETURNS VARCHAR(3) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE TABLE test.t1 (a TEXT);
+INSERT INTO test.t1 VALUES ('abcd'), ('ab'), ('efgh');
+SELECT short('abcd');
+short('abcd')
+abc
+Warnings:
+Warning	1265	Data truncated for column 'short('abcd')' at row 0
+SELECT short(a) FROM test.t1;
+short(a)
+abc
+ab
+efg
+Warnings:
+Warning	1265	Data truncated for column 'short(a)' at row 0
+Warning	1265	Data truncated for column 'short(a)' at row 0
+DROP TABLE test.t1;
+DROP FUNCTION test.short;
+SET sql_mode= @old_mode;
+UNINSTALL PLUGIN Deep_Thought;
