@@ -731,6 +731,7 @@ struct st_mysql_psmcallbacks
                             const struct charset_info_st **cs);
   long long (*val_integer)(MYSQL_PSM_CONTEXT, int idx);
   double (*val_double)(MYSQL_PSM_CONTEXT, int idx);
+  int (*param_type)(MYSQL_PSM_CONTEXT, int idx);
   int (*row_field)(MYSQL_PSM_CONTEXT, const char *title,
                    int field_type, unsigned int size, unsigned int precision);
   int (*row_prepare)(MYSQL_PSM_CONTEXT);
@@ -764,6 +765,8 @@ public:
   { return cb->val_integer(this, idx); }
   inline double val_double(int idx)
   { return cb->val_double(this, idx); }
+  inline int param_type(int idx)
+  { return cb->param_type(this, idx); }
   inline int row_field(const char *title, int field_type,
                        unsigned int size, unsigned int precision)
   { return cb->row_field(this, title, field_type, size, precision); }

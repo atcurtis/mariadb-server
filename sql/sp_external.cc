@@ -216,6 +216,11 @@ private:
     Field *field= get(context)->parameter(idx);
     return field && !field->is_null() ? field->val_real() : 0;
   }
+  static int param_type(MYSQL_PSM_CONTEXT context, int idx)
+  {
+    Field *field= get(context)->parameter(idx);
+    return field ? field->type() : -1;
+  }
 
   static int row_field(MYSQL_PSM_CONTEXT context, const char *title,
                        int field_type, unsigned int size,
@@ -241,6 +246,7 @@ const st_mysql_psmcallbacks Psm_context::callbacks=
   Psm_context::val_string,
   Psm_context::val_integer,
   Psm_context::val_double,
+  Psm_context::param_type,
   Psm_context::row_field,
   Psm_context::row_prepare,
   Psm_context::row_send,

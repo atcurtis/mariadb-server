@@ -62,6 +62,7 @@ static int test_no_result(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_numbers(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_misuse(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_param_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -79,7 +80,8 @@ static const struct
   {"no_result", test_no_result},
   {"types", test_types},
   {"numbers", test_numbers},
-  {"misuse", test_misuse}
+  {"misuse", test_misuse},
+  {"param_types", test_param_types}
 };
 
 
@@ -489,8 +491,30 @@ static int test_misuse(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
     return cb->store_null(context, -1) || cb->row_send(context) || 1;
   case 17:                                      /* reads the result */
     return cb->val_null(context, -1) < 0;
+  case 18:
+    return cb->param_type(context, 1) < 0;
   }
   return 0;
+}
+
+
+/* A result set with the type of each parameter */
+static int test_param_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                            MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  unsigned int i;
+
+  if (cb->row_field(context, "type", MYSQL_TYPE_LONG, 11, 0))
+    return -1;
+  for (i= 0; i < context->arg_count; i++)
+  {
+    int type= cb->param_type(context, i);
+    if (type < 0 || cb->row_prepare(context) ||
+        cb->store_integer(context, -1, type, 0) || cb->row_send(context))
+      return -1;
+  }
+  return cb->row_send_eof(context);
 }
 
 

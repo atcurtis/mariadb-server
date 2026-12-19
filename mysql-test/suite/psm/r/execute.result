@@ -274,6 +274,40 @@ SELECT @b, @c;
 @b	@c
 2	2.4
 DROP PROCEDURE test.numbers;
+# The types, with the numbers of enum_field_types
+CREATE PROCEDURE test.types1(a TINYINT, b SMALLINT, c MEDIUMINT, d INT, e BIGINT,
+f FLOAT, g DOUBLE, h DECIMAL(10,2), i YEAR, j BIT(8), k DATE, l TIME(2),
+m DATETIME, n TIMESTAMP(3), o CHAR(3), p VARCHAR(3), q ENUM('x'), r SET('x'),
+s TINYTEXT, t MEDIUMBLOB, u LONGTEXT, v BLOB, w JSON, x BOOLEAN)
+DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'param_types';
+CALL test.types1(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+type
+1
+2
+9
+3
+8
+4
+5
+246
+13
+16
+10
+11
+12
+7
+254
+15
+254
+254
+252
+252
+252
+252
+252
+1
+DROP PROCEDURE test.types1;
 # A ROW can not be passed
 CREATE PROCEDURE test.echo(IN a ROW(x INT, y INT), OUT b INT)
 LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
@@ -355,6 +389,10 @@ CALL test.misuse(16);
 a	b
 1	NULL
 ERROR HY000: Error when executing command Deep_Thought: misuse
+CALL test.misuse(17);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+CALL test.misuse(18);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
 CREATE PROCEDURE test.catch(rule INT)
 BEGIN
 DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';

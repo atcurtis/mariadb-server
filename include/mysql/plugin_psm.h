@@ -83,6 +83,12 @@ struct st_mysql_psmcallbacks
                             const struct charset_info_st **cs);
   long long (*val_integer)(MYSQL_PSM_CONTEXT, int idx);
   double (*val_double)(MYSQL_PSM_CONTEXT, int idx);
+  /*
+    The type as in the metadata of a result set (enum_field_types), or -1 for
+    an error. TEXT and BLOB types are all MYSQL_TYPE_BLOB, val_string() tells
+    by the character set which one it is.
+  */
+  int (*param_type)(MYSQL_PSM_CONTEXT, int idx);
 
   /* A result set: row_field() for each column, then the rows, then eof */
   int (*row_field)(MYSQL_PSM_CONTEXT, const char *title,
@@ -130,6 +136,8 @@ public:
   inline double val_double(int idx)
   { return cb->val_double(this, idx); }
 
+  inline int param_type(int idx)
+  { return cb->param_type(this, idx); }
  
   inline int row_field(const char *title, int field_type,
                        unsigned int size, unsigned int precision)
