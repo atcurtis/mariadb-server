@@ -1,0 +1,22 @@
+--source include/not_embedded.inc
+if (!$PSM_EXAMPLE_SO)
+{
+  --skip Needs the psm_example plugin
+}
+
+--echo #
+--echo # A stored routine language is a plugin of its own type
+--echo #
+
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+
+SELECT PLUGIN_NAME, PLUGIN_STATUS, PLUGIN_TYPE
+  FROM INFORMATION_SCHEMA.PLUGINS WHERE PLUGIN_NAME='Deep_Thought';
+
+SELECT @@global.deep_thought_response, @@session.deep_thought_call_count;
+SHOW STATUS LIKE 'deep_thought%';
+
+UNINSTALL PLUGIN Deep_Thought;
+--error ER_SP_DOES_NOT_EXIST
+UNINSTALL PLUGIN Deep_Thought;

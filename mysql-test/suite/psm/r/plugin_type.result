@@ -1,0 +1,17 @@
+#
+# A stored routine language is a plugin of its own type
+#
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SELECT PLUGIN_NAME, PLUGIN_STATUS, PLUGIN_TYPE
+FROM INFORMATION_SCHEMA.PLUGINS WHERE PLUGIN_NAME='Deep_Thought';
+PLUGIN_NAME	PLUGIN_STATUS	PLUGIN_TYPE
+Deep_Thought	ACTIVE	PSM LANGUAGE
+SELECT @@global.deep_thought_response, @@session.deep_thought_call_count;
+@@global.deep_thought_response	@@session.deep_thought_call_count
+Forty-Two	0
+SHOW STATUS LIKE 'deep_thought%';
+Variable_name	Value
+Deep_thought_find_count	0
+UNINSTALL PLUGIN Deep_Thought;
+UNINSTALL PLUGIN Deep_Thought;
+ERROR 42000: PLUGIN Deep_Thought does not exist

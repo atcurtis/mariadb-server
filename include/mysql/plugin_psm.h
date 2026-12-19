@@ -33,49 +33,70 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "plugin.h"
 
 /*************************************************************************
-  API for PSM Language plugin. (MYSQL_PSM_LANGUAGE_PLUGIN)
+  API for PSM Language plugin. (MariaDB_PSM_PLUGIN)
 */
 
 /* handlertons of different MySQL releases are incompatible */
-#define MYSQL_PSM_LANGUAGE_INTERFACE_VERSION (MYSQL_VERSION_ID << 8)
+#define MariaDB_PSM_INTERFACE_VERSION (MYSQL_VERSION_ID << 8)
 
 
+/* Belongs to the plugin, the server only passes it around */
 typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
 
 typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
 
 struct st_mysql_time;
+struct charset_info_st;
 
+/*
+  Services for a running routine.
+
+  They may be used only by the thread which called execute(), and only until
+  execute() returns. Unless noted they return 0 for success. On failure the
+  error is already set in the session and execute() should return non-zero.
+
+  idx is the number of a parameter, starting from 0, or -1 for the result of
+  a function. Between row_prepare() and row_send() idx is ignored and each
+  store fills the next column of the row.
+*/
 struct st_mysql_psmcallbacks
 {
   /* store with idx == -1 for function results */
   int (*store_null)(MYSQL_PSM_CONTEXT, int idx);
+  /* cs == NULL means utf8 */
   int (*store_string)(MYSQL_PSM_CONTEXT, int idx, 
-                      const char *str, int length, const struct charset_info_st *cs);
+                      const char *str, size_t length,
+                      const struct charset_info_st *cs);
   int (*store_double)(MYSQL_PSM_CONTEXT, int idx, double nr, int precision);
   int (*store_integer)(MYSQL_PSM_CONTEXT, int idx, long long nr, char unsigned_val);
-  int (*store_time)(MYSQL_PSM_CONTEXT, int idx, struct st_mysql_time *ltime); 
+  int (*store_time)(MYSQL_PSM_CONTEXT, int idx,
+                    const struct st_mysql_time *ltime);
 
+  /* 1 if NULL, 0 if not NULL, -1 for an error */
   int (*val_null)(MYSQL_PSM_CONTEXT, int idx);
-  const char *(*val_string)(MYSQL_PSM_CONTEXT, int idx, 
-                            char *str, int *length,
+  /*
+    The string belongs to the server. It is valid until the next val_string()
+    for the same parameter, or until execute() returns.
+    NULL if the value is NULL, and also for an error.
+  */
+  const char *(*val_string)(MYSQL_PSM_CONTEXT, int idx, size_t *length,
                             const struct charset_info_st **cs);
   long long (*val_integer)(MYSQL_PSM_CONTEXT, int idx);
   double (*val_double)(MYSQL_PSM_CONTEXT, int idx);
 
-  int (*field_ptr)(MYSQL_PSM_CONTEXT, int idx,
-                   int *field_type, void **ptr, int *length);
- 
+  /* A result set: row_field() for each column, then the rows, then eof */
   int (*row_field)(MYSQL_PSM_CONTEXT, const char *title,
-                   int field_type, int size, int precision);
+                   int field_type, unsigned int size, unsigned int precision);
   int (*row_prepare)(MYSQL_PSM_CONTEXT);
   int (*row_send)(MYSQL_PSM_CONTEXT);
   int (*row_send_eof)(MYSQL_PSM_CONTEXT);
 
+  /*
   int (*field_metadata)(MYSQL_PSM_CONTEXT, int idx,
                         int *max_length, char *maybe_null,
 						char *const_item, char *arg_type,
 						const char **attributes, int *attribute_length);
+  */
 };
 
 
@@ -83,38 +104,35 @@ struct st_mysql_psmcontext
 {
   const struct st_mysql_psmcallbacks *cb;
   MYSQL_THD thd;
-  int arg_count;
-  int psm_phase;
+  unsigned int arg_count;
 
 #ifdef __cplusplus
 public:
   st_mysql_psmcontext() {}
   inline int store_null(int idx)
   { return cb->store_null(this, idx); }
-  inline int store_string(int idx, const char *str, int length,
+  inline int store_string(int idx, const char *str, size_t length,
                           const struct charset_info_st *cs)
   { return cb->store_string(this, idx, str, length, cs); }
   inline int store_double(int idx, double nr, int precision)
   { return cb->store_double(this, idx, nr, precision); }
   inline int store_integer(int idx, long long nr, char unsigned_val)
   { return cb->store_integer(this, idx, nr, unsigned_val); }
-  inline int store_time(int idx, struct st_mysql_time *ltime)
+  inline int store_time(int idx, const struct st_mysql_time *ltime)
   { return cb->store_time(this, idx, ltime); }
   inline int val_null(int idx)
   { return cb->val_null(this, idx); }
-  inline const char *val_string(int idx, char *str, int *length,
+  inline const char *val_string(int idx, size_t *length,
                                 const struct charset_info_st **cs)
-  { return cb->val_string(this, idx, str, length, cs); }
+  { return cb->val_string(this, idx, length, cs); }
   inline long long val_integer(int idx)
   { return cb->val_integer(this, idx); }
   inline double val_double(int idx)
   { return cb->val_double(this, idx); }
 
-  inline int field_ptr(int idx, int *field_type, void **ptr, int *length)
-  { return cb->field_ptr(this, idx, field_type, ptr, length); }
  
   inline int row_field(const char *title, int field_type,
-                       int size, int precision)
+                       unsigned int size, unsigned int precision)
   { return cb->row_field(this, title, field_type, size, precision); }
   inline int row_prepare()
   { return cb->row_prepare(this); }
@@ -123,12 +141,14 @@ public:
   inline int row_send_eof()
   { return cb->row_send_eof(this); }
 
+  /*
   inline int field_metadata(int idx,
                         	int *max_length, char *maybe_null,
 							char *const_item, char *arg_type,
 							const char **attributes, int *attribute_length)
   { return cb->field_metadata(this, idx, max_length, maybe_null, const_item,
                               arg_type, attributes, attribute_length); }
+  */
 #endif
 };
 
@@ -136,12 +156,20 @@ public:
 /*
   Here we define only the descriptor structure, that is referred from
   st_mysql_plugin.
+
+  find() looks up the text of EXTERNAL NAME, which is in utf8mb4 and not zero
+  terminated.
+  Each successful find() is followed by one release(). Functions return 0 for
+  success.
+
+  KILL does not stop a running execute(). If it can take long, it should check
+  thd_killed() now and then and return non-zero.
 */
 
 struct st_mysql_psmlanguage
 {
   int interface_version;
-  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, int name_length);
+  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
   int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   

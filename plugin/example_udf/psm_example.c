@@ -29,15 +29,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <my_global.h>
 #include <my_sys.h>
-#include <m_ctype.h>
 #include <m_string.h>
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
-#include <mysqld_error.h>
-
-#if !defined(__attribute__) && (defined(__cplusplus) || !defined(__GNUC__)  || __GNUC__ == 2 && __GNUC_MINOR__ < 8)
-#define __attribute__(A)
-#endif
 
 typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
@@ -58,7 +52,29 @@ static long number_of_finds= 0; /* for SHOW STATUS, see below */
 
 
 static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+#ifdef PSM_INLINE_SQL
 static int test_func_2(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+#endif
+static int test_answer(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_echo(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_fail_silently(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_no_result(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+
+static const struct
+{
+  const char *name;
+  dispatch_ptr dispatch;
+} routines[]=
+{
+  {"compute", test_func_1},
+#ifdef PSM_INLINE_SQL
+  {"loopback", test_func_2},
+#endif
+  {"answer", test_answer},
+  {"echo", test_echo},
+  {"fail_silently", test_fail_silently},
+  {"no_result", test_no_result}
+};
 
 
 /*
@@ -77,8 +93,6 @@ static int test_func_2(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static int simple_psm_plugin_init(void *arg __attribute__((unused)))
 {
-  if (mysql_library_init(0,0,0))
-    return(-1);
   return(0);
 }
 
@@ -98,29 +112,31 @@ static int simple_psm_plugin_init(void *arg __attribute__((unused)))
 
 static int simple_psm_plugin_deinit(void *arg __attribute__((unused)))
 {
-  /*mysql_library_end();*/
   return(0);
 }
 
 
 static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
                            MYSQL_PSM_ROUTINE *handle,
-                           const char *name, int name_length)
+                           const char *name, size_t name_length)
 {
   dispatch_ptr dispatch= NULL;
+  size_t i;
   number_of_finds++;
 
-  if (name_length == 7 && !strncasecmp(name, "compute", 7))
-    dispatch= test_func_1;
-  if (name_length == 8 && !strncasecmp(name, "loopback", 8))
-    dispatch= test_func_2;
+  for (i= 0; i < array_elements(routines); i++)
+  {
+    if (name_length == strlen(routines[i].name) &&
+        !strncasecmp(name, routines[i].name, name_length))
+      dispatch= routines[i].dispatch;
+  }
 
   if (dispatch)
   {
-    *handle= (MYSQL_PSM_ROUTINE) malloc(sizeof(struct st_mysql_psmroutine));
-    bzero(*handle, sizeof(struct st_mysql_psmroutine));
-    strxnmov((*handle)->answer, sizeof((*handle)->answer) - 1,
-	         ultimate_answer, NullS);
+    if (!(*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
+      return -1;
+    snprintf((*handle)->answer, sizeof((*handle)->answer), "%s",
+             ultimate_answer ? ultimate_answer : "");
 	(*handle)->dispatch= dispatch;
     return 0;
   }
@@ -144,7 +160,7 @@ static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
 {
   free(handle);
   return 0;
-};
+}
 
 
 static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
@@ -157,10 +173,11 @@ static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
   if (context->cb->row_prepare(context))
     goto err;
 
-  context->cb->store_string(context, -1, handle->answer, 
-                            strlen(handle->answer), NULL);
-  context->cb->row_send(context);
-  context->cb->row_send_eof(context);
+  if (context->cb->store_string(context, -1, handle->answer, 
+                                strlen(handle->answer), NULL) ||
+      context->cb->row_send(context) ||
+      context->cb->row_send_eof(context))
+    goto err;
 
   return 0;
 err:
@@ -168,6 +185,7 @@ err:
 }
 
 
+#ifdef PSM_INLINE_SQL
 static int test_func_2(MYSQL_PSM_ROUTINE handle __attribute__ ((unused)),
                        MYSQL_PSM_CONTEXT context)
 {
@@ -293,13 +311,64 @@ err:
 }
 
 
+#endif /* PSM_INLINE_SQL */
+
+
+/* The same answer as a function result */
+static int test_answer(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_string(context, -1, handle->answer,
+                                   strlen(handle->answer), NULL);
+}
+
+
+/* Copy the first parameter to the second one, or to the function result */
+static int test_echo(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context)
+{
+  int to= context->arg_count > 1 ? 1 : -1;
+  const struct charset_info_st *cs;
+  const char *str;
+  size_t length;
+
+  switch (context->cb->val_null(context, 0)) {
+  case 0:
+    break;
+  case 1:
+    return context->cb->store_null(context, to);
+  default:
+    return -1;
+  }
+
+  if (!(str= context->cb->val_string(context, 0, &length, &cs)))
+    return -1;
+  return context->cb->store_string(context, to, str, length, cs);
+}
+
+
+/* Break the rules: fail without setting an error */
+static int test_fail_silently(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                              MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  return 1;
+}
+
+
+/* Succeed without storing a result */
+static int test_no_result(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                          MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  return 0;
+}
+
+
 /*
   Plugin type-specific descriptor
 */
 
 static struct st_mysql_psmlanguage simple_psm_descriptor=
 {
-  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION, /* interface version      */
+  MariaDB_PSM_INTERFACE_VERSION,    /* interface version           */
   simple_psm_find,                  /* function resolution function */
   simple_psm_release,               /* function release function   */
   simple_psm_execute                /* execute function */
@@ -334,9 +403,9 @@ static struct st_mysql_sys_var* system_variables[]= {
   Plugin library descriptor
 */
 
-mysql_declare_plugin(ftexample)
+maria_declare_plugin(psm_example)
 {
-  MYSQL_PSMLANGUAGE_PLUGIN,      /* type                            */
+  MariaDB_PSM_PLUGIN,         /* type                            */
   &simple_psm_descriptor,     /* descriptor                      */
   "Deep_Thought",             /* name                            */
   "MySQL AB",                 /* author                          */
@@ -347,7 +416,8 @@ mysql_declare_plugin(ftexample)
   0x0001,                     /* version                         */
   simple_status,              /* status variables                */
   system_variables,           /* system variables                */
-  NULL
+  "0.1",                      /* version as a string             */
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 }
-mysql_declare_plugin_end;
+maria_declare_plugin_end;
 

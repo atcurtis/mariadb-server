@@ -18,6 +18,7 @@ Variable_name	Value
 Opened_plugin_libraries	2
 show plugins soname like '%example%';
 Name	Status	Type	Library	License
+Deep_Thought	NOT INSTALLED	PSM LANGUAGE	psm_example.so	GPL
 EXAMPLE	NOT INSTALLED	STORAGE ENGINE	ha_example.so	GPL
 UNUSABLE	NOT INSTALLED	DAEMON	ha_example.so	GPL
 daemon_example	NOT INSTALLED	DAEMON	libdaemon_example.so	GPL

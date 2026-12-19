@@ -1,5 +1,3 @@
-RETURN()
-
 # Copyright (c) 2012, Antony T Curtis. All rights reserved.
 # 
 # This program is free software; you can redistribute it and/or modify
@@ -16,6 +14,5 @@ RETURN()
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
 
 MYSQL_ADD_PLUGIN(psm_example psm_example.c
-  LINK_LIBRARIES libmysql
   MODULE_ONLY MODULE_OUTPUT_NAME "psm_example" COMPONENT Test)
 
