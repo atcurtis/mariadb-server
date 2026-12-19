@@ -1,0 +1,36 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE PROCEDURE test.UltimateAnswer() 
+DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CALL test.UltimateAnswer();
+Answer to Life, the Universe and Everything
+Forty-Two
+DROP PROCEDURE test.UltimateAnswer;
+CREATE FUNCTION test.FooAnswer()
+RETURNS TABLE(answer TEXT)
+NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SHOW CREATE FUNCTION test.FooAnswer;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+FooAnswer		CREATE DEFINER=`root`@`localhost` FUNCTION `FooAnswer`() RETURNS TABLE(
+  `answer` text
+)
+    LANGUAGE `Deep_Thought`
+    NO SQL
+DYNAMIC RESULT SETS 1 EXTERNAL NAME 'compute'	latin1	latin1_swedish_ci	latin1_swedish_ci
+EXPLAIN SELECT * FROM TABLE(test.FooAnswer) AS wibble;
+id	select_type	table	type	possible_keys	key	key_len	ref	rows	Extra
+1	PRIMARY	<derived2>	system	NULL	NULL	NULL	NULL	1	
+2	TABLE FUNCTION	test.FooAnswer	NULL	NULL	NULL	NULL	NULL	NULL	No tables used
+SELECT * FROM TABLE(test.FooAnswer) AS wibble;
+answer
+Forty-Two
+CREATE VIEW FooCursor AS SELECT * FROM TABLE(test.FooAnswer) AS foo;
+SELECT * FROM FooCursor;
+answer
+Forty-Two
+DROP VIEW FooCursor;
+DROP FUNCTION test.FooAnswer;
+UNINSTALL PLUGIN Deep_Thought;
+UNINSTALL PLUGIN Deep_Thought;
+ERROR 42000: PLUGIN Deep_Thought does not exist

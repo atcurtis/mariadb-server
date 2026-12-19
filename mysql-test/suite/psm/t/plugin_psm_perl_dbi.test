@@ -1,0 +1,35 @@
+--source include/have_psmperl_plugin.inc
+
+# Detect if DBD::mysql is available
+
+disable_query_log;
+CREATE FUNCTION test.have_dbd_mysql() RETURNS INT
+    LANGUAGE Perl NO SQL
+    EXTERNAL NAME 'MySQLUDF::test_dbd_mysql';
+--require r/true.require
+SELECT test.have_dbd_mysql() = '1' AS `TRUE`;
+DROP FUNCTION test.have_dbd_mysql;
+enable_query_log;
+
+# Now for the actual test
+
+CREATE TABLE test.t1 (seq INT NOT NULL AUTO_INCREMENT PRIMARY KEY, txt VARCHAR(128));
+
+CREATE PROCEDURE test.test1()
+    LANGUAGE Perl MODIFIES SQL DATA
+    EXTERNAL NAME 'MyDBIExample::test1';
+
+#if this doesn't work as expected, it will deadlock
+LOCK TABLE test.t1 WRITE;
+CALL test.test1();
+UNLOCK TABLES;
+
+SELECT * from test.t1;
+
+CALL test.test1();
+CALL test.test1();
+
+SELECT * from test.t1;
+
+DROP PROCEDURE test.test1;
+DROP TABLE test.t1;

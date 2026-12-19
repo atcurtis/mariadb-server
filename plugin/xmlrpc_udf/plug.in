@@ -1,0 +1,75 @@
+MYSQL_PLUGIN(xmlrpc, [XML-RPC External Routines],
+        [XML-RPC External Stored Proocedures Language plug-in])
+MYSQL_PLUGIN_DYNAMIC(xmlrpc, [psm_xmlrpc.la])
+
+AC_PATH_PROG([XMLRPC_C_CONFIG], xmlrpc-c-config, no)
+
+if test "$XMLRPC_C_CONFIG" != no; then
+  AC_CACHE_CHECK([xmlrpc-c version], ac_cv_xmlrpc_c_version, [
+    ac_cv_xmlrpc_c_version="`$XMLRPC_C_CONFIG --version`"
+  ])
+  
+  AC_CACHE_CHECK([xmlrpc-c compile options], ac_cv_xmlrpc_c_ccopts, [
+    ac_save_prefix="$prefix"
+    prefix="`$XMLRPC_C_CONFIG client --prefix`"
+	eval "ac_cv_xmlrpc_c_ccopts=\"`$XMLRPC_C_CONFIG client --cflags`\""
+	prefix="$ac_save_prefix"
+  ])
+  
+  AC_CACHE_CHECK([xmlrpc-c linker options], ac_cv_xmlrpc_c_ldopts, [
+    ac_cv_xmlrpc_c_ldopts="`$XMLRPC_C_CONFIG client --ldadd`"
+  ])
+
+  AC_CACHE_CHECK([xmlrpc-c minimum functionality], ac_cv_xmlrpc_c_okay, [
+    ac_save_libs="$LIBS"
+	ac_save_cflags="$CFLAGS"
+	AC_LANG_SAVE
+	AC_LANG_C
+	CFLAGS="$CFLAGS $ac_cv_xmlrpc_c_ccopts"
+	AC_TRY_COMPILE([
+#include <xmlrpc-c/base.h>
+#include <xmlrpc-c/client.h>], [
+	xmlrpc_env env;
+	xmlrpc_client *client;
+	xmlrpc_env_init(&env);
+	xmlrpc_client_setup_global_const(&env);
+	xmlrpc_client_create(&env, XMLRPC_CLIENT_NO_FLAGS, "TEST", "1.0.0", 
+                    	 NULL, 0, &client);
+	xmlrpc_client_destroy(client);
+	xmlrpc_env_clean(&env);],
+	[ac_cv_xmlrpc_c_okay=yes],[ac_cv_xmlrpc_c_okay=no])
+	AC_LANG_RESTORE
+    LIBS="$ac_save_libs"
+	CFLAGS="$ac_save_cflags"
+  ])
+fi
+
+if test "$XMLRPC_C_CONFIG" = no -o \
+        "$ac_cv_xmlrpc_c_okay" != yes; then
+  AC_MSG_WARN([xmlrpc plug-in disabled due to lack of prerequisites])
+  mysql_plugin_xmlrpc="no"
+  with_plugin_xmlrpc="no"
+fi
+
+MYSQL_PLUGIN_ACTIONS(xmlrpc, [
+  
+  xmlrpc_c_major_version=`echo $ac_cv_xmlrpc_c_version | \
+           sed 's/\([[0-9]]*\).\([[0-9]]*\).\([[0-9]]*\)/\1/'`
+  xmlrpc_c_minor_version=`echo $ac_cv_xmlrpc_c_version | \
+           sed 's/\([[0-9]]*\).\([[0-9]]*\).\([[0-9]]*\)/\2/'`
+  xmlrpc_c_micro_version=`echo $ac_cv_xmlrpc_c_version | \
+           sed 's/\([[0-9]]*\).\([[0-9]]*\).\([[0-9]]*\)/\3/'`
+
+  if test "$xmlrpc_c_major_version" -gt 1 -o \
+       \( "$xmlrpc_c_major_version" -eq 1 -a \
+          "$xmlrpc_c_minor_version" -ge 10 \); then
+    AC_DEFINE([HAVE_XMLRPC_CLIENT_SET_INTERRUPT], [1],
+              [Xmlrpc-c library functions interrupt check flag])
+  fi
+  
+  XMLRPC_CCOPTS="$ac_cv_xmlrpc_c_ccopts"
+  XMLRPC_LDOPTS="$ac_cv_xmlrpc_c_ldopts"
+
+  AC_SUBST([XMLRPC_CCOPTS])
+  AC_SUBST([XMLRPC_LDOPTS])
+])
