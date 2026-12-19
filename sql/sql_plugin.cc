@@ -2749,6 +2749,7 @@ typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_bool_t, my_bool);
 typedef DECLARE_MYSQL_SYSVAR_BASIC(sysvar_str_t, char *);
 typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_str_t, char *);
+typedef DECLARE_MYSQL_THDVAR_BASIC(thdvar_opaque_t, void *);
 
 typedef DECLARE_MYSQL_SYSVAR_TYPELIB(sysvar_enum_t, unsigned long);
 typedef DECLARE_MYSQL_THDVAR_TYPELIB(thdvar_enum_t, unsigned long);
@@ -3138,6 +3139,7 @@ static size_t var_storage_size(int flags)
   case PLUGIN_VAR_SET:          return sizeof(ulonglong);
   case PLUGIN_VAR_STR:          return sizeof(char*);
   case PLUGIN_VAR_DOUBLE:       return sizeof(double);
+  case PLUGIN_VAR_OPAQUE:       return sizeof(void*);
   default: DBUG_ASSERT(0);      return 0;
   }
 }
@@ -3361,6 +3363,11 @@ static char **mysql_sys_var_str(THD* thd, int offset)
 static double *mysql_sys_var_double(THD* thd, int offset)
 {
   return static_cast<double*>(intern_sys_var_ptr(thd, offset, true));
+}
+
+static void **mysql_sys_var_ptr(THD* thd, int offset)
+{
+  return (void **) intern_sys_var_ptr(thd, offset, true);
 }
 
 void plugin_thdvar_init(THD *thd)
@@ -3779,6 +3786,8 @@ static const void *var_def_ptr(st_mysql_sys_var *pv)
       return &((thdvar_str_t*) pv)->def_val;
     case PLUGIN_VAR_DOUBLE | PLUGIN_VAR_THDLOCAL:
       return &((thdvar_double_t*) pv)->def_val;
+    case PLUGIN_VAR_OPAQUE | PLUGIN_VAR_THDLOCAL:
+      return &((thdvar_opaque_t*) pv)->def_val;
     default:
       DBUG_ASSERT(0);
       return NULL;
@@ -4055,6 +4064,9 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
     case PLUGIN_VAR_DOUBLE:
       ((thdvar_double_t *) opt)->resolve= mysql_sys_var_double;
       break;
+    case PLUGIN_VAR_OPAQUE:
+      ((thdvar_opaque_t *) opt)->resolve= mysql_sys_var_ptr;
+      break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",
                       opt->flags, plugin_name);
@@ -4123,6 +4135,9 @@ static int construct_options(MEM_ROOT *mem_root, struct st_plugin_int *tmp,
         opt->check= check_func_double;
       if (!opt->update)
         opt->update= update_func_double;
+      break;
+    case PLUGIN_VAR_OPAQUE:
+      /* this type is opaque */
       break;
     default:
       sql_print_error("Unknown variable type code 0x%x in plugin '%s'.",

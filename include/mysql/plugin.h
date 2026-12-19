@@ -242,7 +242,6 @@ struct st_mysql_show_var SHOW_FUNC_ENTRY(const char *name,
 */
 
 
-#define PLUGIN_VAR_OPAQUE       0x0000
 #define PLUGIN_VAR_BOOL         0x0001
 #define PLUGIN_VAR_INT          0x0002
 #define PLUGIN_VAR_LONG         0x0003
@@ -251,6 +250,7 @@ struct st_mysql_show_var SHOW_FUNC_ENTRY(const char *name,
 #define PLUGIN_VAR_ENUM         0x0006
 #define PLUGIN_VAR_SET          0x0007
 #define PLUGIN_VAR_DOUBLE       0x0008
+#define PLUGIN_VAR_OPAQUE       0x000f
 #define PLUGIN_VAR_UNSIGNED     0x0080
 #define PLUGIN_VAR_THDLOCAL     0x0100 /**< Variable is per-connection */
 #define PLUGIN_VAR_READONLY     0x0200 /**< Server variable is read only */
@@ -523,10 +523,10 @@ DECLARE_MYSQL_THDVAR_SIMPLE(name, double) = { \
   PLUGIN_VAR_DOUBLE | PLUGIN_VAR_THDLOCAL | ((opt) & PLUGIN_VAR_MASK), \
   #name, comment, check, update, -1, def, min, max, blk, NULL }
 
-#define MYSQL_THDVAR_OPAQUE(name, opt, comment, check, update, def) \
-DECLARE_MYSQL_THDVAR_BASIC(name, void *) = { \
-  PLUGIN_VAR_OPAQUE | PLUGIN_VAR_THDLOCAL | ((opt) & PLUGIN_VAR_MASK), \
-  #name, comment, check, update, -1, def, NULL}
+#define MYSQL_THDVAR_OPAQUE(name, type) \
+DECLARE_MYSQL_THDVAR_BASIC(name, __typeof__ (type *)) = { \
+  PLUGIN_VAR_OPAQUE | PLUGIN_VAR_THDLOCAL | PLUGIN_VAR_NOSYSVAR | PLUGIN_VAR_NOCMDOPT, \
+  #name, NULL, NULL, NULL, -1, NULL, NULL }
 
 /* accessor macros */
 
