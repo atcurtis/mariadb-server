@@ -1,0 +1,415 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET NAMES utf8mb4;
+#
+# Result sets
+#
+CREATE PROCEDURE test.UltimateAnswer()
+DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CALL test.UltimateAnswer();
+Answer to Life, the Universe and Everything
+Forty-Two
+CREATE PROCEDURE test.types()
+DYNAMIC RESULT SETS 2 LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+CALL test.types();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				s	s	253	40	8	Y	0	0	224
+def				i	i	3	11	3	Y	32768	0	63
+def				ll	ll	8	20	19	Y	32768	0	63
+def				d	d	5	0	3	Y	32768	31	63
+def				dec	dec	246	12	5	Y	32768	2	63
+def				dt	dt	12	26	26	Y	128	6	63
+def				dd	dd	10	10	10	Y	128	0	63
+def				b	b	252	65535	3	Y	144	0	63
+def				txt	txt	252	4294967295	4	Y	16	0	224
+s	i	ll	d	dec	dt	dd	b	txt
+grü🐬	-42	9223372036854775807	4.2	42.42	1979-10-12 13:14:15.678901	1979-10-12	bin	1.23
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				empty	empty	3	11	0	Y	32768	0	63
+empty
+Warnings:
+Note	1265	Data truncated for column 'dd' at row 0
+# In a binary protocol
+PREPARE s1 FROM 'CALL test.types()';
+EXECUTE s1;
+s	i	ll	d	dec	dt	dd	b	txt
+grü🐬	-42	9223372036854775807	4.2	42.42	1979-10-12 13:14:15.678901	1979-10-12	bin	1.23
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+empty
+Warnings:
+Note	1265	Data truncated for column 'dd' at row 0
+EXECUTE s1;
+s	i	ll	d	dec	dt	dd	b	txt
+grü🐬	-42	9223372036854775807	4.2	42.42	1979-10-12 13:14:15.678901	1979-10-12	bin	1.23
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+empty
+Warnings:
+Note	1265	Data truncated for column 'dd' at row 0
+DEALLOCATE PREPARE s1;
+# From an SQL procedure, between other results
+CREATE PROCEDURE test.outer1()
+BEGIN
+SELECT 'before';
+CALL test.UltimateAnswer();
+SELECT 'after';
+END$$
+CALL test.outer1();
+before
+before
+Answer to Life, the Universe and Everything
+Forty-Two
+after
+after
+# More result sets than declared
+CREATE PROCEDURE test.none() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CALL test.none();
+ERROR 0A000: PROCEDURE test.none can't return a result set in the given context
+CREATE PROCEDURE test.one()
+DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+CALL test.one();
+s	i	ll	d	dec	dt	dd	b	txt
+grü🐬	-42	9223372036854775807	4.2	42.42	1979-10-12 13:14:15.678901	1979-10-12	bin	1.23
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+ERROR 0A000: PROCEDURE test.one can't return a result set in the given context
+SELECT 'still connected';
+still connected
+still connected
+DROP PROCEDURE test.none;
+DROP PROCEDURE test.one;
+# Not allowed in a function
+CREATE FUNCTION test.f1() RETURNS INT
+BEGIN
+CALL test.UltimateAnswer();
+RETURN 1;
+END$$
+SELECT test.f1();
+ERROR 0A000: Not allowed to return a result set from a function
+DROP FUNCTION test.f1;
+#
+# Parameters
+#
+CREATE PROCEDURE test.echo(IN a INT, OUT b INT)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b INT DEFAULT -42;
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+FFFFFFFFFFFFFFD6	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a BIGINT UNSIGNED, OUT b BIGINT UNSIGNED)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b BIGINT UNSIGNED DEFAULT 18446744073709551615;
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+FFFFFFFFFFFFFFFF	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a DOUBLE, OUT b DOUBLE)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b DOUBLE DEFAULT 1.5e100;
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+FFFFFFFFFFFFFFFF	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a VARCHAR(20) CHARACTER SET utf8mb4, OUT b VARCHAR(20) CHARACTER SET utf8mb4)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b VARCHAR(20) CHARACTER SET utf8mb4 DEFAULT 'grün 🐬';
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+6772C3BC6E20F09F90AC	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a BLOB, OUT b BLOB)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b BLOB DEFAULT x'610062FF';
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+610062FF	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a DATETIME(6), OUT b DATETIME(6))
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b DATETIME(6) DEFAULT '1979-10-12 13:14:15.678901';
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+313937392D31302D31322031333A31343A31352E363738393031	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a DECIMAL(30,10), OUT b DECIMAL(30,10))
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b DECIMAL(30,10) DEFAULT -12345678901234567890.0123456789;
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+FFFFFFFFFFFFFFFF	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a VARCHAR(20), OUT b VARCHAR(20))
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b VARCHAR(20) DEFAULT '';
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.echo(IN a LONGTEXT, OUT b LONGTEXT)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CREATE PROCEDURE test.check_echo()
+BEGIN
+DECLARE a, b LONGTEXT DEFAULT REPEAT('x', 100000);
+SET b= NULL;
+CALL test.echo(a, b);
+SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+CALL test.echo(NULL, b);
+SELECT b IS NULL AS is_null;
+END$$
+CALL test.check_echo();
+value	same
+78787878787878787878787878787878787878787878787878787878787878787878787878787878	1
+is_null
+1
+DROP PROCEDURE test.check_echo;
+DROP PROCEDURE test.echo;
+# Conversions, errors and warnings are as for SET
+CREATE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CALL test.echo('300', @b);
+ERROR 22003: Out of range value for column 'b' at row 0
+SET @old_mode= @@sql_mode;
+SET sql_mode= '';
+CREATE OR REPLACE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CALL test.echo('300', @b);
+Warnings:
+Warning	1264	Out of range value for column 'b' at row 0
+SELECT @b;
+@b
+127
+SET sql_mode= @old_mode;
+DROP PROCEDURE test.echo;
+CREATE PROCEDURE test.numbers(a DECIMAL(5,1), OUT b INT, OUT c DOUBLE)
+LANGUAGE Deep_Thought EXTERNAL NAME 'numbers';
+CALL test.numbers(1.4, @b, @c);
+SELECT @b, @c;
+@b	@c
+2	2.4
+DROP PROCEDURE test.numbers;
+# A ROW can not be passed
+CREATE PROCEDURE test.echo(IN a ROW(x INT, y INT), OUT b INT)
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+BEGIN NOT ATOMIC
+DECLARE r ROW(x INT, y INT) DEFAULT ROW(1, 2);
+CALL test.echo(r, @b);
+END$$
+ERROR HY000: Error when executing command Deep_Thought: unsupported type of parameter
+DROP PROCEDURE test.echo;
+#
+# Errors
+#
+CREATE PROCEDURE test.fail() LANGUAGE Deep_Thought EXTERNAL NAME 'fail_silently';
+CALL test.fail();
+ERROR HY000: Error when executing command Deep_Thought: fail_silently
+CREATE PROCEDURE test.unknown() LANGUAGE Deep_Thought EXTERNAL NAME 'no such thing';
+CALL test.unknown();
+ERROR HY000: Error when executing command Deep_Thought: no such thing
+CREATE PROCEDURE test.catch()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+CALL test.fail();
+CALL test.unknown();
+SELECT 'end';
+END$$
+CALL test.catch();
+caught
+caught
+caught
+caught
+end
+end
+DROP PROCEDURE test.catch;
+DROP PROCEDURE test.unknown;
+# Mistakes in a plugin
+CREATE PROCEDURE test.misuse(rule INT)
+DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'misuse';
+CALL test.misuse(0);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+CALL test.misuse(1);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+CALL test.misuse(2);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+CALL test.misuse(3);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+CALL test.misuse(4);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+CALL test.misuse(5);
+ERROR HY000: Error when executing command Deep_Thought: row_prepare() without columns or in a row
+CALL test.misuse(6);
+ERROR HY000: Error when executing command Deep_Thought: row_send_eof() without columns or in a row
+CALL test.misuse(7);
+ERROR HY000: Error when executing command Deep_Thought: row_send() without row_prepare()
+CALL test.misuse(8);
+ERROR HY000: Error when executing command Deep_Thought: unsupported type of column
+CALL test.misuse(9);
+ERROR HY000: Error when executing command Deep_Thought: the result set has no end
+CALL test.misuse(10);
+a	b
+ERROR HY000: Error when executing command Deep_Thought: not enough values in a row
+CALL test.misuse(11);
+a	b
+ERROR HY000: Error when executing command Deep_Thought: too many values in a row
+CALL test.misuse(12);
+a	b
+ERROR HY000: Error when executing command Deep_Thought: row_send_eof() without columns or in a row
+CALL test.misuse(13);
+a	b
+ERROR HY000: Error when executing command Deep_Thought: row_prepare() without columns or in a row
+CALL test.misuse(14);
+a	b
+1	NULL
+ERROR HY000: Error when executing command Deep_Thought: row_field() after the first row
+CALL test.misuse(15);
+a	b
+1	NULL
+ERROR HY000: Error when executing command Deep_Thought: the result set has no end
+CALL test.misuse(16);
+a	b
+1	NULL
+ERROR HY000: Error when executing command Deep_Thought: misuse
+CREATE PROCEDURE test.catch(rule INT)
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+CALL test.misuse(rule);
+SELECT 'end';
+END$$
+# The error comes before the columns, in a row, and after a row
+CALL test.catch(5);
+caught
+caught
+end
+end
+CALL test.catch(10);
+a	b
+caught
+caught
+end
+end
+CALL test.catch(16);
+a	b
+1	NULL
+caught
+caught
+end
+end
+SELECT 'still connected';
+still connected
+still connected
+DROP PROCEDURE test.catch;
+DROP PROCEDURE test.misuse;
+#
+# The plugin is removed and comes back
+#
+CREATE USER caller@localhost;
+GRANT EXECUTE ON test.* TO caller@localhost;
+connect  con1,localhost,caller,,test;
+CALL test.UltimateAnswer();
+Answer to Life, the Universe and Everything
+Forty-Two
+connection default;
+UNINSTALL PLUGIN Deep_Thought;
+connection con1;
+CALL test.UltimateAnswer();
+ERROR HY000: Plugin 'Deep_Thought' is not loaded
+connection default;
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+connection con1;
+CALL test.UltimateAnswer();
+Answer to Life, the Universe and Everything
+Forty-Two
+disconnect con1;
+connection default;
+DROP USER caller@localhost;
+DROP PROCEDURE test.outer1;
+DROP PROCEDURE test.fail;
+DROP PROCEDURE test.types;
+DROP PROCEDURE test.UltimateAnswer;
+UNINSTALL PLUGIN Deep_Thought;

@@ -59,6 +59,9 @@ static int test_answer(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_echo(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_fail_silently(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_no_result(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_numbers(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_misuse(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -73,7 +76,10 @@ static const struct
   {"answer", test_answer},
   {"echo", test_echo},
   {"fail_silently", test_fail_silently},
-  {"no_result", test_no_result}
+  {"no_result", test_no_result},
+  {"types", test_types},
+  {"numbers", test_numbers},
+  {"misuse", test_misuse}
 };
 
 
@@ -358,6 +364,130 @@ static int test_fail_silently(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 static int test_no_result(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
                           MYSQL_PSM_CONTEXT context __attribute__((unused)))
 {
+  return 0;
+}
+
+
+/* Two result sets: all column types with a row of NULLs, then an empty one */
+static int test_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  MYSQL_TIME ltime;
+  int i;
+
+  memset(&ltime, 0, sizeof(ltime));
+  ltime.year= 1979;
+  ltime.month= 10;
+  ltime.day= 12;
+  ltime.hour= 13;
+  ltime.minute= 14;
+  ltime.second= 15;
+  ltime.second_part= 678901;
+  ltime.time_type= MYSQL_TIMESTAMP_DATETIME;
+
+  if (cb->row_field(context, "s", MYSQL_TYPE_STRING, 10, 0) ||
+      cb->row_field(context, "i", MYSQL_TYPE_LONG, 11, 0) ||
+      cb->row_field(context, "ll", MYSQL_TYPE_LONGLONG, 20, 0) ||
+      cb->row_field(context, "d", MYSQL_TYPE_DOUBLE, 22, 0) ||
+      cb->row_field(context, "dec", MYSQL_TYPE_NEWDECIMAL, 10, 2) ||
+      cb->row_field(context, "dt", MYSQL_TYPE_DATETIME, 0, 6) ||
+      cb->row_field(context, "dd", MYSQL_TYPE_DATE, 0, 0) ||
+      cb->row_field(context, "b", MYSQL_TYPE_BLOB, 0, 0) ||
+      cb->row_field(context, "txt", MYSQL_TYPE_STRING, 0, 0))
+    return -1;
+
+  if (cb->row_prepare(context) ||
+      cb->store_string(context, -1, "gr\xC3\xBC\xF0\x9F\x90\xAC", 8, NULL) ||
+      cb->store_integer(context, -1, -42, 0) ||
+      cb->store_integer(context, -1, 9223372036854775807LL, 0) ||
+      cb->store_double(context, -1, 4.2, -1) ||
+      cb->store_string(context, -1, "42.42", 5, NULL) ||
+      cb->store_time(context, -1, &ltime) ||
+      cb->store_time(context, -1, &ltime) ||
+      cb->store_string(context, -1, "bin", 3, NULL) ||
+      cb->store_double(context, -1, 1.23456, 2) ||
+      cb->row_send(context) ||
+      cb->row_prepare(context))
+    return -1;
+  for (i= 0; i < 9; i++)
+  {
+    if (cb->store_null(context, -1))
+      return -1;
+  }
+  return cb->row_send(context) ||
+         cb->row_send_eof(context) ||
+         cb->row_field(context, "empty", MYSQL_TYPE_LONG, 11, 0) ||
+         cb->row_send_eof(context);
+}
+
+
+/* Set the second parameter to the first one plus 1, with numeric callbacks */
+static int test_numbers(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                        MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_integer(context, 1,
+                                    context->cb->val_integer(context, 0) + 1,
+                                    0) ||
+         context->cb->store_double(context, 2,
+                                   context->cb->val_double(context, 0) + 1, -1);
+}
+
+
+/* Break a rule of the API, the parameter tells which one */
+static int test_misuse(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                       MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  const struct charset_info_st *cs;
+  size_t length;
+  int rule= (int) cb->val_integer(context, 0);
+
+  if (rule >= 10 &&
+      (cb->row_field(context, "a", MYSQL_TYPE_LONG, 11, 0) ||
+       cb->row_field(context, "b", MYSQL_TYPE_LONG, 11, 0) ||
+       cb->row_prepare(context) ||
+       cb->store_integer(context, -1, 1, 0)))
+    return -1;
+
+  switch (rule) {
+  case 0:                                       /* no such parameter */
+    return cb->store_integer(context, 1, 1, 0);
+  case 1:
+    return cb->val_null(context, 1) < 0;
+  case 2:
+    return cb->val_string(context, -2, &length, &cs) == NULL;
+  case 3:                                       /* the error is ignored */
+    cb->store_null(context, 99);
+    return 0;
+  case 4:                                       /* there is no result */
+    return cb->store_null(context, -1);
+  case 5:                                       /* no columns */
+    return cb->row_prepare(context);
+  case 6:
+    return cb->row_send_eof(context);
+  case 7:                                       /* no row */
+    return cb->row_send(context);
+  case 8:                                       /* bad column type */
+    return cb->row_field(context, "a", MYSQL_TYPE_GEOMETRY, 0, 0);
+  case 9:                                       /* only the columns */
+    return cb->row_field(context, "a", MYSQL_TYPE_LONG, 11, 0);
+  case 10:                                      /* a column is missing */
+    return cb->row_send(context);
+  case 11:                                      /* too many columns */
+    return cb->store_null(context, -1) || cb->store_null(context, -1);
+  case 12:                                      /* row not sent */
+    return cb->row_send_eof(context);
+  case 13:
+    return cb->row_prepare(context);
+  case 14:                                      /* columns after a row */
+    return cb->store_null(context, -1) || cb->row_send(context) ||
+           cb->row_field(context, "c", MYSQL_TYPE_LONG, 11, 0);
+  case 15:                                      /* no eof */
+    return cb->store_null(context, -1) || cb->row_send(context);
+  case 16:                                      /* fails after a row */
+    return cb->store_null(context, -1) || cb->row_send(context) || 1;
+  }
   return 0;
 }
 

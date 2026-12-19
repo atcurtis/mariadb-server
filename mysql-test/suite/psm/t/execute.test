@@ -1,0 +1,237 @@
+--source suite/psm/include/have_deep_thought.inc
+SET NAMES utf8mb4;
+
+--echo #
+--echo # Result sets
+--echo #
+CREATE PROCEDURE test.UltimateAnswer()
+  DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CALL test.UltimateAnswer();
+CREATE PROCEDURE test.types()
+  DYNAMIC RESULT SETS 2 LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+# The maximum length is different in these protocols
+--disable_ps_protocol
+--disable_cursor_protocol
+--enable_metadata
+CALL test.types();
+--disable_metadata
+--enable_cursor_protocol
+--enable_ps_protocol
+
+--echo # In a binary protocol
+PREPARE s1 FROM 'CALL test.types()';
+EXECUTE s1;
+EXECUTE s1;
+DEALLOCATE PREPARE s1;
+
+--echo # From an SQL procedure, between other results
+--delimiter $$
+CREATE PROCEDURE test.outer1()
+BEGIN
+  SELECT 'before';
+  CALL test.UltimateAnswer();
+  SELECT 'after';
+END$$
+--delimiter ;
+CALL test.outer1();
+
+--echo # More result sets than declared
+CREATE PROCEDURE test.none() LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+--error ER_SP_BADSELECT
+CALL test.none();
+CREATE PROCEDURE test.one()
+  DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+--error ER_SP_BADSELECT
+CALL test.one();
+SELECT 'still connected';
+DROP PROCEDURE test.none;
+DROP PROCEDURE test.one;
+
+--echo # Not allowed in a function
+--delimiter $$
+CREATE FUNCTION test.f1() RETURNS INT
+BEGIN
+  CALL test.UltimateAnswer();
+  RETURN 1;
+END$$
+--delimiter ;
+--error ER_SP_NO_RETSET
+SELECT test.f1();
+DROP FUNCTION test.f1;
+
+--echo #
+--echo # Parameters
+--echo #
+let $n= 1;
+while ($n <= 9)
+{
+  if ($n == 1)
+  {
+    let $type= INT;
+    let $val= -42;
+  }
+  if ($n == 2)
+  {
+    let $type= BIGINT UNSIGNED;
+    let $val= 18446744073709551615;
+  }
+  if ($n == 3)
+  {
+    let $type= DOUBLE;
+    let $val= 1.5e100;
+  }
+  if ($n == 4)
+  {
+    let $type= VARCHAR(20) CHARACTER SET utf8mb4;
+    let $val= 'grün 🐬';
+  }
+  if ($n == 5)
+  {
+    let $type= BLOB;
+    let $val= x'610062FF';
+  }
+  if ($n == 6)
+  {
+    let $type= DATETIME(6);
+    let $val= '1979-10-12 13:14:15.678901';
+  }
+  if ($n == 7)
+  {
+    let $type= DECIMAL(30,10);
+    let $val= -12345678901234567890.0123456789;
+  }
+  if ($n == 8)
+  {
+    let $type= VARCHAR(20);
+    let $val= '';
+  }
+  if ($n == 9)
+  {
+    let $type= LONGTEXT;
+    let $val= REPEAT('x', 100000);
+  }
+  eval CREATE PROCEDURE test.echo(IN a $type, OUT b $type)
+    LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+  --delimiter $$
+  eval CREATE PROCEDURE test.check_echo()
+  BEGIN
+    DECLARE a, b $type DEFAULT $val;
+    SET b= NULL;
+    CALL test.echo(a, b);
+    SELECT LEFT(HEX(b), 80) AS value, a = b AS same;
+    CALL test.echo(NULL, b);
+    SELECT b IS NULL AS is_null;
+  END$$
+  --delimiter ;
+  CALL test.check_echo();
+  DROP PROCEDURE test.check_echo;
+  DROP PROCEDURE test.echo;
+  inc $n;
+}
+
+--echo # Conversions, errors and warnings are as for SET
+CREATE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+--error ER_WARN_DATA_OUT_OF_RANGE
+CALL test.echo('300', @b);
+SET @old_mode= @@sql_mode;
+SET sql_mode= '';
+CREATE OR REPLACE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+CALL test.echo('300', @b);
+SELECT @b;
+SET sql_mode= @old_mode;
+DROP PROCEDURE test.echo;
+
+CREATE PROCEDURE test.numbers(a DECIMAL(5,1), OUT b INT, OUT c DOUBLE)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'numbers';
+CALL test.numbers(1.4, @b, @c);
+SELECT @b, @c;
+DROP PROCEDURE test.numbers;
+
+--echo # A ROW can not be passed
+CREATE PROCEDURE test.echo(IN a ROW(x INT, y INT), OUT b INT)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo';
+--delimiter $$
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+BEGIN NOT ATOMIC
+  DECLARE r ROW(x INT, y INT) DEFAULT ROW(1, 2);
+  CALL test.echo(r, @b);
+END$$
+--delimiter ;
+DROP PROCEDURE test.echo;
+
+--echo #
+--echo # Errors
+--echo #
+CREATE PROCEDURE test.fail() LANGUAGE Deep_Thought EXTERNAL NAME 'fail_silently';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.fail();
+CREATE PROCEDURE test.unknown() LANGUAGE Deep_Thought EXTERNAL NAME 'no such thing';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.unknown();
+--delimiter $$
+CREATE PROCEDURE test.catch()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+  CALL test.fail();
+  CALL test.unknown();
+  SELECT 'end';
+END$$
+--delimiter ;
+CALL test.catch();
+DROP PROCEDURE test.catch;
+DROP PROCEDURE test.unknown;
+
+--echo # Mistakes in a plugin
+CREATE PROCEDURE test.misuse(rule INT)
+  DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'misuse';
+let $n= 0;
+while ($n <= 16)
+{
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  eval CALL test.misuse($n);
+  inc $n;
+}
+--delimiter $$
+CREATE PROCEDURE test.catch(rule INT)
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+  CALL test.misuse(rule);
+  SELECT 'end';
+END$$
+--delimiter ;
+--echo # The error comes before the columns, in a row, and after a row
+CALL test.catch(5);
+CALL test.catch(10);
+CALL test.catch(16);
+SELECT 'still connected';
+DROP PROCEDURE test.catch;
+DROP PROCEDURE test.misuse;
+
+--echo #
+--echo # The plugin is removed and comes back
+--echo #
+CREATE USER caller@localhost;
+GRANT EXECUTE ON test.* TO caller@localhost;
+connect (con1,localhost,caller,,test);
+CALL test.UltimateAnswer();
+connection default;
+UNINSTALL PLUGIN Deep_Thought;
+connection con1;
+--error ER_PLUGIN_IS_NOT_LOADED
+CALL test.UltimateAnswer();
+connection default;
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+connection con1;
+CALL test.UltimateAnswer();
+disconnect con1;
+connection default;
+DROP USER caller@localhost;
+
+DROP PROCEDURE test.outer1;
+DROP PROCEDURE test.fail;
+DROP PROCEDURE test.types;
+DROP PROCEDURE test.UltimateAnswer;
+UNINSTALL PLUGIN Deep_Thought;

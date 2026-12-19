@@ -32,7 +32,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sql_class.h"
 #include "sql_acl.h"
 #include "sql_plugin.h"
+#include "sql_select.h"
 #include "sp_head.h"
+#include "sp_rcontext.h"
 #include "sp_external.h"
 
 
@@ -66,12 +68,470 @@ bool check_external_routine_create(THD *thd, const st_sp_chistics &chistics)
 }
 
 
+/*
+  A running routine, as its language plugin sees it.
+
+  The result sets go to a select_result. Rows are built in a virtual table,
+  whose fields convert the values to the types of the columns.
+*/
+
+class Psm_context: public st_mysql_psmcontext
+{
+  /* The order of the calls for one result set */
+  enum enum_state
+  {
+    NO_RESULT_SET,              // nothing, or the last one has ended
+    COLUMNS,                    // row_field() was called
+    ROWS,                       // the columns were sent
+    IN_ROW                      // between row_prepare() and row_send()
+  };
+
+  const sp_instr_external *m_instr;
+  sp_rcontext *m_spcont;
+  select_result *m_result;
+  uint m_result_sets;           // which can still be sent
+  enum_state m_state;
+  List<Spvar_definition> m_columns;
+  Virtual_tmp_table *m_row;
+  List<Item> m_row_items;
+  uint m_next_column;
+  String *m_strings;            // for val_string()
+
+  static const st_mysql_psmcallbacks callbacks;
+
+  static Psm_context *get(MYSQL_PSM_CONTEXT context)
+  { return static_cast<Psm_context*>(context); }
+
+public:
+  Psm_context(THD *thd_arg, const sp_instr_external *instr,
+              select_result *result)
+   :m_instr(instr), m_spcont(thd_arg->spcont), m_result(result),
+    m_result_sets(instr->m_result_sets), m_state(NO_RESULT_SET),
+    m_row(NULL), m_next_column(0), m_strings(NULL)
+  {
+    cb= &callbacks;
+    thd= thd_arg;
+    arg_count= m_spcont->argument_count();
+  }
+  ~Psm_context()
+  {
+    for (uint i= 0; m_strings && i < arg_count; i++)
+      m_strings[i].~String();
+    delete m_row;
+  }
+
+  bool init()
+  {
+    if (arg_count)
+    {
+      if (!(m_strings= thd->alloc<String>(arg_count)))
+        return true;
+      for (uint i= 0; i < arg_count; i++)
+        ::new (&m_strings[i]) String();
+    }
+    return false;
+  }
+
+  bool finish(bool error);
+
+private:
+  /* The plugin broke the rules of the API */
+  bool misuse(const char *what)
+  {
+    if (!thd->is_error())
+      my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0),
+               m_instr->m_language.str, what);
+    return true;
+  }
+
+  Field *parameter(int idx);
+  Field *field_to_store(int idx);
+  bool add_column(const char *title, int field_type, uint size,
+                  uint precision);
+  bool send_columns();
+  bool prepare_row();
+  bool send_row();
+  bool send_eof();
+
+  /*
+    Store a value with the same checks and conversions as SET.
+    The function returns an error only if the conversion raised one: what is
+    just a warning does not stop the routine.
+  */
+  template <typename Store> int store(int idx, Store store_func)
+  {
+    Field *field= field_to_store(idx);
+    if (!field)
+      return 1;
+    Sp_eval_expr_state state(thd);
+    field->set_notnull();
+    store_func(field);
+    return thd->is_error();
+  }
+
+  static int store_null(MYSQL_PSM_CONTEXT context, int idx)
+  {
+    return get(context)->store(idx, [](Field *field) { field->set_null(); });
+  }
+  static int store_string(MYSQL_PSM_CONTEXT context, int idx,
+                          const char *str, size_t length,
+                          const struct charset_info_st *cs)
+  {
+    if (!cs)
+      cs= &my_charset_utf8mb4_general_ci;
+    return get(context)->store(idx, [=](Field *field)
+                               { field->store(str, length, cs); });
+  }
+  static int store_double(MYSQL_PSM_CONTEXT context, int idx, double nr,
+                          int precision)
+  {
+    if (precision >= 0 && precision < FLOATING_POINT_DECIMALS)
+      nr= my_double_round(nr, precision, false, false);
+    return get(context)->store(idx, [=](Field *field) { field->store(nr); });
+  }
+  static int store_integer(MYSQL_PSM_CONTEXT context, int idx, long long nr,
+                           char unsigned_val)
+  {
+    return get(context)->store(idx, [=](Field *field)
+                               { field->store(nr, unsigned_val != 0); });
+  }
+  static int store_time(MYSQL_PSM_CONTEXT context, int idx,
+                        const struct st_mysql_time *ltime);
+
+  static int val_null(MYSQL_PSM_CONTEXT context, int idx)
+  {
+    Field *field= get(context)->parameter(idx);
+    return field ? field->is_null() : -1;
+  }
+  static const char *val_string(MYSQL_PSM_CONTEXT context, int idx,
+                                size_t *length,
+                                const struct charset_info_st **cs);
+  static long long val_integer(MYSQL_PSM_CONTEXT context, int idx)
+  {
+    Field *field= get(context)->parameter(idx);
+    return field && !field->is_null() ? field->val_int() : 0;
+  }
+  static double val_double(MYSQL_PSM_CONTEXT context, int idx)
+  {
+    Field *field= get(context)->parameter(idx);
+    return field && !field->is_null() ? field->val_real() : 0;
+  }
+
+  static int row_field(MYSQL_PSM_CONTEXT context, const char *title,
+                       int field_type, unsigned int size,
+                       unsigned int precision)
+  { return get(context)->add_column(title, field_type, size, precision); }
+  static int row_prepare(MYSQL_PSM_CONTEXT context)
+  { return get(context)->prepare_row(); }
+  static int row_send(MYSQL_PSM_CONTEXT context)
+  { return get(context)->send_row(); }
+  static int row_send_eof(MYSQL_PSM_CONTEXT context)
+  { return get(context)->send_eof(); }
+};
+
+
+const st_mysql_psmcallbacks Psm_context::callbacks=
+{
+  Psm_context::store_null,
+  Psm_context::store_string,
+  Psm_context::store_double,
+  Psm_context::store_integer,
+  Psm_context::store_time,
+  Psm_context::val_null,
+  Psm_context::val_string,
+  Psm_context::val_integer,
+  Psm_context::val_double,
+  Psm_context::row_field,
+  Psm_context::row_prepare,
+  Psm_context::row_send,
+  Psm_context::row_send_eof
+};
+
+
+Field *Psm_context::parameter(int idx)
+{
+  if (idx < 0 || (uint) idx >= arg_count)
+  {
+    misuse("no such parameter");
+    return NULL;
+  }
+  const Item_field *item= m_spcont->get_parameter(idx);
+  if (item->cmp_type() == ROW_RESULT)
+  {
+    misuse("unsupported type of parameter");
+    return NULL;
+  }
+  return item->field;
+}
+
+
+Field *Psm_context::field_to_store(int idx)
+{
+  if (m_state == IN_ROW)
+  {
+    if (m_next_column < m_row->s->fields)
+      return m_row->field[m_next_column++];
+    misuse("too many values in a row");
+    return NULL;
+  }
+  return parameter(idx);
+}
+
+
+int Psm_context::store_time(MYSQL_PSM_CONTEXT context, int idx,
+                            const struct st_mysql_time *ltime)
+{
+  if (ltime->time_type < MYSQL_TIMESTAMP_DATE ||
+      ltime->time_type > MYSQL_TIMESTAMP_TIME ||
+      ltime->year > 9999 || ltime->month > 12 || ltime->day > 31 ||
+      ltime->hour > TIME_MAX_HOUR || ltime->minute > 59 ||
+      ltime->second > 59 || ltime->second_part > TIME_MAX_SECOND_PART ||
+      (ltime->time_type == MYSQL_TIMESTAMP_DATETIME && ltime->hour > 23))
+    return get(context)->misuse("bad time value");
+  return get(context)->store(idx, [=](Field *field)
+         {
+           field->store_time_dec(ltime, ltime->second_part ?
+                                        TIME_SECOND_PART_DIGITS : 0);
+         });
+}
+
+
+const char *Psm_context::val_string(MYSQL_PSM_CONTEXT context, int idx,
+                                    size_t *length,
+                                    const struct charset_info_st **cs)
+{
+  Psm_context *ctx= get(context);
+  Field *field= ctx->parameter(idx);
+  if (!field || field->is_null())
+    return NULL;
+
+  /* The value can point into the field, which may be changed later */
+  StringBuffer<MAX_FIELD_WIDTH> buffer;
+  String *res= field->val_str(&buffer);
+  String *copy= &ctx->m_strings[idx];
+  if (copy->copy(*res))
+    return NULL;
+  *length= copy->length();
+  *cs= copy->charset();
+  return copy->c_ptr_safe();
+}
+
+
+bool Psm_context::add_column(const char *title, int field_type, uint size,
+                             uint precision)
+{
+  if (m_state != NO_RESULT_SET && m_state != COLUMNS)
+    return misuse("row_field() after the first row");
+  if (m_state == NO_RESULT_SET)
+  {
+    if (thd->in_sub_stmt & (SUB_STMT_FUNCTION | SUB_STMT_TRIGGER))
+    {
+      my_error(ER_SP_NO_RETSET, MYF(0),
+               thd->in_sub_stmt & SUB_STMT_FUNCTION ? "function" : "trigger");
+      return true;
+    }
+    if (!m_result_sets)
+    {
+      my_error(ER_SP_BADSELECT, MYF(0), ErrConvDQName(m_spcont->m_sp).ptr());
+      return true;
+    }
+  }
+
+  Spvar_definition *def= new (thd->mem_root) Spvar_definition();
+  LEX_CSTRING name= { title, strlen(title) };
+  if (!def || !(name.str= thd->strmake(name.str, name.length)))
+    return true;
+  def->field_name= Lex_ident_column(name);
+  def->charset= &my_charset_bin;
+
+  switch (field_type) {
+  case MYSQL_TYPE_STRING:
+  case MYSQL_TYPE_VAR_STRING:
+  case MYSQL_TYPE_VARCHAR:
+    def->charset= &my_charset_utf8mb4_general_ci;
+    if (size && size <= MAX_FIELD_VARCHARLENGTH / def->charset->mbmaxlen)
+    {
+      def->set_handler(&type_handler_varchar);
+      def->length= size;
+    }
+    else
+      def->set_handler(&type_handler_long_blob);
+    break;
+  case MYSQL_TYPE_TINY:
+  case MYSQL_TYPE_SHORT:
+  case MYSQL_TYPE_INT24:
+  case MYSQL_TYPE_LONG:
+  case MYSQL_TYPE_LONGLONG:
+  case MYSQL_TYPE_TINY_BLOB:
+  case MYSQL_TYPE_BLOB:
+  case MYSQL_TYPE_MEDIUM_BLOB:
+  case MYSQL_TYPE_LONG_BLOB:
+  case MYSQL_TYPE_FLOAT:
+  case MYSQL_TYPE_DOUBLE:
+  case MYSQL_TYPE_DATE:
+    def->set_handler(Type_handler::get_handler_by_field_type(
+                                     (enum_field_types) field_type));
+    if (field_type == MYSQL_TYPE_FLOAT || field_type == MYSQL_TYPE_DOUBLE)
+      def->decimals= NOT_FIXED_DEC;
+    break;
+  case MYSQL_TYPE_TIME:
+  case MYSQL_TYPE_DATETIME:
+  case MYSQL_TYPE_TIMESTAMP:
+    def->set_handler(Type_handler::get_handler_by_field_type(
+                                     (enum_field_types) field_type));
+    def->length= precision;
+    break;
+  case MYSQL_TYPE_DECIMAL:
+  case MYSQL_TYPE_NEWDECIMAL:
+    def->set_handler(&type_handler_newdecimal);
+    def->length= size;
+    def->decimals= MY_MIN(precision, NOT_FIXED_DEC);
+    break;
+  default:
+    return misuse("unsupported type of column");
+  }
+
+  if (def->check(thd) || def->sp_prepare_create_field(thd, thd->mem_root) ||
+      m_columns.push_back(def, thd->mem_root))
+    return true;
+  m_state= COLUMNS;
+  return false;
+}
+
+
+bool Psm_context::send_columns()
+{
+  DBUG_ASSERT(m_state == COLUMNS);
+  if (!(m_row= create_virtual_tmp_table(thd, m_columns)))
+    return true;
+  for (Field **field= m_row->field; *field; field++)
+  {
+    Item *item= new (thd->mem_root) Item_field(thd, *field);
+    if (!item || m_row_items.push_back(item, thd->mem_root))
+      return true;
+  }
+  if (m_result->send_result_set_metadata(m_row_items,
+                                         Protocol::SEND_NUM_ROWS |
+                                         Protocol::SEND_EOF))
+    return true;
+  m_result_sets--;
+  m_state= ROWS;
+  return false;
+}
+
+
+bool Psm_context::prepare_row()
+{
+  if (thd->check_killed())
+    return true;
+  if (m_state != COLUMNS && m_state != ROWS)
+    return misuse("row_prepare() without columns or in a row");
+  if (m_state == COLUMNS && send_columns())
+    return true;
+  m_next_column= 0;
+  m_state= IN_ROW;
+  return false;
+}
+
+
+bool Psm_context::send_row()
+{
+  if (m_state != IN_ROW)
+    return misuse("row_send() without row_prepare()");
+  if (m_next_column != m_row->s->fields)
+    return misuse("not enough values in a row");
+  if (m_result->send_data(m_row_items) > 0 || thd->is_error())
+    return true;
+  m_state= ROWS;
+  return false;
+}
+
+
+bool Psm_context::send_eof()
+{
+  if (m_state != COLUMNS && m_state != ROWS)
+    return misuse("row_send_eof() without columns or in a row");
+  if (m_state == COLUMNS && send_columns())
+    return true;
+  if (m_result->send_eof())
+    return true;
+
+  /* As after a statement of an SQL routine */
+  thd->update_server_status();
+  thd->protocol->end_statement();
+  thd->get_stmt_da()->reset_diagnostics_area();
+
+  m_row_items.empty();
+  m_columns.empty();
+  delete m_row;
+  m_row= NULL;
+  m_state= NO_RESULT_SET;
+  return false;
+}
+
+
+/* After the plugin has returned. Make sure that an error is set if needed */
+
+bool Psm_context::finish(bool error)
+{
+  if (!error && !thd->is_error() && m_state != NO_RESULT_SET)
+    misuse("the result set has no end");
+
+  if (m_state == ROWS || m_state == IN_ROW)
+  {
+    /*
+      A handler in a calling routine can catch the error and continue. The
+      client must not take what comes next for a row.
+    */
+    thd->protocol->end_partial_result_set(thd);
+  }
+
+  if (error && !thd->is_error() && !thd->check_killed())
+    misuse(m_instr->m_name.str);
+  return thd->is_error() || thd->killed;
+}
+
+
+/*
+  The plugin is looked up for each call and is free to keep what it has loaded
+  for the next one. So UNINSTALL PLUGIN works as soon as no routine is running.
+*/
+
 int sp_instr_external::execute(THD *thd, uint *nextp)
 {
+  plugin_ref plugin;
+  MYSQL_PSM_ROUTINE routine= NULL;
+  bool res= true;
   DBUG_ENTER("sp_instr_external::execute");
-  my_error(ER_NOT_SUPPORTED_YET, MYF(0), "EXTERNAL NAME");
+
   *nextp= m_ip+1;
-  DBUG_RETURN(-1);
+
+  if (!(plugin= my_plugin_lock_by_name(NULL, &m_language, MariaDB_PSM_PLUGIN)))
+  {
+    my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), m_language.str);
+    DBUG_RETURN(-1);
+  }
+  const st_mysql_psmlanguage *language=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+
+  {
+    select_send result(thd);
+    Psm_context context(thd, this, &result);
+
+    if (!context.init())
+    {
+      if (language->find(thd, &routine, m_name.str, m_name.length))
+        res= context.finish(true);
+      else
+      {
+        res= context.finish(language->execute(routine, &context) != 0);
+        language->release(thd, routine);
+      }
+    }
+  }
+  plugin_unlock(NULL, plugin);
+
+  DBUG_RETURN(res ? -1 : 0);
 }
 
 
