@@ -1,0 +1,29 @@
+#
+# MYSQL_THDVAR_OPAQUE: per-session plugin data that is not a system variable
+#
+SELECT sysconst_test_visits() AS c;
+c
+1
+SELECT sysconst_test_visits() AS c;
+c
+2
+SELECT sysconst_test_visits() AS c;
+c
+3
+# Another session has its own value
+connect  con1,localhost,root,,;
+SELECT sysconst_test_visits() AS c;
+c
+1
+disconnect con1;
+connection default;
+SELECT sysconst_test_visits() AS c;
+c
+4
+# It cannot be seen or set
+SHOW VARIABLES LIKE '%visits%';
+Variable_name	Value
+SELECT @@sysconst_test_visits_visits;
+ERROR HY000: Unknown system variable 'sysconst_test_visits_visits'
+SET SESSION sysconst_test_visits_visits= 1;
+ERROR HY000: Unknown system variable 'sysconst_test_visits_visits'

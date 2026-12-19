@@ -72,6 +72,59 @@ static Plugin_function
   plugin_descriptor_function_sysconst_test(BUILDER(Create_func_sysconst_test));
 
 
+/*
+  SYSCONST_TEST_VISITS() counts its calls in the current session.
+  It tests MYSQL_THDVAR_OPAQUE: a pointer sized per-session variable
+  which is visible only to the plugin.
+*/
+static MYSQL_THDVAR_OPAQUE(visits, void);
+
+static struct st_mysql_sys_var *visits_variables[]=
+{
+  MYSQL_SYSVAR(visits),
+  NULL
+};
+
+
+class Item_func_sysconst_test_visits :public Item_longlong_func
+{
+public:
+  Item_func_sysconst_test_visits(THD *thd): Item_longlong_func(thd) {}
+  longlong val_int() override
+  {
+    THD *thd= current_thd;
+    intptr count= (intptr) THDVAR(thd, visits) + 1;
+    THDVAR(thd, visits)= (void *) count;
+    return (longlong) count;
+  }
+  table_map used_tables() const override { return RAND_TABLE_BIT; }
+  LEX_CSTRING func_name_cstring() const override
+  {
+    static LEX_CSTRING name= {STRING_WITH_LEN("sysconst_test_visits") };
+    return name;
+  }
+  Item *shallow_copy(THD *thd) const override
+  { return get_item_copy<Item_func_sysconst_test_visits>(thd, this); }
+};
+
+
+class Create_func_sysconst_test_visits : public Create_func_arg0
+{
+public:
+  Item *create_builder(THD *thd) override
+  { return new (thd->mem_root) Item_func_sysconst_test_visits(thd); }
+  static Create_func_sysconst_test_visits s_singleton;
+protected:
+  Create_func_sysconst_test_visits() {}
+};
+
+
+Create_func_sysconst_test_visits Create_func_sysconst_test_visits::s_singleton;
+
+static Plugin_function
+  plugin_descriptor_function_visits(BUILDER(Create_func_sysconst_test_visits));
+
+
 class Strnxfrm_args: public Null_flag
 {
   StringBuffer<128> m_srcbuf;
@@ -538,6 +591,21 @@ maria_declare_plugin(type_test)
   0x0100,                       // Numeric version 0xAABB means AA.BB version
   NULL,                         // Status variables
   NULL,                         // System variables
+  "1.0",                        // String version representation
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL // Maturity
+},
+{
+  MariaDB_FUNCTION_PLUGIN,      // the plugin type
+  &plugin_descriptor_function_visits,
+  "sysconst_test_visits",       // plugin name
+  "MariaDB Corporation",        // plugin author
+  "Function SYSCONST_TEST_VISITS()", // the plugin description
+  PLUGIN_LICENSE_GPL,           // the plugin license
+  0,                            // Pointer to plugin initialization function
+  0,                            // Pointer to plugin deinitialization function
+  0x0100,                       // Numeric version 0xAABB means AA.BB version
+  NULL,                         // Status variables
+  visits_variables,             // System variables
   "1.0",                        // String version representation
   MariaDB_PLUGIN_MATURITY_EXPERIMENTAL // Maturity
 }

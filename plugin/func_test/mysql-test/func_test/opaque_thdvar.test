@@ -1,0 +1,21 @@
+--echo #
+--echo # MYSQL_THDVAR_OPAQUE: per-session plugin data that is not a system variable
+--echo #
+
+SELECT sysconst_test_visits() AS c;
+SELECT sysconst_test_visits() AS c;
+SELECT sysconst_test_visits() AS c;
+
+--echo # Another session has its own value
+connect (con1,localhost,root,,);
+SELECT sysconst_test_visits() AS c;
+disconnect con1;
+connection default;
+SELECT sysconst_test_visits() AS c;
+
+--echo # It cannot be seen or set
+SHOW VARIABLES LIKE '%visits%';
+--error ER_UNKNOWN_SYSTEM_VARIABLE
+SELECT @@sysconst_test_visits_visits;
+--error ER_UNKNOWN_SYSTEM_VARIABLE
+SET SESSION sysconst_test_visits_visits= 1;
