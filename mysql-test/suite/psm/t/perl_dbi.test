@@ -1,0 +1,106 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_dbd_mariadb.inc
+--source include/have_innodb.inc
+--source include/have_sequence.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # DBI in the session of the caller
+--echo #
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40), c BLOB)
+  ENGINE=InnoDB CHARACTER SET utf8mb4;
+CREATE PROCEDURE cases(p INT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::cases';
+--echo # First a program outside of the server, which shows how it should be
+let $program= perl -I$MYSQL_TEST_DIR/suite/psm/perl -MPsmDBI -e PsmDBI::outside;
+let $socket= `SELECT @@socket`;
+--exec $program $socket 0
+CALL cases(0);
+DELETE FROM t1;
+--exec $program $socket 1
+CALL cases(1);
+DELETE FROM t1;
+
+--echo # Transactions
+CREATE PROCEDURE transaction1(a TEXT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::transaction';
+CALL transaction1('commit');
+CALL transaction1('rollback');
+SELECT b FROM t1;
+SELECT @@autocommit, @@in_transaction;
+
+--echo # A handle which is kept. connect_cached() looks if it is still good
+CREATE PROCEDURE keep(q TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::keep';
+CREATE PROCEDURE cached(q TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::cached';
+CALL keep('SELECT 1');
+CALL keep('SELECT 2');
+CALL cached('SELECT 1');
+CALL cached('SELECT 2');
+
+--echo # A result set which is not read
+CREATE PROCEDURE unread() DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::unread';
+CALL unread();
+CALL unread();
+
+--echo # What the routine changes for its connection is not changed for the caller
+CREATE PROCEDURE changes() DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::changes';
+SET @old_mode= @@sql_mode, @old_cs= @@character_set_client;
+CALL changes();
+SELECT DATABASE();
+SELECT @@sql_mode = @old_mode AS same_mode, @@character_set_client = @old_cs AS same_cs;
+SELECT 1;
+
+--echo # An error which the routine has caught is not the caller's
+SHOW WARNINGS;
+
+--echo # More than one packet in both directions
+CREATE PROCEDURE large(n INT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::large';
+SET @old_packet= @@GLOBAL.max_allowed_packet;
+SET GLOBAL max_allowed_packet= 64 * 1024 * 1024;
+connect (con1,localhost,root);
+CALL large(16777210);
+CALL large(16777216);
+CALL large(17000000);
+disconnect con1;
+connection default;
+SET GLOBAL max_allowed_packet= @old_packet;
+
+--echo # An independent connection at the same time
+CREATE PROCEDURE both1(port INT, user TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::both';
+--replace_result $MASTER_MYPORT PORT
+eval CALL both1($MASTER_MYPORT, 'root');
+
+--echo # The rights are those of the routine
+CREATE USER u1@localhost;
+GRANT EXECUTE ON test.* TO u1@localhost;
+CREATE DEFINER=root@localhost PROCEDURE count_definer(q TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl SQL SECURITY DEFINER EXTERNAL NAME 'PsmDBI::cached';
+CREATE DEFINER=root@localhost PROCEDURE count_invoker(q TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl SQL SECURITY INVOKER EXTERNAL NAME 'PsmDBI::cached';
+connect (con1,localhost,u1);
+CALL count_definer('SELECT CONCAT(COUNT(*), '' '', USER(), '' '', CURRENT_USER()) FROM t1');
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL count_invoker('SELECT CONCAT(COUNT(*), '' '', USER(), '' '', CURRENT_USER()) FROM t1');
+disconnect con1;
+connection default;
+DROP USER u1@localhost;
+
+DROP PROCEDURE count_definer;
+DROP PROCEDURE count_invoker;
+DROP PROCEDURE both1;
+DROP PROCEDURE large;
+DROP PROCEDURE changes;
+DROP PROCEDURE unread;
+DROP PROCEDURE cached;
+DROP PROCEDURE keep;
+DROP PROCEDURE transaction1;
+DROP PROCEDURE cases;
+DROP TABLE t1;
+--source include/wait_until_count_sessions.inc

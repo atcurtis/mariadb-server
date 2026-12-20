@@ -1,0 +1,17 @@
+#
+# An inner routine closes the connection on which its caller waits
+#
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40));
+CREATE PROCEDURE deep(n INT, how TEXT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::deep';
+SET max_sp_recursion_depth= 10;
+CALL deep(2, 'disconnect');
+ERROR HY000: Perl: DBD::MariaDB::db do failed: Perl: Perl: A calling routine is using this connection
+CALL deep(2, 'return');
+SELECT b FROM t1 ORDER BY a;
+b
+0: 1 2 0
+1: 1 2 1
+2: 1 2 2
+DROP PROCEDURE deep;
+DROP TABLE t1;

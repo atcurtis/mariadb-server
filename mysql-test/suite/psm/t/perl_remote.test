@@ -1,0 +1,23 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_dbd_mariadb.inc
+
+--echo #
+--echo # A routine uses its own session and another server with the same driver
+--echo #
+connect (other,127.0.0.1,root,,test,$SLAVE_MYPORT);
+CREATE TABLE t2 (a INT PRIMARY KEY, b VARCHAR(40), port INT);
+connection default;
+CREATE TABLE t1 (a INT PRIMARY KEY, b VARCHAR(40));
+INSERT INTO t1 VALUES (1, 'one'), (2, 'two'), (3, NULL);
+CREATE PROCEDURE copy(port INT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::copy';
+--replace_result $SLAVE_MYPORT PORT
+eval CALL copy($SLAVE_MYPORT);
+SHOW WARNINGS;
+DROP PROCEDURE copy;
+DROP TABLE t1;
+connection other;
+SELECT a, b, port = @@port FROM t2 ORDER BY a;
+DROP TABLE t2;
+disconnect other;
+connection default;

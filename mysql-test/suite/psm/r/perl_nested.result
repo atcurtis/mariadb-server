@@ -1,0 +1,132 @@
+#
+# Perl routines inside of Perl routines of the same session
+#
+CREATE FUNCTION p_value(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::value';
+CREATE FUNCTION p_dies(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::dies';
+CREATE FUNCTION p_exits(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits';
+CREATE FUNCTION p_exits_in_eval(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits_in_eval';
+CREATE FUNCTION p_exits_in_sort(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits_in_sort';
+CREATE FUNCTION p_loops(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::loops';
+CREATE PROCEDURE p_outer(f TEXT, a TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::outer';
+CREATE FUNCTION p_freed() RETURNS INT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::freed';
+CALL p_outer('p_value', 'x');
+result
+outer, value of x1, value of x2, end
+SELECT p_freed();
+p_freed()
+3
+CALL p_outer('p_dies', 'x');
+result
+outer, [DBD::MariaDB::db selectrow_array failed: Perl: died in x1], [DBD::MariaDB::db selectrow_array failed: Perl: died in x2], end
+SELECT p_freed();
+p_freed()
+3
+CALL p_outer('p_exits', 'x');
+result
+outer, [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], end
+SELECT p_freed();
+p_freed()
+3
+CALL p_outer('p_exits_in_eval', 'x');
+result
+outer, [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], end
+SELECT p_freed();
+p_freed()
+3
+CALL p_outer('p_exits_in_sort', 'x');
+result
+outer, [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], end
+SELECT p_freed();
+p_freed()
+3
+# The outermost one ends as before
+SELECT p_exits('x');
+ERROR HY000: Perl: the routine has called exit
+CALL p_outer('no_such_function', 'x');
+result
+outer, [DBD::MariaDB::db selectrow_array failed: FUNCTION test.no_such_function does not exist], [DBD::MariaDB::db selectrow_array failed: FUNCTION test.no_such_function does not exist], end
+SELECT p_freed();
+p_freed()
+2
+# An SQL function in between
+CREATE FUNCTION s_middle(a TEXT) RETURNS TEXT
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+RETURN CONCAT('handler, ', p_value(a), p_exits(a));
+RETURN CONCAT('sql, ', p_dies(a));
+END$$
+CALL p_outer('s_middle', 'x');
+result
+outer, [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], [DBD::MariaDB::db selectrow_array failed: Perl: the routine has called exit], end
+# Prepared again inside of itself, which releases nothing in use
+CREATE PROCEDURE p_call(q TEXT, n INT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::call';
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b TEXT);
+SET max_sp_recursion_depth= 5;
+EXECUTE IMMEDIATE 'CALL p_call(''CALL p_call(?, ?)'', 4)';
+SELECT * FROM t1;
+a	b
+1	before 4
+2	before 3
+3	before 2
+4	before 1
+5	before 0
+6	after 0
+7	after 1
+8	after 2
+9	after 3
+10	after 4
+TRUNCATE TABLE t1;
+# KILL ends them all
+connect  con1,localhost,root;
+CALL p_outer('p_loops', 'x');
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+CALL p_outer('p_value', 'x');
+result
+outer, value of x1, value of x2, end
+disconnect con1;
+connection default;
+# Also a destructor which does not end
+CREATE FUNCTION p_exits_slowly(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits_slowly';
+connect  con1,localhost,root;
+CALL p_outer('p_exits_slowly', 'x');
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+CALL p_outer('p_value', 'x');
+result
+outer, value of x1, value of x2, end
+disconnect con1;
+connection default;
+DROP FUNCTION p_exits_slowly;
+# The server has its own locale while it runs
+CREATE PROCEDURE p_locale(a TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::locale';
+CALL p_locale('FORMAT(1234.5, 2)');
+result
+C C 1,234.50
+DROP TABLE t1;
+DROP PROCEDURE p_call;
+DROP PROCEDURE p_locale;
+DROP FUNCTION s_middle;
+DROP FUNCTION p_freed;
+DROP PROCEDURE p_outer;
+DROP FUNCTION p_loops;
+DROP FUNCTION p_exits_in_sort;
+DROP FUNCTION p_exits_in_eval;
+DROP FUNCTION p_exits;
+DROP FUNCTION p_dies;
+DROP FUNCTION p_value;

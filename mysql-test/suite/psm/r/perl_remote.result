@@ -1,0 +1,26 @@
+#
+# A routine uses its own session and another server with the same driver
+#
+connect  other,127.0.0.1,root,,test,$SLAVE_MYPORT;
+CREATE TABLE t2 (a INT PRIMARY KEY, b VARCHAR(40), port INT);
+connection default;
+CREATE TABLE t1 (a INT PRIMARY KEY, b VARCHAR(40));
+INSERT INTO t1 VALUES (1, 'one'), (2, 'two'), (3, NULL);
+CREATE PROCEDURE copy(port INT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::copy';
+CALL copy(PORT);
+error	result
+DBD::MariaDB::db do failed: Duplicate entry '1' for key 'PRIMARY'	3 rows, other server
+SHOW WARNINGS;
+Level	Code	Message
+DROP PROCEDURE copy;
+DROP TABLE t1;
+connection other;
+SELECT a, b, port = @@port FROM t2 ORDER BY a;
+a	b	port = @@port
+1	one	1
+2	two	1
+3	NULL	1
+DROP TABLE t2;
+disconnect other;
+connection default;

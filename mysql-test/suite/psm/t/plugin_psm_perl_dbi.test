@@ -1,14 +1,17 @@
 --source include/have_psmperl_plugin.inc
 
-# Detect if DBD::mysql is available
+# Detect if DBD::MariaDB is available
 
 disable_query_log;
 CREATE FUNCTION test.have_dbd_mysql() RETURNS INT
     LANGUAGE Perl NO SQL
     EXTERNAL NAME 'MySQLUDF::test_dbd_mysql';
---require r/true.require
-SELECT test.have_dbd_mysql() = '1' AS `TRUE`;
+let $have_dbd= `SELECT test.have_dbd_mysql() = '1'`;
 DROP FUNCTION test.have_dbd_mysql;
+if (!$have_dbd)
+{
+  --skip Needs DBD::MariaDB
+}
 enable_query_log;
 
 # Now for the actual test
@@ -20,6 +23,9 @@ CREATE PROCEDURE test.test1()
     EXTERNAL NAME 'MyDBIExample::test1';
 
 #if this doesn't work as expected, it will deadlock
+--disable_query_log
+SET lock_wait_timeout= 10;
+--enable_query_log
 LOCK TABLE test.t1 WRITE;
 CALL test.test1();
 UNLOCK TABLES;

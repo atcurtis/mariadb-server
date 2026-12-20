@@ -1,0 +1,127 @@
+#
+# Perl procedures which call themselves
+#
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40));
+CREATE PROCEDURE factorial(n INT, OUT result BIGINT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::factorial';
+SELECT @@max_sp_recursion_depth;
+@@max_sp_recursion_depth
+0
+CALL factorial(1, @f);
+SELECT @f;
+@f
+1
+CALL factorial(2, @f);
+ERROR HY000: Perl: DBD::MariaDB::db do failed: Recursive limit 0 (as set by the max_sp_recursion_depth variable) was exceeded for routine factorial
+# The first call and 10 nested ones
+SET max_sp_recursion_depth= 10;
+CALL factorial(11, @f);
+SELECT @f;
+@f
+39916800
+CALL factorial(12, @f);
+ERROR HY000: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Recursive limit 10 (as set by the max_sp_recursion_depth variable) was exceeded for routine factorial
+CALL factorial(11, @f);
+SELECT @f;
+@f
+39916800
+#
+# Several routines in turn. The limit is for each of them
+#
+CREATE PROCEDURE ping1(list TEXT, n INT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::chain';
+CREATE PROCEDURE pong1(list TEXT, n INT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::chain';
+CREATE PROCEDURE sql1(list TEXT, n INT)
+BEGIN
+INSERT INTO t1 (b) VALUES (CONCAT('sql ', n));
+IF n > 0 THEN
+CALL ping1('sql1', n - 1);
+END IF;
+END$$
+SET max_sp_recursion_depth= 2;
+CALL ping1('pong1 ping1', 5);
+SELECT b FROM t1 ORDER BY a;
+b
+perl 5
+perl 4
+perl 3
+perl 2
+perl 1
+perl 0
+TRUNCATE TABLE t1;
+CALL ping1('pong1 ping1', 6);
+ERROR HY000: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Perl: DBD::MariaDB::db do failed: Recursive limit 2 (as set by the max_sp_recursion_depth variable) was exceeded for routine ping1
+TRUNCATE TABLE t1;
+CALL ping1('sql1 ping1', 5);
+SELECT b FROM t1 ORDER BY a;
+b
+perl 5
+sql 4
+perl 3
+sql 2
+perl 1
+sql 0
+TRUNCATE TABLE t1;
+#
+# The same handle at every level, with result sets which are open
+#
+CREATE PROCEDURE deep(n INT, how TEXT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::deep';
+SET max_sp_recursion_depth= 10;
+CALL deep(3, 'return');
+SELECT b FROM t1 ORDER BY a;
+b
+0: 1 2 0
+1: 1 2 1
+2: 1 2 2
+3: 1 2 3
+TRUNCATE TABLE t1;
+CALL deep(10, 'exit');
+ERROR HY000: Perl: DBD::MariaDB::db do failed: Perl: Perl: Perl: Perl: Perl: Perl: Perl: Perl: Perl: Perl: the routine has called exit
+CALL deep(2, 'die');
+ERROR HY000: Perl: DBD::MariaDB::db do failed: Perl: Perl: bottom
+# The innermost forgets what the others use. For disconnect see perl_in_use
+CALL deep(2, 'undef');
+SELECT b FROM t1 ORDER BY a;
+b
+0: 1 2 0
+1: 1 2 1
+2: 1 2 2
+TRUNCATE TABLE t1;
+connect  con1,localhost,root;
+SET max_sp_recursion_depth= 10;
+CALL deep(10, 'loop');
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+CALL deep(1, 'return');
+SELECT b FROM t1 ORDER BY a;
+b
+0: 1 2 0
+1: 1 2 1
+disconnect con1;
+connection default;
+#
+# A function can not call itself, like an SQL function
+#
+CREATE FUNCTION f_self(a TEXT) RETURNS TEXT
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::cached';
+SELECT f_self('SELECT f_self(1)');
+ERROR HY000: Perl: DBD::MariaDB::db selectrow_array failed: SQL of an external routine with tables or routines is not allowed in stored function or trigger
+#
+# As deep as it can get: it works or there is an error about the stack
+#
+CREATE PROCEDURE depth(n INT) LANGUAGE Perl EXTERNAL NAME 'PsmDBI::depth';
+SET max_sp_recursion_depth= 255;
+CALL depth(255);
+CALL depth(5);
+DROP PROCEDURE depth;
+DROP FUNCTION f_self;
+DROP PROCEDURE deep;
+DROP PROCEDURE sql1;
+DROP PROCEDURE pong1;
+DROP PROCEDURE ping1;
+DROP PROCEDURE factorial;
+DROP TABLE t1;

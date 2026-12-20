@@ -1,0 +1,193 @@
+#
+# DBI in the session of the caller
+#
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40), c BLOB)
+ENGINE=InnoDB CHARACTER SET utf8mb4;
+CREATE PROCEDURE cases(p INT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::cases';
+# First a program outside of the server, which shows how it should be
+server	yes
+ping	1
+rows	2
+last_insert_id	1
+NULL	undef
+binary	same
+unicode	same
+in the server	636166C3A920E282AC20F09F9880
+selectall	1,row 1;2,row 2;3,row 3
+hashes	row 1;row 2;row 3
+two statements	1,row 1;2,row 2;3,row 3
+types	-1,18446744073709551615,1.50,2.5,2026-12-19,2026-12-19 01:02:03.5,-10:00:01
+names	x,b
+found rows	1
+error	DBD::MariaDB::db do failed: Duplicate entry '1' for key 'PRIMARY'
+state	1062,23000
+error in SQL	1064
+after it	3
+CALL cases(0);
+0	1
+server	yes
+ping	1
+rows	2
+last_insert_id	4
+NULL	undef
+binary	same
+unicode	same
+in the server	636166C3A920E282AC20F09F9880
+selectall	1,row 1;2,row 2;3,row 3
+hashes	row 1;row 2;row 3
+two statements	1,row 1;2,row 2;3,row 3
+types	-1,18446744073709551615,1.50,2.5,2026-12-19,2026-12-19 01:02:03.5,-10:00:01
+names	x,b
+found rows	1
+error	DBD::MariaDB::db do failed: Duplicate entry '1' for key 'PRIMARY'
+state	1062,23000
+error in SQL	1064
+after it	3
+DELETE FROM t1;
+server	yes
+ping	1
+rows	2
+last_insert_id	7
+NULL	undef
+binary	same
+unicode	same
+in the server	636166C3A920E282AC20F09F9880
+selectall	1,row 1;2,row 2;3,row 3
+hashes	row 1;row 2;row 3
+two statements	1,row 1;2,row 2;3,row 3
+types	-1,18446744073709551615,1.50,2.5,2026-12-19,2026-12-19 01:02:03.5,-10:00:01
+names	x,b
+found rows	1
+error	DBD::MariaDB::db do failed: Duplicate entry '1' for key 'PRIMARY'
+state	1062,23000
+error in SQL	1064
+after it	3
+CALL cases(1);
+0	1
+server	yes
+ping	1
+rows	2
+last_insert_id	10
+NULL	undef
+binary	same
+unicode	same
+in the server	636166C3A920E282AC20F09F9880
+selectall	1,row 1;2,row 2;3,row 3
+hashes	row 1;row 2;row 3
+two statements	1,row 1;2,row 2;3,row 3
+types	-1,18446744073709551615,1.50,2.5,2026-12-19,2026-12-19 01:02:03.5,-10:00:01
+names	x,b
+found rows	1
+error	DBD::MariaDB::db do failed: Duplicate entry '1' for key 'PRIMARY'
+state	1062,23000
+error in SQL	1064
+after it	3
+DELETE FROM t1;
+# Transactions
+CREATE PROCEDURE transaction1(a TEXT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::transaction';
+CALL transaction1('commit');
+CALL transaction1('rollback');
+SELECT b FROM t1;
+b
+to commit
+SELECT @@autocommit, @@in_transaction;
+@@autocommit	@@in_transaction
+1	0
+# A handle which is kept. connect_cached() looks if it is still good
+CREATE PROCEDURE keep(q TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::keep';
+CREATE PROCEDURE cached(q TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::cached';
+CALL keep('SELECT 1');
+result
+1
+CALL keep('SELECT 2');
+result
+DBD::MariaDB::db selectrow_array failed: Server has gone away
+CALL cached('SELECT 1');
+result
+1
+CALL cached('SELECT 2');
+result
+2
+# A result set which is not read
+CREATE PROCEDURE unread() DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::unread';
+CALL unread();
+result
+1
+CALL unread();
+result
+1
+# What the routine changes for its connection is not changed for the caller
+CREATE PROCEDURE changes() DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::changes';
+SET @old_mode= @@sql_mode, @old_cs= @@character_set_client;
+CALL changes();
+result
+mysql,ANSI_QUOTES,latin1
+SELECT DATABASE();
+DATABASE()
+test
+SELECT @@sql_mode = @old_mode AS same_mode, @@character_set_client = @old_cs AS same_cs;
+same_mode	same_cs
+1	1
+SELECT 1;
+1
+1
+# An error which the routine has caught is not the caller's
+SHOW WARNINGS;
+Level	Code	Message
+# More than one packet in both directions
+CREATE PROCEDURE large(n INT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::large';
+SET @old_packet= @@GLOBAL.max_allowed_packet;
+SET GLOBAL max_allowed_packet= 64 * 1024 * 1024;
+connect  con1,localhost,root;
+CALL large(16777210);
+result
+16777210 16777210
+CALL large(16777216);
+result
+16777216 16777216
+CALL large(17000000);
+result
+17000000 17000000
+disconnect con1;
+connection default;
+SET GLOBAL max_allowed_packet= @old_packet;
+# An independent connection at the same time
+CREATE PROCEDURE both1(port INT, user TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::both';
+CALL both1(PORT, 'root');
+result
+here 1, there 0, other session
+# The rights are those of the routine
+CREATE USER u1@localhost;
+GRANT EXECUTE ON test.* TO u1@localhost;
+CREATE DEFINER=root@localhost PROCEDURE count_definer(q TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl SQL SECURITY DEFINER EXTERNAL NAME 'PsmDBI::cached';
+CREATE DEFINER=root@localhost PROCEDURE count_invoker(q TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl SQL SECURITY INVOKER EXTERNAL NAME 'PsmDBI::cached';
+connect  con1,localhost,u1;
+CALL count_definer('SELECT CONCAT(COUNT(*), '' '', USER(), '' '', CURRENT_USER()) FROM t1');
+result
+1 u1@localhost root@localhost
+CALL count_invoker('SELECT CONCAT(COUNT(*), '' '', USER(), '' '', CURRENT_USER()) FROM t1');
+ERROR HY000: Perl: DBD::MariaDB::db selectrow_array failed: SELECT command denied to user 'u1'@'localhost' for table `test`.`t1`
+disconnect con1;
+connection default;
+DROP USER u1@localhost;
+DROP PROCEDURE count_definer;
+DROP PROCEDURE count_invoker;
+DROP PROCEDURE both1;
+DROP PROCEDURE large;
+DROP PROCEDURE changes;
+DROP PROCEDURE unread;
+DROP PROCEDURE cached;
+DROP PROCEDURE keep;
+DROP PROCEDURE transaction1;
+DROP PROCEDURE cases;
+DROP TABLE t1;

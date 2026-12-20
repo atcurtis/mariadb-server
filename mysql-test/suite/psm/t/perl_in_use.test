@@ -1,0 +1,22 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_dbd_mariadb.inc
+--source include/have_sequence.inc
+# The driver is interrupted while it closes, and does not free the handle
+--source include/not_asan.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # An inner routine closes the connection on which its caller waits
+--echo #
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40));
+CREATE PROCEDURE deep(n INT, how TEXT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::deep';
+SET max_sp_recursion_depth= 10;
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL deep(2, 'disconnect');
+CALL deep(2, 'return');
+SELECT b FROM t1 ORDER BY a;
+DROP PROCEDURE deep;
+DROP TABLE t1;
+--source include/wait_until_count_sessions.inc

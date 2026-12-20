@@ -1,0 +1,9 @@
+!include include/default_my.cnf
+
+[mysqld.1]
+
+[mysqld.2]
+report-host= 127.0.0.1
+
+[ENV]
+SLAVE_MYPORT= @mysqld.2.port

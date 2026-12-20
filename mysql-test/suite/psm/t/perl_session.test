@@ -1,0 +1,61 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_dbd_mariadb.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # The database is put back, also after a timeout or KILL QUERY
+--echo #
+CREATE PROCEDURE use_db(db TEXT, q TEXT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::use_db';
+CALL use_db('mysql', 'DO 1');
+SELECT DATABASE();
+SET max_statement_time= 0.3;
+--error ER_STATEMENT_TIMEOUT
+CALL use_db('mysql', 'DO SLEEP(20)');
+SET max_statement_time= DEFAULT;
+SELECT DATABASE();
+--echo # ... also by a routine which uses the handle of its caller
+CREATE PROCEDURE use_callers(db TEXT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::use_callers';
+CREATE PROCEDURE lends(db TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::lends';
+CALL lends('mysql');
+SELECT DATABASE();
+
+--echo #
+--echo # The driver ends the client library with the last connection of a session,
+--echo # but other sessions use it
+--echo #
+--exec $MYSQL_SLAP --silent --create-schema=test --no-drop --concurrency=16 --number-of-queries=3200 --query="CALL use_db('test', 'DO 1')" 2>&1
+
+--echo #
+--echo # An inner routine breaks the connection of its caller
+--echo #
+CREATE PROCEDURE small(n INT, again INT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::small';
+CREATE PROCEDURE small_outer(again INT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::small_outer';
+CALL small_outer(0);
+
+--echo #
+--echo # A module runs a routine while it is loaded, and that calls exit
+--echo #
+CREATE PROCEDURE bad1() LANGUAGE Perl EXTERNAL NAME 'PsmBad::anything';
+CREATE PROCEDURE good1() LANGUAGE Perl EXTERNAL NAME 'PsmTest::same';
+CREATE PROCEDURE loads() DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmLoads::result';
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL loads();
+SELECT DATABASE();
+
+
+DROP PROCEDURE loads;
+DROP PROCEDURE good1;
+DROP PROCEDURE bad1;
+DROP PROCEDURE small_outer;
+DROP PROCEDURE small;
+DROP PROCEDURE lends;
+DROP PROCEDURE use_callers;
+DROP PROCEDURE use_db;
+--source include/wait_until_count_sessions.inc

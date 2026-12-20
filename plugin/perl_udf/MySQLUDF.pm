@@ -438,7 +438,7 @@ sub error_text
 
 sub test_dbd_mysql()
 {
-  return eval 'require DBD::mysql;1';
+  return eval 'require DBD::MariaDB;1';
 }
 
 1;

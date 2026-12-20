@@ -1,0 +1,117 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_dbd_mariadb.inc
+--source include/count_sessions.inc
+# Objects are counted
+--disable_ps2_protocol
+
+--echo #
+--echo # Perl routines inside of Perl routines of the same session
+--echo #
+CREATE FUNCTION p_value(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::value';
+CREATE FUNCTION p_dies(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::dies';
+CREATE FUNCTION p_exits(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits';
+CREATE FUNCTION p_exits_in_eval(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits_in_eval';
+CREATE FUNCTION p_exits_in_sort(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits_in_sort';
+CREATE FUNCTION p_loops(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::loops';
+CREATE PROCEDURE p_outer(f TEXT, a TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::outer';
+CREATE FUNCTION p_freed() RETURNS INT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::freed';
+
+CALL p_outer('p_value', 'x');
+SELECT p_freed();
+CALL p_outer('p_dies', 'x');
+SELECT p_freed();
+CALL p_outer('p_exits', 'x');
+SELECT p_freed();
+CALL p_outer('p_exits_in_eval', 'x');
+SELECT p_freed();
+CALL p_outer('p_exits_in_sort', 'x');
+SELECT p_freed();
+--echo # The outermost one ends as before
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT p_exits('x');
+CALL p_outer('no_such_function', 'x');
+SELECT p_freed();
+
+--echo # An SQL function in between
+--delimiter $$
+CREATE FUNCTION s_middle(a TEXT) RETURNS TEXT
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+    RETURN CONCAT('handler, ', p_value(a), p_exits(a));
+  RETURN CONCAT('sql, ', p_dies(a));
+END$$
+--delimiter ;
+CALL p_outer('s_middle', 'x');
+
+--echo # Prepared again inside of itself, which releases nothing in use
+CREATE PROCEDURE p_call(q TEXT, n INT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::call';
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b TEXT);
+SET max_sp_recursion_depth= 5;
+EXECUTE IMMEDIATE 'CALL p_call(''CALL p_call(?, ?)'', 4)';
+SELECT * FROM t1;
+TRUNCATE TABLE t1;
+
+--echo # KILL ends them all
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+send CALL p_outer('p_loops', 'x');
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%p_loops%' AND TIME_MS > 300;
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+CALL p_outer('p_value', 'x');
+disconnect con1;
+connection default;
+
+--echo # Also a destructor which does not end
+CREATE FUNCTION p_exits_slowly(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::exits_slowly';
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+send CALL p_outer('p_exits_slowly', 'x');
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%p_exits_slowly%' AND TIME_MS > 300;
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+CALL p_outer('p_value', 'x');
+disconnect con1;
+connection default;
+DROP FUNCTION p_exits_slowly;
+
+--echo # The server has its own locale while it runs
+CREATE PROCEDURE p_locale(a TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::locale';
+CALL p_locale('FORMAT(1234.5, 2)');
+
+DROP TABLE t1;
+DROP PROCEDURE p_call;
+DROP PROCEDURE p_locale;
+DROP FUNCTION s_middle;
+DROP FUNCTION p_freed;
+DROP PROCEDURE p_outer;
+DROP FUNCTION p_loops;
+DROP FUNCTION p_exits_in_sort;
+DROP FUNCTION p_exits_in_eval;
+DROP FUNCTION p_exits;
+DROP FUNCTION p_dies;
+DROP FUNCTION p_value;
+--source include/wait_until_count_sessions.inc

@@ -1,0 +1,121 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_dbd_mariadb.inc
+--source include/have_sequence.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # Perl procedures which call themselves
+--echo #
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40));
+CREATE PROCEDURE factorial(n INT, OUT result BIGINT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::factorial';
+
+SELECT @@max_sp_recursion_depth;
+CALL factorial(1, @f);
+SELECT @f;
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL factorial(2, @f);
+--echo # The first call and 10 nested ones
+SET max_sp_recursion_depth= 10;
+CALL factorial(11, @f);
+SELECT @f;
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL factorial(12, @f);
+CALL factorial(11, @f);
+SELECT @f;
+
+--echo #
+--echo # Several routines in turn. The limit is for each of them
+--echo #
+CREATE PROCEDURE ping1(list TEXT, n INT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::chain';
+CREATE PROCEDURE pong1(list TEXT, n INT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::chain';
+--delimiter $$
+CREATE PROCEDURE sql1(list TEXT, n INT)
+BEGIN
+  INSERT INTO t1 (b) VALUES (CONCAT('sql ', n));
+  IF n > 0 THEN
+    CALL ping1('sql1', n - 1);
+  END IF;
+END$$
+--delimiter ;
+SET max_sp_recursion_depth= 2;
+CALL ping1('pong1 ping1', 5);
+SELECT b FROM t1 ORDER BY a;
+TRUNCATE TABLE t1;
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL ping1('pong1 ping1', 6);
+TRUNCATE TABLE t1;
+CALL ping1('sql1 ping1', 5);
+SELECT b FROM t1 ORDER BY a;
+TRUNCATE TABLE t1;
+
+--echo #
+--echo # The same handle at every level, with result sets which are open
+--echo #
+CREATE PROCEDURE deep(n INT, how TEXT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::deep';
+SET max_sp_recursion_depth= 10;
+CALL deep(3, 'return');
+SELECT b FROM t1 ORDER BY a;
+TRUNCATE TABLE t1;
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL deep(10, 'exit');
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL deep(2, 'die');
+--echo # The innermost forgets what the others use. For disconnect see perl_in_use
+CALL deep(2, 'undef');
+SELECT b FROM t1 ORDER BY a;
+TRUNCATE TABLE t1;
+
+connect (con1,localhost,root);
+SET max_sp_recursion_depth= 10;
+let $id= `SELECT CONNECTION_ID()`;
+send CALL deep(10, 'loop');
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%deep%' AND TIME_MS > 500;
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+CALL deep(1, 'return');
+SELECT b FROM t1 ORDER BY a;
+disconnect con1;
+connection default;
+
+--echo #
+--echo # A function can not call itself, like an SQL function
+--echo #
+CREATE FUNCTION f_self(a TEXT) RETURNS TEXT
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::cached';
+--replace_regex / at [^ ]*( line [0-9]*\.?)?//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_self('SELECT f_self(1)');
+
+--echo #
+--echo # As deep as it can get: it works or there is an error about the stack
+--echo #
+CREATE PROCEDURE depth(n INT) LANGUAGE Perl EXTERNAL NAME 'PsmDBI::depth';
+SET max_sp_recursion_depth= 255;
+--error 0,ER_STACK_OVERRUN_NEED_MORE
+CALL depth(255);
+CALL depth(5);
+
+DROP PROCEDURE depth;
+DROP FUNCTION f_self;
+DROP PROCEDURE deep;
+DROP PROCEDURE sql1;
+DROP PROCEDURE pong1;
+DROP PROCEDURE ping1;
+DROP PROCEDURE factorial;
+DROP TABLE t1;
+--source include/wait_until_count_sessions.inc

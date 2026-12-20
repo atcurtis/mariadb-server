@@ -67,6 +67,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   is no lock.
 */
 
+enum enum_leaving
+{
+  NOT_LEAVING,
+  LEAVING,                      /* only destructors can run */
+  LEAVING_AT_ONCE               /* one of them was stopped */
+};
+
 struct st_perl_thread
 {
   MYSQL_THD thd;
@@ -77,6 +84,9 @@ struct st_perl_thread
   MYSQL_PSM_CONTEXT context;    /* of the call which is running, or NULL */
   bool failed;                  /* a callback did, the session has its error */
   bool guarded;                 /* inside of run_guarded() */
+  enum_leaving leaving;         /* exit() of a routine inside of another one */
+  unsigned int depth;           /* of run_guarded() */
+  locale_t server_locale;
   bool killed;
   bool too_deep;                /* this was reported for the running routine */
   bool spoiled;                 /* a module can be half loaded */
@@ -132,6 +142,7 @@ public:
       m_context= PERL_GET_CONTEXT;
     if (thread->interp)
       PERL_SET_CONTEXT(thread->interp);
+    thread->server_locale= m_locale;
     if (thread->locale)
       uselocale(thread->locale);
   }
@@ -230,9 +241,39 @@ static time_t seconds_now()
 
 
 /*
+  End the running routine like exit() does, because a routine can catch die().
+
+  But exit() leaves all of Perl at once. If the routine was called by SQL of
+  another one, there are the server and the driver in between, which must
+  return. So this one only dies, and each time that something catches it, the
+  loop over the operations dies again.
+*/
+
+static bool in_destructor(pTHX)
+{
+  for (PERL_SI *si= PL_curstackinfo; si && si->si_type != PERLSI_UNKNOWN;
+       si= si->si_prev)
+  {
+    if (si->si_type == PERLSI_DESTROY)
+      return true;
+  }
+  return false;
+}
+
+static void leave_routine(pTHX_ st_perl_thread *thread)
+{
+  if (thread->depth <= 1)
+    my_exit(1);
+  thread->leaving= thread->leaving ? LEAVING_AT_ONCE : LEAVING;
+  /* No warning if this is in a destructor */
+  PL_curcop= &PL_compiling;
+  croak("The routine has ended");
+}
+
+
+/*
   Perl's loop over the operations, with a look now and then if the session was
-  killed. It leaves like exit() does, because a routine can catch die(). The
-  loops can be nested, and the inner ones very short.
+  killed. The loops can be nested, and the inner ones very short.
 */
 
 #define OPERATIONS_PER_CHECK 1024
@@ -246,6 +287,13 @@ static int run_operations(pTHX)
   /* A thread which the routine has started, see CLONE below */
   if (!thread || thread->interp != aTHX)
     return Perl_runops_standard(aTHX);
+
+  if (thread->leaving == LEAVING_AT_ONCE ||
+      (thread->leaving && !in_destructor(aTHX)))
+  {
+    PL_curcop= &PL_compiling;
+    croak("The routine has ended");
+  }
 
   if (thread->guarded && stack_is_low())
   {
@@ -263,18 +311,59 @@ static int run_operations(pTHX)
       if (thread->deadline)
       {
         if (seconds_now() > thread->deadline)
-          my_exit(1);
+          leave_routine(aTHX_ thread);
       }
       else if (thd_kill_level(thread->thd) != THD_IS_NOT_KILLED)
       {
         thread->killed= true;
-        my_exit(1);
+        leave_routine(aTHX_ thread);
       }
     }
   }
   PERL_ASYNC_CHECK();
   TAINT_NOT;
   return 0;
+}
+
+
+/* The operation exit, for all interpreters */
+
+static Perl_ppaddr_t perl_exit_operation;
+
+static OP *exit_operation(pTHX)
+{
+  /* Only the interpreter of a session has this loop, see perl_thread_init() */
+  if (PL_runops == run_operations)
+  {
+    dMY_CXT;
+    st_perl_thread *thread= MY_CXT.thread;
+    if (thread && thread->interp == aTHX && thread->depth > 1)
+      leave_routine(aTHX_ thread);
+  }
+  return perl_exit_operation(aTHX);
+}
+
+
+/*
+  Perl does not count what is on its stacks, and the function which has sent
+  the SQL has its arguments there: the handles of DBI. An inner routine can
+  drop the last reference to one, so keep them until the outer one goes on.
+*/
+
+static void keep_arguments(pTHX)
+{
+  SV **top= PL_stack_sp;
+  for (PERL_SI *si= PL_curstackinfo; si; si= si->si_prev)
+  {
+    for (SV **sv= AvARRAY(si->si_stack) + 1; sv <= top; sv++)
+    {
+      if (*sv && SvROK(*sv))
+        sv_2mortal(SvREFCNT_inc(SvRV(*sv)));
+    }
+    if (si->si_type == PERLSI_UNKNOWN || !si->si_prev)
+      break;
+    top= AvARRAY(si->si_prev->si_stack) + AvFILLp(si->si_prev->si_stack);
+  }
 }
 
 
@@ -286,6 +375,8 @@ static int run_operations(pTHX)
 
   A cleanup also runs in a session which was killed, so it has a time limit
   instead.
+
+  This can be nested. Then the inner routine has a Perl stack of its own.
 */
 
 #define CLEANUP_SECONDS 5
@@ -295,16 +386,37 @@ static int run_guarded(pTHX_ st_perl_thread *thread, bool cleanup, Code code)
 {
   pid_t pid= getpid();
   bool outer_guarded= thread->guarded;
+  enum_leaving outer_leaving= thread->leaving;
+  bool nested= thread->depth > 0;
   time_t outer_deadline= thread->deadline;
+  COP *outer_cop= PL_curcop;
   int ret;
   dJMPENV;
+  dSP;
 
+  if (nested)
+  {
+    keep_arguments(aTHX);
+    PUSHSTACKi(PERLSI_UNKNOWN);
+  }
+  thread->depth++;
+  thread->leaving= NOT_LEAVING;
   thread->guarded= true;
   thread->deadline= cleanup ? seconds_now() + CLEANUP_SECONDS : 0;
   JMPENV_PUSH(ret);
   if (!ret)
     code();
   JMPENV_POP;
+  if (thread->leaving)
+    ret= 1;
+  thread->leaving= outer_leaving;
+  thread->depth--;
+  if (nested)
+  {
+    SPAGAIN;
+    POPSTACK;
+    PL_curcop= outer_cop;
+  }
   thread->guarded= outer_guarded;
   thread->deadline= outer_deadline;
 
@@ -436,13 +548,34 @@ static void report_error(const char *errmsg)
 static void report_perl_error(st_perl_thread *thread, int exited= 0)
 {
   /* The server reports a KILL itself */
-  if (thread->failed || thread->killed)
+  if (thread->failed || thread->killed ||
+      thd_kill_level(thread->thd) != THD_IS_NOT_KILLED)
     return;
   if (exited)
     report_error("the routine has called exit");
   else
     report_error(thread->error[0] ? thread->error : "unknown error");
 }
+
+
+/* What the outer routine has noted is put back after the inner one */
+
+class Keep_notes
+{
+  st_perl_thread *m_thread;
+  bool m_failed, m_killed, m_too_deep;
+public:
+  Keep_notes(st_perl_thread *thread)
+   :m_thread(thread), m_failed(thread->failed), m_killed(thread->killed),
+    m_too_deep(thread->too_deep)
+  { }
+  ~Keep_notes()
+  {
+    m_thread->failed= m_failed;
+    m_thread->killed= m_killed;
+    m_thread->too_deep= m_too_deep;
+  }
+};
 
 
 static void forget_error(st_perl_thread *thread)
@@ -520,7 +653,9 @@ static st_perl_thread* acquire_perl(MYSQL_THD thd)
     THDVAR(thd, thread)= thread;
   }
 
-  if (thread->spoiled && !thread->routines && !thread->context)
+  /* A module which is being loaded has no routine yet, but a depth */
+  if (thread->spoiled && !thread->routines && !thread->context &&
+      !thread->depth)
     stop_perl(thread);
   if (perl_is_spoiled(thread) || (!thread->interp && start_perl(thread)))
     return 0;
@@ -567,7 +702,7 @@ static int udf_find_routine(st_perl_thread *thread,
     /* Not $@, because an error can be an object which says it is false */
     if (SvROK(result))
       handle->routine= SvREFCNT_inc(result);
-    else
+    else if (!thread->leaving)
       save_error(aTHX_ thread);
     FREETMPS;LEAVE;
   });
@@ -590,6 +725,7 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   if (!thread)
     return ENOMEM;
 
+  Keep_notes notes(thread);
   forget_error(thread);
   if (!(*phandle= (MYSQL_PSM_ROUTINE) malloc(sizeof(**phandle) + name_length)))
   {
@@ -638,6 +774,7 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
   if (perl_is_spoiled(thread))
     return EINVAL;
 
+  Keep_notes notes(thread);
   dTHXa(thread->interp);
   Enter_perl enter(thread);
   const auto modules= HvUSEDKEYS(GvHVn(PL_incgv));
@@ -666,7 +803,7 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
     result= POPs;
     PUTBACK;
     /* It returns 1. Not $@, an error can be an object which says it is false */
-    if (!(done= SvOK(result)))
+    if (!(done= SvOK(result)) && !thread->leaving)
       save_error(aTHX_ thread);
     FREETMPS;LEAVE;
   });
@@ -678,6 +815,30 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
     return 0;
   report_perl_error(thread, exited);
   return EINVAL;
+}
+
+
+/* The server can change or use the locale, and an inner routine frees it */
+
+static void perl_udf_sql_hook(MYSQL_THD thd, enum enum_mysql_psm_sql_event event)
+{
+  st_perl_thread *thread= THDVAR(thd, thread);
+
+  if (!thread || !thread->depth)
+    return;
+  switch (event) {
+  case MYSQL_PSM_SQL_BEFORE:
+    thread->locale= uselocale(thread->server_locale);
+    break;
+  case MYSQL_PSM_SQL_AFTER:
+    uselocale(thread->locale);
+    break;
+  case MYSQL_PSM_SQL_IN_USE:
+    {
+      dTHXa(thread->interp);
+      croak("A calling routine is using this connection");
+    }
+  }
 }
 
 
@@ -711,6 +872,8 @@ static int perl_udf_init(void *arg __attribute__((unused)))
   }
 
   perl_udf_sys_init();
+  perl_exit_operation= PL_ppaddr[OP_EXIT];
+  PL_ppaddr[OP_EXIT]= exit_operation;
 
   Enter_perl enter(&init_thread);
   if (!(init_thread.interp= perl_udf_startup()))
@@ -788,7 +951,7 @@ static struct st_mysql_psmlanguage perl_udf_descriptor=
   perl_udf_release,
   perl_udf_execute,
   perl_udf_close_session,
-  NULL
+  perl_udf_sql_hook
 };
 
 

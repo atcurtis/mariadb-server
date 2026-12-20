@@ -59,7 +59,7 @@ our $VERSION = '0.01';
 
 sub test1()
 {
-  my $dsn= "DBI:mysql:test";
+  my $dsn= "DBI:MariaDB:test";
   my $dbh= DBI->connect($dsn, undef, undef) or die "Failed $!";
 
   $dbh->do("INSERT INTO test.t1 (txt) VALUES ('hello world')");

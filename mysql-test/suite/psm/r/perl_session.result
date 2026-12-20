@@ -1,0 +1,61 @@
+#
+# The database is put back, also after a timeout or KILL QUERY
+#
+CREATE PROCEDURE use_db(db TEXT, q TEXT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::use_db';
+CALL use_db('mysql', 'DO 1');
+SELECT DATABASE();
+DATABASE()
+test
+SET max_statement_time= 0.3;
+CALL use_db('mysql', 'DO SLEEP(20)');
+ERROR 70100: Query was interrupted: execution time limit 0.3 sec exceeded
+SET max_statement_time= DEFAULT;
+SELECT DATABASE();
+DATABASE()
+test
+# ... also by a routine which uses the handle of its caller
+CREATE PROCEDURE use_callers(db TEXT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::use_callers';
+CREATE PROCEDURE lends(db TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::lends';
+CALL lends('mysql');
+result
+test
+SELECT DATABASE();
+DATABASE()
+test
+#
+# The driver ends the client library with the last connection of a session,
+# but other sessions use it
+#
+#
+# An inner routine breaks the connection of its caller
+#
+CREATE PROCEDURE small(n INT, again INT)
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::small';
+CREATE PROCEDURE small_outer(again INT) DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::small_outer';
+CALL small_outer(0);
+result
+DBD::MariaDB::db do failed: Server has gone away, DBD::MariaDB::db selectrow_array failed: Server has gone away, 3
+#
+# A module runs a routine while it is loaded, and that calls exit
+#
+CREATE PROCEDURE bad1() LANGUAGE Perl EXTERNAL NAME 'PsmBad::anything';
+CREATE PROCEDURE good1() LANGUAGE Perl EXTERNAL NAME 'PsmTest::same';
+CREATE PROCEDURE loads() DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmLoads::result';
+CALL loads();
+ERROR HY000: Perl: a module was not loaded completely, Perl starts again with the next statement
+SELECT DATABASE();
+DATABASE()
+test
+DROP PROCEDURE loads;
+DROP PROCEDURE good1;
+DROP PROCEDURE bad1;
+DROP PROCEDURE small_outer;
+DROP PROCEDURE small;
+DROP PROCEDURE lends;
+DROP PROCEDURE use_callers;
+DROP PROCEDURE use_db;
