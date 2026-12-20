@@ -264,6 +264,16 @@ module_version()
 SELECT module_version();
 module_version()
 2
+# A module with an error can be repaired
+CREATE FUNCTION repaired() RETURNS INT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmRepaired::f';
+SELECT repaired();
+ERROR HY000: Perl: Global symbol "$oops" requires explicit package name
+SELECT repaired();
+ERROR HY000: Perl: Global symbol "$oops" requires explicit package name
+SELECT repaired();
+repaired()
+42
 # Package variables stay for the session
 CREATE FUNCTION visits() RETURNS INT
 LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';

@@ -200,6 +200,16 @@ our $forks;
 sub fork_at_end      { $forks= bless [$$], 'PsmTest::ForkAtEnd'; return 1; }
 sub PsmTest::ForkAtEnd::DESTROY { my $pid= fork; waitpid $pid, 0 if $pid; }
 
+# An audit trail: append a line to a file
+sub audit
+{
+  my ($file, @values)= @_;
+  open my $fh, '>>', $file or die "$file: $!\n";
+  print $fh join("\t", map { $_ // 'NULL' } @values), "\n";
+  close $fh or die "$file: $!\n";
+  return;
+}
+
 package PsmTest::Thing;
 use overload '""' => sub { return "<$_[0]{name}>" }, fallback => 1;
 sub new { my ($class, $name)= @_; return bless { name => $name }, $class; }

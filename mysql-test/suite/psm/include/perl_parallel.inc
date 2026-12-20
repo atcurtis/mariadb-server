@@ -38,6 +38,8 @@ while ($round)
 }
 --enable_query_log
 
+# The routines count their calls, and the ps2 protocol runs a SELECT twice
+--disable_ps2_protocol
 --echo # Package variables belong to one session
 connection con1;
 SELECT visits();
@@ -49,6 +51,7 @@ SELECT visits();
 --echo # The next user of the connection gets a new interpreter
 change_user root,,test;
 SELECT visits();
+--enable_ps2_protocol
 
 connection default;
 --disable_query_log

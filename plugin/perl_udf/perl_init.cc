@@ -94,7 +94,7 @@ void perl_udf_sys_init()
 PerlInterpreter *perl_udf_startup()
 {
   int argc= 3;
-  char *embedding[]= { (char*)"", (char*)"-le", (char*)"0", NULL };
+  char *embedding[]= { (char*)"", (char*)"-e", (char*)"0", NULL };
   PerlInterpreter *interp= perl_alloc();
 
   if (!interp)

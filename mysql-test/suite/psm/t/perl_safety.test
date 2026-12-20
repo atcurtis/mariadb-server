@@ -95,7 +95,10 @@ connection default;
 
 --echo # exit in a destructor, when the session ends
 connect (con1,localhost,root);
+# A second call would replace the object, and run its destructor there
+--disable_ps2_protocol
 SELECT f_exit_at_end();
+--enable_ps2_protocol
 disconnect con1;
 connection default;
 --source include/wait_until_count_sessions.inc

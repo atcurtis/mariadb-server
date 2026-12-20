@@ -112,7 +112,12 @@ sub load_func {
       'my @ref= ($function, $prototype);'.
       'return \@ref;'.
       '} return \&'.$package.'::handler;';
-    die $@ if $@;
+    if (my $error= $@)
+    {
+      # Else Perl refuses to load the module again after it was repaired
+      delete @INC{grep { !defined $INC{$_} } keys %INC};
+      die $error;
+    }
     $Cache{$package}= $handler;
 
     # Find the module that we have just loaded and record

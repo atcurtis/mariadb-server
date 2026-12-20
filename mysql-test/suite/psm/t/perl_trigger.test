@@ -1,0 +1,49 @@
+--source include/have_psmperl_plugin.inc
+--source include/have_innodb.inc
+--source include/have_sequence.inc
+
+--echo #
+--echo # An audit trail, written by a trigger which calls Perl
+--echo #
+
+CREATE TABLE t1 (id INT PRIMARY KEY, name TEXT) ENGINE=InnoDB;
+CREATE PROCEDURE audit(file TEXT, who TEXT, id INT, old_name TEXT, new_name TEXT)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::audit';
+--replace_result $MYSQLTEST_VARDIR VARDIR
+eval CREATE TRIGGER t1_audit AFTER UPDATE ON t1 FOR EACH ROW
+  CALL audit('$MYSQLTEST_VARDIR/tmp/audit.txt', USER(), NEW.id, OLD.name, NEW.name);
+
+INSERT INTO t1 VALUES (1, 'Ford'), (2, NULL), (3, 'Trillian');
+UPDATE t1 SET name= 'Arthur' WHERE id < 3;
+--cat_file $MYSQLTEST_VARDIR/tmp/audit.txt
+
+--echo # A file does not know about ROLLBACK: it has the attempt too
+BEGIN;
+UPDATE t1 SET name= 'Zaphod' WHERE id = 3;
+ROLLBACK;
+SELECT * FROM t1;
+--cat_file $MYSQLTEST_VARDIR/tmp/audit.txt
+--remove_file $MYSQLTEST_VARDIR/tmp/audit.txt
+
+--echo # If the audit fails, so does the change
+CREATE OR REPLACE TRIGGER t1_audit AFTER UPDATE ON t1 FOR EACH ROW
+  CALL audit('/no/such/directory/audit.txt', USER(), NEW.id, OLD.name, NEW.name);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+UPDATE t1 SET name= 'Marvin';
+SELECT * FROM t1;
+
+--echo # Many rows
+INSERT INTO t1 SELECT seq, 'x' FROM seq_4_to_1000;
+--replace_result $MYSQLTEST_VARDIR VARDIR
+eval CREATE OR REPLACE TRIGGER t1_audit AFTER UPDATE ON t1 FOR EACH ROW
+  CALL audit('$MYSQLTEST_VARDIR/tmp/audit.txt', USER(), NEW.id, OLD.name, NEW.name);
+UPDATE t1 SET name= CONCAT(id, '!');
+--perl
+  open my $fh, '<', "$ENV{MYSQLTEST_VARDIR}/tmp/audit.txt" or die $!;
+  my @lines= <$fh>;
+  print scalar(@lines), " lines, the last is $lines[-1]";
+EOF
+--remove_file $MYSQLTEST_VARDIR/tmp/audit.txt
+
+DROP TABLE t1;
+DROP PROCEDURE audit;

@@ -8,6 +8,8 @@ if (!$PSM_PERL_SO)
 --echo # Install and uninstall the Perl language
 --echo #
 
+# The routines count their calls, and the ps2 protocol runs a SELECT twice
+--disable_ps2_protocol
 let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.PLUGINS
   WHERE PLUGIN_NAME= 'Perl';
 let $i= 3;
@@ -25,3 +27,4 @@ while ($i)
   --source include/wait_condition.inc
   dec $i;
 }
+--enable_ps2_protocol

@@ -182,11 +182,41 @@ EOF
 SELECT module_version();
 --remove_file $MYSQLTEST_VARDIR/tmp/PsmChanged.pm
 
+--echo # A module with an error can be repaired
+CREATE FUNCTION repaired() RETURNS INT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmRepaired::f';
+--write_file $MYSQLTEST_VARDIR/tmp/PsmRepaired.pm
+package PsmRepaired;
+use strict;
+sub f { return $oops; }
+1;
+EOF
+let $i= 2;
+while ($i)
+{
+  --replace_regex /(explicit package name).*/\1/
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  SELECT repaired();
+  dec $i;
+}
+--remove_file $MYSQLTEST_VARDIR/tmp/PsmRepaired.pm
+--write_file $MYSQLTEST_VARDIR/tmp/PsmRepaired.pm
+package PsmRepaired;
+use strict;
+sub f { return 42; }
+1;
+EOF
+SELECT repaired();
+--remove_file $MYSQLTEST_VARDIR/tmp/PsmRepaired.pm
+
 --echo # Package variables stay for the session
 CREATE FUNCTION visits() RETURNS INT
   LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+# The routines count their calls, and the ps2 protocol runs a SELECT twice
+--disable_ps2_protocol
 SELECT visits();
 SELECT visits();
+--enable_ps2_protocol
 
 --replace_regex /[0-9]+\.[0-9]+\.[0-9]+/VERSION/
 SHOW STATUS LIKE 'perl%';
