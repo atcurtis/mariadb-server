@@ -61,9 +61,6 @@ static int32 open_sessions= 0;
 
 
 static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
-#ifdef PSM_INLINE_SQL
-static int test_func_2(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
-#endif
 static int test_answer(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_echo(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_fail_silently(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -84,9 +81,6 @@ static const struct
 } routines[]=
 {
   {"compute", test_func_1},
-#ifdef PSM_INLINE_SQL
-  {"loopback", test_func_2},
-#endif
   {"answer", test_answer},
   {"echo", test_echo},
   {"fail_silently", test_fail_silently},
@@ -239,135 +233,6 @@ static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
 err:
   return -1;
 }
-
-
-#ifdef PSM_INLINE_SQL
-static int test_func_2(MYSQL_PSM_ROUTINE handle __attribute__ ((unused)),
-                       MYSQL_PSM_CONTEXT context)
-{
-  MYSQL mysql;
-  MYSQL_RES *res= 0;
-  MYSQL_FIELD *fields;
-  MYSQL_ROW row;
-  unsigned int num_fields, i;
-  int result= -1;
-
-  if (!mysql_init(&mysql))
-  {
-    my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
-             "Failed during call to mysql_init, should not happen");
-    goto err;
-  }
-
-  mysql_options(&mysql, MYSQL_OPT_USE_INLINE_CONNECTION, NULL);
-
-  if (context->arg_count == 1)
-  {
-    char buffer[FN_REFLEN+1];
-    const char *query;
-    unsigned int query_length= sizeof(buffer) - 1;
-    CHARSET_INFO *cs;
-
-    query= context->cb->val_string(context, 0, buffer, (int*) &query_length, &cs);
-    if (query != buffer && query_length < sizeof(buffer) - 1)
-    {
-      strmake(buffer, query, query_length);
-      query= buffer;
-    }
-
-    if (query != buffer)
-    {
-      my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
-               "Query too large");
-      goto err;
-    }
-
-    if (!mysql_real_connect(&mysql, 0, 0, 0, 0, 0, 0, CLIENT_MULTI_STATEMENTS))
-    {
-      my_error(mysql_errno(&mysql), MYF(0), mysql_error(&mysql));
-      goto err;
-    }
-
-    if (mysql_query(&mysql, query))
-    {
-      my_error(mysql_errno(&mysql), MYF(0), mysql_error(&mysql));
-      goto err;
-    }
-  }
-  else
-  {
-    my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
-             "Only 1 parameter accepted");
-    goto err;
-  }
-
-  for (;;)
-  {
-    if (!(res= mysql_store_result(&mysql)))
-      break;
-
-    num_fields= mysql_num_fields(res);
-    fields= mysql_fetch_fields(res);
-
-    for (i= 0; i < num_fields; i++)
-    {  
-      if (context->cb->row_field(context, fields[i].name,
-                            	 MYSQL_TYPE_STRING, fields[i].max_length, 0))
-      {
-        my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
-                 "Failed during call to row_field()");
-    	goto err;
-      }
-    }
-
-    while ((row= mysql_fetch_row(res)))
-    {
-      unsigned long *lengths;
-
-      if (context->cb->row_prepare(context))
-      {
-        my_error(ER_ERROR_WHEN_EXECUTING_COMMAND, MYF(0), 
-                 "Failed during call to row_prepare()");
-    	goto err;
-      }
-      lengths= mysql_fetch_lengths(res);
-
-      for (i= 0; i < num_fields; i++)
-      {
-        if (!row[i])
-          context->cb->store_null(context, -1);
-        else
-        {
-          CHARSET_INFO *cs= &my_charset_latin1;
-          context->cb->store_string(context, -1, row[i], lengths[i], cs);
-        }
-      }	
-
-      context->cb->row_send(context);
-    }
-
-    context->cb->row_send_eof(context);
-
-    if (!mysql_more_results(&mysql))
-      break;
-
-    mysql_free_result(res);
-    res= NULL;
-
-    if (mysql_next_result(&mysql))
-      break;
-  } 
-	
-  result= 0;
-
-err:
-  mysql_free_result(res);
-  mysql_close(&mysql);
-  return result;
-}
-
-
-#endif /* PSM_INLINE_SQL */
 
 
 /* The same answer as a function result */
@@ -948,7 +813,8 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
   simple_psm_find,                  /* function resolution function */
   simple_psm_release,               /* function release function   */
   simple_psm_execute,               /* execute function */
-  NULL                              /* close session function */
+  NULL,                             /* close session function */
+  NULL
 };
 
 /*
@@ -961,7 +827,8 @@ static struct st_mysql_psmlanguage session_psm_descriptor=
   session_psm_find,                 /* function resolution function */
   simple_psm_release,               /* function release function   */
   session_psm_execute,              /* execute function */
-  session_psm_close                 /* close session function */
+  session_psm_close,                /* close session function */
+  NULL
 };
 
 /*

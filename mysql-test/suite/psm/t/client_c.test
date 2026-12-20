@@ -1,0 +1,112 @@
+--source include/not_embedded.inc
+--source include/have_innodb.inc
+--source include/have_sequence.inc
+--source include/count_sessions.inc
+if (!$PSM_CLIENT_EXAMPLE_SO)
+{
+  --skip Needs the psm_client_example plugin
+}
+
+--echo #
+--echo # Routines in C which only use the client library
+--echo #
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Client_Example SONAME '$PSM_CLIENT_EXAMPLE_SO';
+
+CREATE PROCEDURE test.loopback(a TEXT) DYNAMIC RESULT SETS 9
+  LANGUAGE Client_Example EXTERNAL NAME 'loopback';
+CREATE PROCEDURE test.both1(port INT, a TEXT, b TEXT, c TEXT, d TEXT)
+  DYNAMIC RESULT SETS 9 LANGUAGE Client_Example EXTERNAL NAME 'both';
+CREATE PROCEDURE test.old_handle(a TEXT) DYNAMIC RESULT SETS 9
+  LANGUAGE Client_Example EXTERNAL NAME 'old_handle';
+CREATE TABLE test.t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(20)) ENGINE=InnoDB;
+
+--echo #
+--echo # The session of the caller
+--echo #
+CALL test.loopback('SELECT 1 AS a, ''two'' AS b, NULL AS c; SELECT 2 AS d; DO 1');
+--error ER_NO_SUCH_TABLE
+CALL test.loopback('SELECT * FROM test.no_such_table');
+--error ER_NO_SUCH_TABLE
+CALL test.loopback('SELECT 1; SELECT * FROM test.no_such_table');
+--echo # A UDF which the statement of a routine calls is not the routine
+--replace_regex /\.dll/.so/
+eval CREATE FUNCTION client_session RETURNS INTEGER SONAME '$PSM_CLIENT_EXAMPLE_SO';
+let $sock= `SELECT @@socket`;
+INSERT INTO test.t1 (b) VALUES ('one'), ('two');
+--replace_result $sock SOCKET
+eval SELECT client_session('$sock') = CONNECTION_ID() AS same, b FROM test.t1;
+--replace_result $sock SOCKET
+eval CALL test.loopback('SELECT client_session(''$sock'') = CONNECTION_ID() AS same, b FROM test.t1');
+DROP FUNCTION client_session;
+TRUNCATE TABLE test.t1;
+SET NAMES utf8mb4;
+CALL test.loopback('SELECT _utf8mb4 0xC3A9F09F9880 AS c');
+CALL test.loopback('SELECT HEX(''é😀'') AS c');
+SET NAMES latin1;
+let $id= `SELECT CONNECTION_ID()`;
+--replace_result $id ID
+CALL test.loopback('SELECT CONNECTION_ID() AS c');
+SET @a= 'a variable';
+CALL test.loopback('SELECT @a; SET @a= ''changed''');
+SELECT @a;
+LOCK TABLE test.t1 WRITE;
+CALL test.loopback('INSERT INTO test.t1 (b) VALUES (''locked'')');
+UNLOCK TABLES;
+
+--echo # Not for a routine without SQL
+CREATE PROCEDURE test.nosql(a TEXT) NO SQL DYNAMIC RESULT SETS 9
+  LANGUAGE Client_Example EXTERNAL NAME 'loopback';
+--error ER_OPTION_PREVENTS_STATEMENT
+CALL test.nosql('SELECT 1');
+
+--echo # Some rows
+CALL test.loopback('SELECT seq, REPEAT(''x'', 200) FROM seq_1_to_3');
+
+--echo # The connection ends with the call
+CALL test.old_handle('SELECT 1');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.old_handle('SELECT 2');
+CALL test.old_handle('SELECT 3');
+
+--echo #
+--echo # An independent connection at the same time
+--echo #
+BEGIN;
+--replace_result $MASTER_MYPORT PORT
+eval CALL test.both1($MASTER_MYPORT, 'INSERT INTO test.t1 (b) VALUES (''mine'')',
+  'SELECT b FROM test.t1', '@SELECT b FROM test.t1',
+  '@INSERT INTO test.t1 (b) VALUES (''other'')');
+ROLLBACK;
+SELECT b FROM test.t1;
+--replace_result $MASTER_MYPORT PORT
+eval CALL test.both1($MASTER_MYPORT,
+  'SET @mine= CONNECTION_ID()', '@SET @id= CONNECTION_ID()',
+  CONCAT('@SELECT @id = ', CONNECTION_ID(), ' AS same'),
+  CONCAT('SELECT @mine = ', CONNECTION_ID(), ' AS same'));
+
+--echo # No routine runs in another thread
+CREATE FUNCTION test.thread(a TEXT) RETURNS TEXT
+  LANGUAGE Client_Example EXTERNAL NAME 'thread';
+let $socket= `SELECT @@socket`;
+--disable_query_log
+eval SELECT test.thread('$socket') NOT IN (CONNECTION_ID(), '') AS other_session;
+--enable_query_log
+SELECT test.thread('/no/such/socket') AS a;
+
+--echo # The client library of somebody else
+CREATE FUNCTION test.other(a TEXT) RETURNS TEXT
+  LANGUAGE Client_Example EXTERNAL NAME 'other';
+--disable_query_log
+eval SELECT test.other(CONCAT(@@plugin_dir, 'psm_other_client.so')) AS a;
+--enable_query_log
+
+DROP FUNCTION test.other;
+DROP FUNCTION test.thread;
+DROP PROCEDURE test.old_handle;
+DROP PROCEDURE test.nosql;
+DROP PROCEDURE test.both1;
+DROP PROCEDURE test.loopback;
+DROP TABLE test.t1;
+UNINSTALL PLUGIN Client_Example;
+--source include/wait_until_count_sessions.inc

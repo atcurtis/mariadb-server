@@ -330,6 +330,16 @@ ENDIF()
 ADD_LIBRARY(sql_builtins STATIC ${CMAKE_CURRENT_BINARY_DIR}/sql_builtin.cc)
 TARGET_LINK_LIBRARIES(sql_builtins ${MYSQLD_STATIC_PLUGIN_LIBS})
 
+# The client library in an external routine gets its connection from here. Not
+# in the library sql: nothing in the server refers to it.
+IF(UNIX AND TARGET libmariadb AND NOT WITHOUT_DYNAMIC_PLUGINS)
+  ADD_LIBRARY(psm_client OBJECT psm_client.cc)
+  SET_PROPERTY(TARGET psm_client PROPERTY INCLUDE_DIRECTORIES
+    ${CMAKE_BINARY_DIR}/libmariadb/include
+    ${CMAKE_SOURCE_DIR}/libmariadb/include)
+  LIST(APPEND MYSQLD_SOURCE $<TARGET_OBJECTS:psm_client>)
+ENDIF()
+
 MYSQL_ADD_EXECUTABLE(mariadbd ${MYSQLD_SOURCE} DESTINATION ${INSTALL_SBINDIR} COMPONENT Server)
 
 IF(APPLE)

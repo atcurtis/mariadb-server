@@ -1,0 +1,125 @@
+#
+# Routines in C which only use the client library
+#
+INSTALL PLUGIN Client_Example SONAME 'psm_client_example.so';
+CREATE PROCEDURE test.loopback(a TEXT) DYNAMIC RESULT SETS 9
+LANGUAGE Client_Example EXTERNAL NAME 'loopback';
+CREATE PROCEDURE test.both1(port INT, a TEXT, b TEXT, c TEXT, d TEXT)
+DYNAMIC RESULT SETS 9 LANGUAGE Client_Example EXTERNAL NAME 'both';
+CREATE PROCEDURE test.old_handle(a TEXT) DYNAMIC RESULT SETS 9
+LANGUAGE Client_Example EXTERNAL NAME 'old_handle';
+CREATE TABLE test.t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(20)) ENGINE=InnoDB;
+#
+# The session of the caller
+#
+CALL test.loopback('SELECT 1 AS a, ''two'' AS b, NULL AS c; SELECT 2 AS d; DO 1');
+a	b	c
+1	two	NULL
+d
+2
+CALL test.loopback('SELECT * FROM test.no_such_table');
+ERROR 42S02: Table 'test.no_such_table' doesn't exist
+CALL test.loopback('SELECT 1; SELECT * FROM test.no_such_table');
+1
+1
+ERROR 42S02: Table 'test.no_such_table' doesn't exist
+# A UDF which the statement of a routine calls is not the routine
+CREATE FUNCTION client_session RETURNS INTEGER SONAME 'psm_client_example.so';
+INSERT INTO test.t1 (b) VALUES ('one'), ('two');
+SELECT client_session('SOCKET') = CONNECTION_ID() AS same, b FROM test.t1;
+same	b
+0	one
+0	two
+CALL test.loopback('SELECT client_session(''SOCKET'') = CONNECTION_ID() AS same, b FROM test.t1');
+same	b
+0	one
+0	two
+DROP FUNCTION client_session;
+TRUNCATE TABLE test.t1;
+SET NAMES utf8mb4;
+CALL test.loopback('SELECT _utf8mb4 0xC3A9F09F9880 AS c');
+c
+é😀
+CALL test.loopback('SELECT HEX(''é😀'') AS c');
+c
+C3A9F09F9880
+SET NAMES latin1;
+CALL test.loopback('SELECT CONNECTION_ID() AS c');
+c
+ID
+SET @a= 'a variable';
+CALL test.loopback('SELECT @a; SET @a= ''changed''');
+@a
+a variable
+SELECT @a;
+@a
+changed
+LOCK TABLE test.t1 WRITE;
+CALL test.loopback('INSERT INTO test.t1 (b) VALUES (''locked'')');
+UNLOCK TABLES;
+# Not for a routine without SQL
+CREATE PROCEDURE test.nosql(a TEXT) NO SQL DYNAMIC RESULT SETS 9
+LANGUAGE Client_Example EXTERNAL NAME 'loopback';
+CALL test.nosql('SELECT 1');
+ERROR HY000: A routine with NO SQL can not connect to its session
+# Some rows
+CALL test.loopback('SELECT seq, REPEAT(''x'', 200) FROM seq_1_to_3');
+seq	REPEAT('x', 200)
+1	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+2	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+3	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# The connection ends with the call
+CALL test.old_handle('SELECT 1');
+1
+1
+CALL test.old_handle('SELECT 2');
+ERROR HY000: Client: Server has gone away
+CALL test.old_handle('SELECT 3');
+3
+3
+#
+# An independent connection at the same time
+#
+BEGIN;
+CALL test.both1(PORT, 'INSERT INTO test.t1 (b) VALUES (''mine'')',
+'SELECT b FROM test.t1', '@SELECT b FROM test.t1',
+'@INSERT INTO test.t1 (b) VALUES (''other'')');
+b
+locked
+mine
+b
+locked
+ROLLBACK;
+SELECT b FROM test.t1;
+b
+locked
+other
+CALL test.both1(PORT,
+'SET @mine= CONNECTION_ID()', '@SET @id= CONNECTION_ID()',
+CONCAT('@SELECT @id = ', CONNECTION_ID(), ' AS same'),
+CONCAT('SELECT @mine = ', CONNECTION_ID(), ' AS same'));
+same
+0
+same
+1
+# No routine runs in another thread
+CREATE FUNCTION test.thread(a TEXT) RETURNS TEXT
+LANGUAGE Client_Example EXTERNAL NAME 'thread';
+other_session
+1
+SELECT test.thread('/no/such/socket') AS a;
+a
+Can't connect to local server through socket '/no/such/socket' (2)
+# The client library of somebody else
+CREATE FUNCTION test.other(a TEXT) RETURNS TEXT
+LANGUAGE Client_Example EXTERNAL NAME 'other';
+a
+connected by the other library
+DROP FUNCTION test.other;
+DROP FUNCTION test.thread;
+DROP PROCEDURE test.old_handle;
+DROP PROCEDURE test.nosql;
+DROP PROCEDURE test.both1;
+DROP PROCEDURE test.loopback;
+DROP TABLE test.t1;
+UNINSTALL PLUGIN Client_Example;

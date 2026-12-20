@@ -202,6 +202,11 @@ public:
 };
 
 
+enum enum_mysql_psm_sql_event
+{
+  MYSQL_PSM_SQL_BEFORE, MYSQL_PSM_SQL_AFTER, MYSQL_PSM_SQL_IN_USE
+};
+
 /*
   Here we define only the descriptor structure, that is referred from
   st_mysql_plugin.
@@ -232,6 +237,16 @@ struct st_mysql_psmlanguage
   int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(MYSQL_THD);
+  /*
+    Can be NULL. It is called before and after the server runs an SQL command
+    for a routine of this language, also while find() runs. The command can
+    call other routines of the same language.
+    MYSQL_PSM_SQL_IN_USE tells that the routine closes the connection on which
+    such a command still runs. That would destroy what a caller uses, so this
+    call should not return. If the language has no means for that, it returns
+    and the connection is closed nevertheless.
+  */
+  void (*sql_hook)(MYSQL_THD, enum enum_mysql_psm_sql_event);
 };
 
 #endif

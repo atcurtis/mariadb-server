@@ -1474,7 +1474,8 @@ static struct st_mysql_psmlanguage xmlrpc_plugin_descriptor=
   xmlrpc_plugin_find,                   /* function resolution function */
   xmlrpc_plugin_release,                /* function release function   */
   xmlrpc_plugin_execute,                /* execute function */
-  NULL                                  /* close session function */
+  NULL,                                 /* close session function */
+  NULL
 };
 
 

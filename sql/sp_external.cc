@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sp_head.h"
 #include "sp_rcontext.h"
 #include "sp_external.h"
+#include "psm_client.h"
 #include "sql_parse.h"
 #include "sql_prepare.h"
 #include "sql_db.h"
@@ -124,8 +125,12 @@ class Psm_context: public st_mysql_psmcontext
   bool m_read_only;             // READS SQL DATA, here or in a caller
   Psm_connection *m_connections;
   bool m_db_saved;
+public:
+  bool m_in_command;            // The server runs a command for the routine
+private:
   char m_db_buffer[SAFE_NAME_LEN + 1];
   LEX_STRING m_db;              // current database before the first connection
+  const st_mysql_psmlanguage *m_descriptor;
 
   static const st_mysql_psmcallbacks callbacks;
 
@@ -138,7 +143,9 @@ public:
    :m_instr(instr), m_spcont(thd_arg->spcont), m_result(result),
     m_result_sets(instr->m_result_sets), m_state(NO_RESULT_SET),
     m_row(NULL), m_next_column(0), m_strings(NULL),
-    m_caller(thd_arg->psm_call), m_connections(NULL), m_db_saved(false)
+    m_caller(thd_arg->psm_call), m_connections(NULL), m_db_saved(false),
+    m_in_command(false),
+    m_descriptor(NULL)
   {
     cb= &callbacks;
     thd= thd_arg;
@@ -180,6 +187,13 @@ public:
   void close_connections();
   bool is_read_only() const { return m_read_only; }
   bool may_run_sql() const { return !no_sql; }
+  void set_descriptor(const st_mysql_psmlanguage *descriptor)
+  { m_descriptor= descriptor; }
+  void sql_hook(enum_mysql_psm_sql_event event) const
+  {
+    if (m_descriptor && m_descriptor->sql_hook)
+      m_descriptor->sql_hook(thd, event);
+  }
   /* The statement comes from the code of this routine, not from deeper */
   bool is_direct() const { return thd->spcont == m_spcont; }
 
@@ -646,7 +660,10 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
   {
     if (same_text(routine->name, name) &&
         same_text(routine->language, language))
+    {
+      thd->psm_call->set_descriptor(routine->descriptor());
       DBUG_RETURN(routine);
+    }
   }
 
   if (!my_multi_malloc(PSI_INSTRUMENT_ME, MYF(MY_WME | MY_THREAD_SPECIFIC),
@@ -670,6 +687,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
     my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), language.str);
     goto err_unlock;
   }
+  thd->psm_call->set_descriptor(routine->descriptor());
   if (routine->descriptor()->find(thd, &routine->handle, name.str,
                                   name.length))
     goto err_unlock;
@@ -1482,14 +1500,22 @@ int psm_sql_command(THD *thd, MYSQL_PSM_SQL sql, const uchar *packet,
                     size_t length, const uchar **reply, size_t *reply_length)
 {
   Psm_connection **ptr, *connection;
+  Psm_context *call;
   bool failed;
 
   if (!thd || thd != current_thd || !thd->psm_call || !length ||
+      thd->psm_call->m_in_command ||
       !thd->psm_call->may_run_sql() ||
       !(ptr= Psm_context::find_connection(thd, sql)))
     return 1;
   connection= *ptr;
+  call= thd->psm_call;
+  call->save_db();
+  call->sql_hook(MYSQL_PSM_SQL_BEFORE);
+  call->m_in_command= true;
   failed= connection->command(thd, packet, length);
+  call->m_in_command= false;
+  call->sql_hook(MYSQL_PSM_SQL_AFTER);
   *reply= connection->reply().data;
   *reply_length= connection->reply().length;
   return failed ? -1 : 0;
@@ -1512,6 +1538,58 @@ void psm_sql_close(THD *thd, MYSQL_PSM_SQL sql)
   *ptr= connection->next;
   connection->close_statements(thd);
   delete connection;
+}
+
+
+/*
+  For the client library, see psm_client.cc. While the server runs a command
+  for the routine, it is not the routine which connects but perhaps a UDF or a
+  storage engine, and these want a session of their own.
+*/
+
+bool psm_client_in_routine()
+{
+  THD *thd= current_thd;
+  return thd && thd->psm_call && !thd->psm_call->m_in_command;
+}
+
+
+int psm_client_open(unsigned long client_flags, unsigned int collation,
+                    unsigned long long *sql, Psm_client_info *info)
+{
+  THD *thd= current_thd;
+  int error= psm_sql_open(thd, client_flags, collation, sql);
+  if (!error)
+  {
+    info->server_version= server_version;
+    info->db= thd->db.str;
+    info->thread_id= (unsigned long) thd->thread_id;
+    info->server_status= thd->server_status & ~SERVER_STATUS_CLEAR_SET;
+  }
+  return error;
+}
+
+
+int psm_client_command(unsigned long long sql, const unsigned char *packet,
+                       size_t length, const unsigned char **reply,
+                       size_t *reply_length)
+{
+  return psm_sql_command(current_thd, sql, packet, length, reply,
+                         reply_length);
+}
+
+
+void psm_client_close(unsigned long long sql)
+{
+  psm_sql_close(current_thd, sql);
+}
+
+
+void psm_client_in_use()
+{
+  THD *thd= current_thd;
+  if (thd && thd->psm_call)
+    thd->psm_call->sql_hook(MYSQL_PSM_SQL_IN_USE);
 }
 
 

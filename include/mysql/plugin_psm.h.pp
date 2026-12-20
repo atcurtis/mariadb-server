@@ -796,6 +796,10 @@ public:
   inline void sql_close(MYSQL_PSM_SQL sql)
   { cb->sql_close(this, sql); }
 };
+enum enum_mysql_psm_sql_event
+{
+  MYSQL_PSM_SQL_BEFORE, MYSQL_PSM_SQL_AFTER, MYSQL_PSM_SQL_IN_USE
+};
 struct st_mysql_psmlanguage
 {
   int interface_version;
@@ -803,4 +807,5 @@ struct st_mysql_psmlanguage
   int (*release)(THD*, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(THD*);
+  void (*sql_hook)(THD*, enum enum_mysql_psm_sql_event);
 };
