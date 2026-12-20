@@ -1,0 +1,51 @@
+--source include/have_innodb.inc
+--source include/have_binlog_format_row.inc
+if (!$PSM_EXAMPLE_SO)
+{
+  --skip Needs the psm_example plugin
+}
+--source include/master-slave.inc
+
+--echo #
+--echo # A trigger on the replica calls an external routine for row events
+--echo #
+
+CREATE TABLE t1 (id INT PRIMARY KEY, a TEXT) ENGINE=InnoDB;
+--sync_slave_with_master
+--source include/stop_slave.inc
+SET @old= @@GLOBAL.slave_run_triggers_for_rbr;
+SET GLOBAL slave_run_triggers_for_rbr= YES;
+--replace_result .dll .so
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+CREATE FUNCTION half() RETURNS TEXT
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW SET NEW.a= half();
+--source include/start_slave.inc
+
+let $count= SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
+  WHERE VARIABLE_NAME = 'Deep_Thought_find_count';
+let $before= `$count`;
+
+connection master;
+INSERT INTO t1 VALUES (1, ''), (2, ''), (3, '');
+INSERT INTO t1 VALUES (4, '');
+BEGIN;
+INSERT INTO t1 VALUES (5, '');
+INSERT INTO t1 VALUES (6, '');
+COMMIT;
+--sync_slave_with_master
+SELECT * FROM t1;
+let $finds= `SELECT ($count) - $before`;
+--echo # Four statements, find() was called: $finds
+
+--echo # Nothing keeps the plugin while the replica waits
+DROP TRIGGER t1_bi;
+DROP FUNCTION half;
+UNINSTALL PLUGIN Deep_Thought;
+
+--source include/stop_slave.inc
+SET GLOBAL slave_run_triggers_for_rbr= @old;
+--source include/start_slave.inc
+connection master;
+DROP TABLE t1;
+--source include/rpl_end.inc

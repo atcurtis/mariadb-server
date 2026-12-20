@@ -1,0 +1,42 @@
+include/master-slave.inc
+[connection master]
+#
+# A trigger on the replica calls an external routine for row events
+#
+CREATE TABLE t1 (id INT PRIMARY KEY, a TEXT) ENGINE=InnoDB;
+connection slave;
+include/stop_slave.inc
+SET @old= @@GLOBAL.slave_run_triggers_for_rbr;
+SET GLOBAL slave_run_triggers_for_rbr= YES;
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION half() RETURNS TEXT
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW SET NEW.a= half();
+include/start_slave.inc
+connection master;
+INSERT INTO t1 VALUES (1, ''), (2, ''), (3, '');
+INSERT INTO t1 VALUES (4, '');
+BEGIN;
+INSERT INTO t1 VALUES (5, '');
+INSERT INTO t1 VALUES (6, '');
+COMMIT;
+connection slave;
+SELECT * FROM t1;
+id	a
+1	0.5
+2	0.5
+3	0.5
+4	0.5
+5	0.5
+6	0.5
+# Four statements, find() was called: 4
+# Nothing keeps the plugin while the replica waits
+DROP TRIGGER t1_bi;
+DROP FUNCTION half;
+UNINSTALL PLUGIN Deep_Thought;
+include/stop_slave.inc
+SET GLOBAL slave_run_triggers_for_rbr= @old;
+include/start_slave.inc
+connection master;
+DROP TABLE t1;
+include/rpl_end.inc

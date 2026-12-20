@@ -33,6 +33,7 @@
 #include <mysql/service_thd_wait.h>
 #include "lock.h"
 #include "sql_table.h"
+#include "sp_external.h"                        // psm_release_routines
 
 static int count_relay_log_space(Relay_log_info* rli);
 bool xa_trans_force_rollback(THD *thd);
@@ -2364,6 +2365,8 @@ void rpl_group_info::slave_close_thread_tables(THD *thd)
   thd->get_stmt_da()->set_overwrite_status(false);
 
   close_thread_tables(thd);
+  /* Row events do not end with THD::cleanup_after_query() */
+  psm_release_routines(thd);
   /*
     - If transaction rollback was requested due to deadlock
     perform it and release metadata locks.
