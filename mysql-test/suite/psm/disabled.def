@@ -1,4 +1,3 @@
 plugin_psm          : WL820 port, waits for external procedures and table functions
 plugin_psm_java     : WL820 port, the Java plugin is not ported
-plugin_psm_perl     : WL820 port, waits for the Perl plugin
 plugin_psm_perl_dbi : WL820 port, waits for DBI in the caller session

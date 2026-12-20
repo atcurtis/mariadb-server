@@ -113,6 +113,7 @@ struct st_mysql_psmcontext
   unsigned int arg_count;
   char is_function;             /* there is a result to store */
   char no_sql;                  /* the routine was declared NO SQL */
+  const struct charset_info_st *latin1; /* for store_string() */
 
 #ifdef __cplusplus
 public:

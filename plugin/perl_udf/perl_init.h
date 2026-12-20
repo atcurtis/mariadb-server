@@ -30,4 +30,5 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 EXTERN_C void xs_init(pTHX);
 
 void perl_udf_shutdown(PerlInterpreter *interp);
-PerlInterpreter *perl_udf_startup(PerlInterpreter *interp);
+void perl_udf_sys_init();
+PerlInterpreter *perl_udf_startup();

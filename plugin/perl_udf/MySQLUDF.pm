@@ -76,7 +76,7 @@ sub load_func {
   if (defined $Stat{$package})
   {
     my $mtime = (stat $Stat{$package}->{FILENAME})[9];
-    if ($mtime > $Stat{$package}->{MTIME}) {
+    if (defined $mtime && $mtime > $Stat{$package}->{MTIME}) {
       print "Module has changed. Removing $filename from cache.\n";
       delete $INC{$Stat{$package}->{INC_KEY}};
       delete $Cache{$package};
@@ -92,7 +92,7 @@ sub load_func {
       "require $filename;".
       'sub handler'.
       '{my($func)=shift;'.
-      'die "not found" if eval "!defined &'.$filename.'::$func";'.
+      'die "routine $func not found\n" if eval "!defined &'.$filename.'::$func";'.
       'my $function= eval \'\\&'.$filename.'::\'.$func;'.
       'die "unknown error" if !defined $function;'.
       'my $prototype= prototype $function;'.
@@ -104,6 +104,7 @@ sub load_func {
 
     # Find the module that we have just loaded and record
     # its timestamp for later comparisons.
+    keys %INC; # else it goes on where the last search has ended
     while (my($key, $file) = each %INC) {
       my $mod = $key;
       $mod =~ s/\.pm$//;
@@ -126,8 +127,10 @@ sub find_udf_routine
 {
   my $udf_name= shift;
   die "unknown error" if !defined $udf_name;
-  die "bad routine name" if !($udf_name=~ m/::([^:]+)$/);
-  my ($filename, $funcname)= ($`,$1);
+  # It becomes a part of Perl code below, so it must be nothing but a name
+  die "bad routine name" if
+  !($udf_name=~ m/\A([A-Za-z_]\w*(?:::\w+)*)::([A-Za-z_]\w*)\z/a);
+  my ($filename, $funcname)= ($1,$2);
   return load_func($filename,$funcname);
 }
 
@@ -166,10 +169,14 @@ sub handle_arg
   }
   elsif ('\@' eq $prototype)
   {
-    while ($index < scalar @$arguments)
+    # One reference to an array of all which are left
+    my @values= @$arguments[$index .. $#$arguments];
+    push @$parameters, \@values;
+    for (my $first= $index; $index < scalar @$arguments; $index++)
     {
       push @$references,$index;
-      push @$parameters, $arguments->[$index++];
+      # The routine can replace the elements, so they are read afterwards
+      $arguments->[$index]= [\@values, $index - $first];
     }
   }
   elsif ('@' eq $prototype)
@@ -244,7 +251,7 @@ sub gather_columns
   foreach (keys %$row)
   {
     my $elem= $row->{$_};
-    my $length= length "$elem";
+    my $length= defined $elem ? length "$elem" : 0;
     next if (defined $result->{$_}) && ($length < $result->{$_});
     $result->{$_}= $length;
   } 
@@ -277,6 +284,8 @@ sub send_resultset($$;$)
     my @sorted_cols= sort keys %$columns;
     $cols= \@sorted_cols;
   }
+  # No column, no result set
+  return if !@$cols;
   foreach (@$cols)
   {
     die "Unable to send column specifications" if
@@ -313,8 +322,10 @@ sub exec_udf_routine
     
     foreach (@references)
     {
+      my $value= $arguments[$_];
+      $value= $value->[0]->[$value->[1]] if 'ARRAY' eq ref $value;
       die "Failed to store back parameter $_" if
-      send_elem($context, $arguments[$_], $_);
+      send_elem($context, $value, $_);
     }
   }
   else
@@ -331,6 +342,8 @@ sub exec_udf_routine
       my $columns= {};
       $columns= gather_columns($columns, $result);
       my @cols= sort keys %$columns;      
+      # No column, no result set
+      return 1 if !@cols;
       foreach (@cols)
       {
         die "Unable to send column specifications" if
@@ -380,16 +393,15 @@ sub exec_udf_routine
       push @resultset, \%hash_result;
       send_resultset($context, \@resultset, \@columns);
     }    
-    else
+    elsif ($context->is_function())
     {
       die "Unable to store result" if
       $context->store_string(-1, "$result");
     }
   }
-  else
+  elsif ($context->is_function())
   {
-    # we ignore any error result here because we may be
-    # called as a procedure with no resultsets
+    die "Unable to store result" if
     $context->store_null(-1);
   }
   

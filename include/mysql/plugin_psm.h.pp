@@ -745,6 +745,7 @@ struct st_mysql_psmcontext
   unsigned int arg_count;
   char is_function;
   char no_sql;
+  const struct charset_info_st *latin1;
 public:
   st_mysql_psmcontext() {}
   inline int store_null(int idx)

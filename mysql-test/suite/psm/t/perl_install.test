@@ -1,0 +1,27 @@
+--source include/not_embedded.inc
+if (!$PSM_PERL_SO)
+{
+  --skip Needs the psm_perl plugin
+}
+
+--echo #
+--echo # Install and uninstall the Perl language
+--echo #
+
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.PLUGINS
+  WHERE PLUGIN_NAME= 'Perl';
+let $i= 3;
+while ($i)
+{
+  --replace_regex /\.dll/.so/
+  eval INSTALL PLUGIN Perl SONAME '$PSM_PERL_SO';
+  CREATE FUNCTION visits() RETURNS INT
+    LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+  SELECT visits();
+  SELECT visits();
+  DROP FUNCTION visits;
+  UNINSTALL PLUGIN Perl;
+  change_user root,,test;
+  --source include/wait_condition.inc
+  dec $i;
+}

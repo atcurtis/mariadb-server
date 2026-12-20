@@ -34,6 +34,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "XSUB.h"
 #include "perl_init.h"
 
+#include <signal.h>
+
 /*
   These methods are here so that the MySQL SAFE_MUTEX macros do 
   not interfere with the Perl initialization/termination macros
@@ -41,39 +43,56 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 void perl_udf_shutdown(PerlInterpreter *interp)
 {
-  pTHX;
-  PERL_SET_CONTEXT(aTHX= interp);
-  PL_perl_destruct_level= 0;
+  dTHXa(interp);
+  PL_perl_destruct_level= 1;
   perl_destruct(interp);
   perl_free(interp);
-  PERL_SYS_TERM();
 }
 
-PerlInterpreter *perl_udf_startup(PerlInterpreter *interp)
+
+/*
+  Once in the life of the server, also if the plugin is installed again. So
+  there is no PERL_SYS_TERM().
+*/
+
+void perl_udf_sys_init()
+{
+  int argc= 0;
+  char *args[]= { NULL }, **argv= args, **env= NULL;
+  struct sigaction sigfpe;
+
+  /* Perl ignores SIGFPE, but the server has its own handler */
+  sigaction(SIGFPE, NULL, &sigfpe);
+  PERL_SYS_INIT3(&argc, &argv, &env);
+  sigaction(SIGFPE, &sigfpe, NULL);
+}
+
+/*
+  Returns with the new interpreter as the context of the thread, or NULL.
+*/
+
+PerlInterpreter *perl_udf_startup()
 {
   int argc= 3;
-  char *embedding[]= { (char*)"", (char*)"-le", (char*)"0" };
-  char **argv= embedding, **env=NULL;
-  dTHX;
+  char *embedding[]= { (char*)"", (char*)"-le", (char*)"0", NULL };
+  PerlInterpreter *interp= perl_alloc();
 
   if (!interp)
+    return NULL;
+
+  dTHXa(interp);
+  PERL_SET_CONTEXT(aTHX);
+  perl_construct(interp);
+
+  PL_perl_destruct_level= 1;
+  PL_origalen= 1;       /* an assignment to $0 must not write into embedding */
+
+  if (perl_parse(interp, xs_init, argc, embedding, NULL) || perl_run(interp))
   {
-    PERL_SYS_INIT3(&argc, &argv, &env);  
-
-    if (!(interp= perl_alloc()))
-      return 0;
-
-    aTHX= interp;
-    PERL_SET_CONTEXT(aTHX);
-    perl_construct(interp);
-
-    PL_perl_destruct_level= 2;
+    perl_udf_shutdown(interp);
+    return NULL;
   }
-  
-  perl_parse(interp, xs_init, argc, argv, env);
   PL_exit_flags|= PERL_EXIT_DESTRUCT_END;
-  
-  perl_run(interp);
-  
+
   return interp;
 }

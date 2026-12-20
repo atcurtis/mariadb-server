@@ -1,0 +1,45 @@
+#
+# Install and uninstall the Perl language
+#
+INSTALL PLUGIN Perl SONAME 'psm_perl.so';
+CREATE FUNCTION visits() RETURNS INT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+SELECT visits();
+visits()
+1
+SELECT visits();
+visits()
+2
+DROP FUNCTION visits;
+UNINSTALL PLUGIN Perl;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+change_user root,,test;
+INSTALL PLUGIN Perl SONAME 'psm_perl.so';
+CREATE FUNCTION visits() RETURNS INT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+SELECT visits();
+visits()
+1
+SELECT visits();
+visits()
+2
+DROP FUNCTION visits;
+UNINSTALL PLUGIN Perl;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+change_user root,,test;
+INSTALL PLUGIN Perl SONAME 'psm_perl.so';
+CREATE FUNCTION visits() RETURNS INT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+SELECT visits();
+visits()
+1
+SELECT visits();
+visits()
+2
+DROP FUNCTION visits;
+UNINSTALL PLUGIN Perl;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+change_user root,,test;

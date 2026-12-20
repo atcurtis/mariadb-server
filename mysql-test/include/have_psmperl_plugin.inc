@@ -1,4 +1,7 @@
-disable_query_log;
---require r/true.require
-select plugin_status = 'Active' as `TRUE` from information_schema.plugins where plugin_name = 'Perl' and plugin_type = 'PSM LANGUAGE';
-enable_query_log;
+# The test is skipped by suite.pm if the server has no psm_perl
+if (`SELECT COUNT(*) = 0 FROM information_schema.PLUGINS
+     WHERE PLUGIN_NAME = 'Perl' AND PLUGIN_TYPE = 'PSM LANGUAGE' AND
+           PLUGIN_STATUS = 'ACTIVE'`)
+{
+  --skip Needs the psm_perl plugin
+}

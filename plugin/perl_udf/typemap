@@ -29,25 +29,10 @@ T_IV
 T_DOUBLE
 	$var= ($type)SvNV( $arg )
 T_PV
-	$var= ($type)SvPV_nolen( $arg )
+	$var= ($type)SvPVutf8_nolen( $arg )
 T_BOOL
 	$var= (bool)SvTRUE( $arg )
 O_LONGLONG
-	if (1)
-	{
-		int error= 0;
-		$var= ($type)my_strtoll10(SvPV_nolen( $arg ), (char**) 0, &error);
-		if (error == ERANGE || error == EDOM)
-		{
-			warn( \"${Package}::$func_name() -- $var is not a valid integer value \" );
-			XSRETURN_UNDEF;
-		}
-	}
+	$var= ($type)SvIV( $arg )
 O_MYSQLUDF
-	if ( sv_isobject($arg) && (SvTYPE(SvRV($arg)) == SVt_PVMG) )
-		$var= ($type)SvIV((SV*)SvRV( $arg ));
-	else
-	{
-		warn( \"${Package}::$func_name() -- $var is not a blessed SV reference \" );
-		XSRETURN_UNDEF;
-	}
+	$var= ($type)running_context(aTHX_ $arg);

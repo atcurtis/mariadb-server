@@ -34,90 +34,218 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <XSUB.h>
 #include <perl_init.h>
 
+#ifndef MULTIPLICITY
+#error "This plugin needs a Perl which was built with usemultiplicity"
+#endif
+
 #undef my_vsnprintf
 #undef my_snprintf
 #undef my_atof
 #undef my_stat
+#undef my_popen
+#undef my_pclose
+#undef my_strtod
+#undef instr
 #undef U_32
 
 #include <my_global.h>
 #include <my_sys.h>
-#include <my_pthread.h>
 #include <m_ctype.h>
 #include <m_string.h>
-#include <hash.h>
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
 #include <mysqld_error.h>
+#include <dlfcn.h>
+#include <locale.h>
 
-#undef SvPV
-#define SvPV(X,Y) SvPVutf8(X,Y)
+#define BINARY_CHARSET_NUMBER 63
 
-EXTERN_C
-CHARSET_INFO *system_charset_info;
 
-extern void sql_print_error(const char *format, ...) ATTRIBUTE_FORMAT(printf, 1, 2);
-extern void sql_print_warning(const char *format, ...) ATTRIBUTE_FORMAT(printf, 1, 2);
-extern void sql_print_information(const char *format, ...)
-  ATTRIBUTE_FORMAT(printf, 1, 2);
-
-EXTERN_C
-uint32 copy_and_convert(char *to, uint32 to_length, CHARSET_INFO *to_cs,
-                        const char *from, uint32 from_length,
-                        CHARSET_INFO *from_cs, uint *errors);
-
-EXTERN_C
-MYSQL_THD thd_current(void);
-
+/*
+  The interpreter of a session. It is made when the session calls its first
+  routine and lives until the session ends. Nothing in it is shared, so there
+  is no lock.
+*/
 
 struct st_perl_thread
 {
-  int use_count;
   MYSQL_THD thd;
   PerlInterpreter *interp;
+  locale_t locale;              /* Perl changes the locale of the thread */
   SV *find_routine;
   SV *exec_routine;
+  MYSQL_PSM_CONTEXT context;    /* of the call which is running, or NULL */
+  bool failed;                  /* a callback did, the session has its error */
 };
 
 struct st_mysql_psmroutine
 {
-  SV *routine, *global_routine;
-  st_perl_thread *thread;
-  int name_length;
+  SV *routine;
+  size_t name_length;
   char name[1];
+};
+
+#define MY_CXT_KEY "MySQLUDF::_guts"
+
+typedef struct
+{
+  st_perl_thread *thread;
+} my_cxt_t;
+
+START_MY_CXT
+
+
+/*
+  The first interpreter of the process is special: only it can change the
+  environment and the signal handlers. So it never runs a routine.
+*/
+static st_perl_thread init_thread;
+
+
+/*
+  Switch the thread to an interpreter, and back at the end of the block. A
+  routine can run inside of another one.
+
+  A thread which is not in Perl gets the context of the first interpreter: Perl
+  can not set none, and that one is never freed.
+*/
+
+class Enter_perl
+{
+  st_perl_thread *m_thread;
+  void *m_context;
+  locale_t m_locale;
+public:
+  Enter_perl(st_perl_thread *thread)
+   :m_thread(thread), m_context(NULL), m_locale(uselocale(0))
+  {
+    /* Until there is an interpreter, this reads a key of somebody else */
+    if (init_thread.interp)
+      m_context= PERL_GET_CONTEXT;
+    if (thread->interp)
+      PERL_SET_CONTEXT(thread->interp);
+    if (thread->locale)
+      uselocale(thread->locale);
+  }
+  ~Enter_perl()
+  {
+    m_thread->locale= uselocale(0);
+    if (!m_context)
+      m_context= init_thread.interp;
+    if (m_context)
+      PERL_SET_CONTEXT(m_context);
+    uselocale(m_locale);
+  }
 };
 
 
 class MySQLCallback :public st_mysql_psmcontext
 {
+  /* The message of the server is better than what the Perl code can say */
+  int check(pTHX_ int error)
+  {
+    dMY_CXT;
+    if (error)
+      MY_CXT.thread->failed= true;
+    return error;
+  }
 public:
-  int get_arg_count() const
+  int get_arg_count() const { return (int) arg_count; }
+  int has_result() const { return is_function; }
+  int store_null(pTHX_ int idx)
+  { return check(aTHX_ cb->store_null(this, idx)); }
+  int store_string(pTHX_ int idx, SV *value)
   {
-    return arg_count;
+    STRLEN length;
+    const char *str= SvPV(value, length);
+    /* A string which has only bytes is latin1 */
+    return check(aTHX_ cb->store_string(this, idx, str, length,
+                                        SvUTF8(value) ? NULL : latin1));
   }
-  
-  int get_phase() const
+  int store_double(pTHX_ int idx, double value)
+  { return check(aTHX_ cb->store_double(this, idx, value, -1)); }
+  int store_integer(pTHX_ int idx, long long value)
+  { return check(aTHX_ cb->store_integer(this, idx, value, 0)); }
+  int val_null(pTHX_ int idx)
   {
-    return psm_phase;
+    int res= cb->val_null(this, idx);
+    check(aTHX_ res < 0);
+    return res;
   }
-  
-  int store_double(int idx, double value)
-  {
-    return st_mysql_psmcontext::store_double(idx, value, 53);
-  }
-  
-  int store_integer(int idx, long long value)
-  {
-    return st_mysql_psmcontext::store_integer(idx, value, 0);
-  }
+  SV *val_string(pTHX_ int idx);
+  long long val_integer(int idx) { return cb->val_integer(this, idx); }
+  double val_double(int idx) { return cb->val_double(this, idx); }
+  int row_field(pTHX_ const char *title, int type, int size, int precision)
+  { return check(aTHX_ cb->row_field(this, title, type, size, precision)); }
+  int row_prepare(pTHX) { return check(aTHX_ cb->row_prepare(this)); }
+  int row_send(pTHX) { return check(aTHX_ cb->row_send(this)); }
+  int row_send_eof(pTHX) { return check(aTHX_ cb->row_send_eof(this)); }
 };
 
 
-static MYSQL_THDVAR_OPAQUE(thread, struct st_perl_thread);
+/* Text becomes a string of characters, and binary data a string of bytes */
 
-static st_perl_thread init_thread;
-static pthread_mutex_t LOCK_perl;
-static void *libperl_dlhandle= 0;
+SV *MySQLCallback::val_string(pTHX_ int idx)
+{
+  CHARSET_INFO *cs;
+  size_t length;
+  const char *str= cb->val_string(this, idx, &length, &cs);
+  const uchar *pos, *end;
+  SV *sv;
+  U8 *to, *start;
+
+  if (!str)
+    return &PL_sv_undef;
+
+  pos= (const uchar *) str;
+  end= pos + length;
+  if (cs->number != BINARY_CHARSET_NUMBER && cs->mbminlen == 1)
+  {
+    while (pos < end && *pos < 0x80)
+      pos++;
+  }
+  if (cs->number == BINARY_CHARSET_NUMBER || pos == end)
+    return newSVpvn(str, length);
+
+  /* The functions of the server to convert a string are not available */
+  pos= (const uchar *) str;
+  sv= newSV(length / cs->mbminlen * 4 + 1);
+  SvPOK_on(sv);
+  to= start= (U8 *) SvPVX(sv);
+  while (pos < end)
+  {
+    my_wc_t wc;
+    int res= my_ci_mb_wc(cs, &wc, pos, end);
+    if (res > 0)
+      pos+= res;
+    else
+    {
+      wc= '?';
+      pos+= res < 0 && res > MY_CS_TOOSMALL ? -res : (int) cs->mbminlen;
+    }
+    to= uvchr_to_utf8(to, (UV) wc);
+  }
+  *to= 0;
+  SvCUR_set(sv, to - start);
+  SvUTF8_on(sv);
+  return sv;
+}
+
+
+/* The object is only good for the call which it was made for */
+
+static MYSQL_PSM_CONTEXT running_context(pTHX_ SV *object)
+{
+  dMY_CXT;
+  MYSQL_PSM_CONTEXT context= MY_CXT.thread ? MY_CXT.thread->context : NULL;
+  if (!context || !sv_isobject(object) || !SvIOK(SvRV(object)) ||
+      INT2PTR(MYSQL_PSM_CONTEXT, SvIV(SvRV(object))) != context)
+    croak("This is not the context of the running routine");
+  return context;
+}
+
+
+static MYSQL_THDVAR_OPAQUE(thread, struct st_perl_thread);
 
 static char *perl_module_path;
 static char *perl_udf_module;
@@ -128,90 +256,91 @@ static char perl_version[64];
 static int perl_thread_init(st_perl_thread *thread);
 
 
+static void report_error(const char *errmsg)
+{
+  int length= (int) strlen(errmsg);
+  while (length && errmsg[length - 1] == '\n')
+    length--;
+  my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND, "Perl: %.*s", MYF(0),
+                  length, errmsg);
+}
+
+
+/* Report $@, unless the session has an error already */
+
+static void report_perl_error(pTHX_ st_perl_thread *thread)
+{
+  if (!thread->failed)
+    report_error(SvTRUE(ERRSV) ? SvPVutf8_nolen(ERRSV) : "unknown error");
+}
+
+
 static st_perl_thread* acquire_perl(MYSQL_THD thd)
 {
   st_perl_thread *thread;
   
   if (!(thread= THDVAR(thd, thread)))
   {
-    if (!(thread= (st_perl_thread *)
-	          my_malloc(sizeof(st_perl_thread), MYF(MY_WME))))
-      return 0;
-
-    if (!(thread->interp= perl_alloc()))
+    if (!(thread= (st_perl_thread *) calloc(1, sizeof(st_perl_thread))))
     {
-      my_free(thread);
+      report_error("out of memory");
       return 0;
     }
 
-    dTHXa(thread->interp);
-    PERL_SET_CONTEXT(aTHX);
-    perl_construct(thread->interp);
-
-    PL_perl_destruct_level= 2;
-
-    pthread_mutex_lock(&LOCK_perl);
-    perl_udf_startup(thread->interp);
-    pthread_mutex_unlock(&LOCK_perl);
-
-    if (perl_thread_init(thread))
     {
-      perl_destruct(thread->interp);
-      perl_free(thread->interp);
-      my_free((void*)thread);
+      Enter_perl enter(thread);
+      if (!(thread->interp= perl_udf_startup()))
+        report_error("failed to initialize Perl interpreter");
+      else if (perl_thread_init(thread))
+      {
+        dTHXa(thread->interp);
+        report_perl_error(aTHX_ thread);
+        perl_udf_shutdown(thread->interp);
+        thread->interp= NULL;
+      }
+    }
+    if (!thread->interp)
+    {
+      free(thread);
       return 0;
     }
 
-    thread->use_count= 1;
-    
     thread->thd= thd;
     THDVAR(thd, thread)= thread;
   }
-  else
-    thread->use_count++;
   
   return thread;
 }
 
 
-static void release_perl(st_perl_thread *thread)
+static void perl_udf_close_session(MYSQL_THD thd)
 {
-  if (!(--thread->use_count))
+  st_perl_thread *thread= THDVAR(thd, thread);
+  if (thread)
   {
-    dTHXa(thread->interp);
-    PERL_SET_CONTEXT(aTHX);
-    PL_perl_destruct_level= 1;
-    perl_destruct(thread->interp);
-    perl_free(thread->interp);
-    THDVAR(thread->thd, thread)= 0;
-    my_free((void*)thread);
+    THDVAR(thd, thread)= 0;
+    {
+      Enter_perl enter(thread);
+      perl_udf_shutdown(thread->interp);
+    }
+    free(thread);
   }
 }
 
 
-static int udf_report_error(const char *errmsg)
-{
-  sql_print_error("PERL: %s", errmsg);
-  my_message(ER_ERROR_WHEN_EXECUTING_COMMAND, errmsg, MYF(0));  
-  return 0;
-}
-
 static int udf_find_routine(st_perl_thread *thread,
                             MYSQL_PSM_ROUTINE handle,
-                            const char *name, int name_length,
-                            bool report_error=0)
+                            const char *name, size_t name_length)
 {
-  const char *errmsg= NULL;
   int count, error= 0;
   dTHXa(thread->interp);
-
-  PERL_SET_CONTEXT(aTHX);
+  Enter_perl enter(thread);
   dSP;
 
   ENTER;SAVETMPS;
   PUSHMARK(SP);
 
-  XPUSHs(sv_2mortal(newSVpv(name, name_length)));
+  XPUSHs(newSVpvn_flags(name, name_length, SVs_TEMP | SVf_UTF8));
   handle->routine= Nullsv;
 
   PUTBACK;
@@ -224,76 +353,43 @@ static int udf_find_routine(st_perl_thread *thread,
   }
 
   PUTBACK;
-  FREETMPS;LEAVE;
 
-  if (SvTRUE(ERRSV))
-    errmsg= SvPVX(ERRSV);
-
-  if (errmsg || !SvOK(handle->routine) || count != 1)
+  if (SvTRUE(ERRSV) || !handle->routine || !SvOK(handle->routine))
   {
-    if (report_error)
-    {
-      if (errmsg)
-        udf_report_error(errmsg);
-      else
-      {
-	    char ebuff[MYSQL_ERRMSG_SIZE + 20];
-        my_snprintf(ebuff, sizeof(ebuff), "Cannot find routine '%*s'", 
-                    name_length, name);
-        udf_report_error(ebuff);
-      }
-    }
-    if (handle->routine != Nullsv)
-    {
-      SvREFCNT_dec(handle->routine);
-      handle->routine= Nullsv;
-    }
+    report_perl_error(aTHX_ thread);
+    SvREFCNT_dec(handle->routine);
+    handle->routine= Nullsv;
     error= ESRCH;
   }
-  else
-    handle->thread= thread;
+  FREETMPS;LEAVE;
 
   return error;
 }
 
 
 static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
-                         const char *name, int name_length)
+                         const char *name, size_t name_length)
 {
-  st_perl_thread *thread= THDVAR(thd, thread);
-  int alloc_size= sizeof(**phandle) + name_length;
-  int error= 0;
-  
-  if (!(*phandle= (MYSQL_PSM_ROUTINE) my_malloc(alloc_size, MYF(MY_WME))))
+  st_perl_thread *thread= acquire_perl(thd);
+  int error;
+
+  if (!thread)
     return ENOMEM;
+
+  thread->failed= false;
+  if (!(*phandle= (MYSQL_PSM_ROUTINE) malloc(sizeof(**phandle) + name_length)))
+  {
+    report_error("out of memory");
+    return ENOMEM;
+  }
 
   memcpy((*phandle)->name, name, name_length);
   (*phandle)->name[name_length]= '\0';
   (*phandle)->name_length= name_length;
-  (*phandle)->global_routine= 0;
 
-  if (!thread)
+  if ((error= udf_find_routine(thread, *phandle, name, name_length)))
   {
-    pthread_mutex_lock(&LOCK_perl);
-    thread= &init_thread;
-  }
-  
-  if (!(error= udf_find_routine(thread, *phandle, name, name_length)))
-  {
-    if (thread == &init_thread)
-    {
-      (*phandle)->global_routine= (*phandle)->routine;
-    }
-    else
-     thread->use_count++;
-  }
-  
-  if (thread == &init_thread)
-    pthread_mutex_unlock(&LOCK_perl);
-
-  if (error)
-  {
-    my_free((void*) *phandle);
+    free(*phandle);
     *phandle= NULL;
   }
 
@@ -303,24 +399,13 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
 
 static int perl_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
-  if (handle->thread != &init_thread)
+  st_perl_thread *thread= THDVAR(thd, thread);
   {
-    dTHXa(handle->thread->interp);
-    PERL_SET_CONTEXT(aTHX);
+    Enter_perl enter(thread);
+    dTHXa(thread->interp);
     SvREFCNT_dec(handle->routine);
-    release_perl(handle->thread);
   }
-
-  if (handle->global_routine)
-  {
-    pthread_mutex_lock(&LOCK_perl);
-    dTHXa(init_thread.interp);
-    PERL_SET_CONTEXT(aTHX);
-    SvREFCNT_dec(handle->global_routine);
-    pthread_mutex_unlock(&LOCK_perl);
-  }
-  
-  my_free((void*) handle);
+  free(handle);
   return 0;
 }
 
@@ -329,198 +414,150 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context)
 {
   int error= 0;
-  st_perl_thread *thread= acquire_perl(context->thd);
+  st_perl_thread *thread= THDVAR(context->thd, thread);
+  MYSQL_PSM_CONTEXT outer_context= thread->context;
+  dTHXa(thread->interp);
+  Enter_perl enter(thread);
 
-  if (!(thread= acquire_perl(context->thd)))
-    return ENOMEM;
-
-  if (handle->thread != thread &&
-      (error= udf_find_routine(thread, handle,
-                               handle->name, handle->name_length, TRUE)))
-    goto err;
-
-  DBUG_ASSERT(handle->thread == thread);
+  thread->context= context;
+  thread->failed= false;
 
   {
-    const char *errmsg= NULL;
-    SV *sv_context, *result= Nullsv;
-    int count;
-
-    dTHXa(thread->interp);
-    PERL_SET_CONTEXT(aTHX);
+    SV *sv_context;
 
     dSP;
 
     ENTER;SAVETMPS;
-    PUSHMARK(sp);
+    PUSHMARK(SP);
 
     sv_context= sv_newmortal();
-    sv_setref_pv(sv_context, "MySQLUDF", (void*) context);
+    sv_setref_iv(sv_context, "MySQLUDF", PTR2IV(context));
 
     XPUSHs(sv_context);
-    XPUSHs(SvREFCNT_inc(handle->routine));
+    XPUSHs(handle->routine);
 
     PUTBACK;
-    count= call_sv(thread->exec_routine, G_EVAL | G_SCALAR);
-    SPAGAIN;
+    call_sv(thread->exec_routine, G_EVAL | G_SCALAR | G_DISCARD);
 
-    if (count == 1)
-    {
-      result= POPs;
-    }
-    
-    PUTBACK;
-    FREETMPS;LEAVE;
-    
     if (SvTRUE(ERRSV))
-      errmsg= SvPVX(ERRSV);
-
-    if (errmsg/* || !SvOK(result) || count != 1*/)
     {
-      if (errmsg)
-        udf_report_error(errmsg);
-      else
-      {
-        char ebuff[MYSQL_ERRMSG_SIZE + 20];
-        my_snprintf(ebuff, sizeof(ebuff), "Failed to execute routine '%*s'", 
-                    handle->name_length, handle->name);
-        udf_report_error(ebuff);
-      }
+      report_perl_error(aTHX_ thread);
       error= EINVAL;
     }
+    FREETMPS;LEAVE;
   }
-  
-err:
-  release_perl(thread);
+
+  thread->context= outer_context;
   return error;  
 }
 
 
-static int perl_udf_fini(void *arg)
+static int perl_udf_init(void *arg __attribute__((unused)))
 {
-  if (perl_module_path && init_thread.interp)
-  {
-    dTHXa(init_thread.interp);
-    PERL_SET_CONTEXT(aTHX);
-    SvREFCNT_dec(init_thread.find_routine);
-    SvREFCNT_dec(init_thread.exec_routine);
-    perl_udf_shutdown(init_thread.interp);
-    pthread_mutex_destroy(&LOCK_perl);
-    init_thread.interp= 0;
-  }
-
-  if (libperl_dlhandle)
-  {
-    dlclose(libperl_dlhandle);
-    libperl_dlhandle= 0;
-  }
-
-  return 0;
-}
-
-
-static int perl_udf_init(void *arg)
-{
-  int error= -1;
+  Dl_info info;
 
   if (!perl_module_path)
   {
-    sql_print_error("PERL: module-path has not been configured");
-    return error;
-  };
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "Perl: module-path has not been configured", MYF(0));
+    return -1;
+  }
 
-#if defined( MYSQL_DYNAMIC_PLUGIN ) && defined( __ELF__ )
+  /* The library stays in memory, and so does the first interpreter */
+  if (init_thread.interp)
+    return 0;
+
   /*
     We need to load the libperl.so library with RTLD_GLOBAL scope
     otherwise Perl modules, such as DBI, will not be able to resolve
     missing symbols. See ELF specifications for symbol resolution.
+    It is loaded already, so ask for its name: there can be many versions.
   */
-  if (!(libperl_dlhandle= dlopen("libperl.so", RTLD_NOW | RTLD_GLOBAL)))
+  if (!dladdr((void *) perl_alloc, &info) ||
+      !dlopen(info.dli_fname, RTLD_NOW | RTLD_GLOBAL))
   {
-    sql_print_warning("PERL: failed to make Perl symbols global");
-  }
-#endif
-
-  if (!(init_thread.interp= perl_udf_startup(0)))
-  {
-    sql_print_error("PERL: failed to initialize Perl interpreter");
-    return error;
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "Perl: failed to make Perl symbols global",
+                    MYF(ME_WARNING));
   }
 
-  pthread_mutex_init(&LOCK_perl, NULL);
-  
-  if (!(error= perl_thread_init(&init_thread)))
-  {
-    SV *sv;
-    dTHXa(init_thread.interp);
-    error= -1;
+  perl_udf_sys_init();
 
-    if (SvOK(sv= eval_pv("sprintf \"%vd\", $^V", FALSE)))
-    {
-      strxnmov(perl_version, sizeof(perl_version), SvPV_nolen(sv), NullS);
-      error= 0;
-      SvREFCNT_dec(sv);
-    }
+  Enter_perl enter(&init_thread);
+  if (!(init_thread.interp= perl_udf_startup()))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "Perl: failed to initialize Perl interpreter", MYF(0));
+    return -1;
   }
 
-  if (error)
+  dTHXa(init_thread.interp);
+  if (perl_thread_init(&init_thread))
   {
-    dTHXa(init_thread.interp);
-    sql_print_error("PERL: %s", SvPVX(ERRSV));
-    perl_udf_fini(NULL);
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "Perl: %s", MYF(0),
+                    SvPV_nolen(ERRSV));
+    perl_udf_shutdown(init_thread.interp);
+    init_thread.interp= NULL;
+    return -1;
   }
-  return error;
+
+  snprintf(perl_version, sizeof(perl_version), "%s",
+           SvPV_nolen(eval_pv("sprintf \"%vd\", $^V", FALSE)));
+  return 0;
 }
 
 
 static int perl_thread_init(st_perl_thread *thread)
 {
-  char buffer[1024], *path, *saveptr;
+  char buffer[1024], *paths, *path, *saveptr;
   int error= -1;
   dTHXa(thread->interp);
-  DBUG_ENTER("perl_thread_init");
+
+  /* strtok_r() writes into the string, and other sessions read the variable */
+  if (!(paths= strdup(perl_module_path)))
+    return error;
 
   if (!SvOK(eval_pv("require DynaLoader", FALSE)))
     goto err;
 
-  for (path= perl_module_path;
-       (path= strtok_r(path, ";:", &saveptr));
-       path= NULL)
-  {
-    SV *pathsv= get_sv("path", TRUE);
-    sv_setpv(pathsv, path);
-    if (!SvOK(eval_pv("push @INC, $path", FALSE)))
-      goto err;
-    sv_setpvn(pathsv, NULL, 0);
-  }
+  for (path= strtok_r(paths, ";:", &saveptr);
+       path;
+       path= strtok_r(NULL, ";:", &saveptr))
+    av_push(get_av("INC", GV_ADD), newSVpv(path, 0));
 
-  strxnmov(buffer, sizeof(buffer), "require ", perl_udf_module, NullS);
+  snprintf(buffer, sizeof(buffer), "require %s", perl_udf_module);
   if (!SvOK(eval_pv(buffer, FALSE)))
     goto err;
   
-  strxnmov(buffer, sizeof(buffer),
-           "\\&", perl_udf_module, "::", find_routine_name, NullS);  
+  snprintf(buffer, sizeof(buffer), "\\&%s::%s",
+           perl_udf_module, find_routine_name);
   if (!SvOK(thread->find_routine= SvREFCNT_inc(eval_pv(buffer, FALSE))))
     goto err;
 
-  strxnmov(buffer, sizeof(buffer),
-           "\\&", perl_udf_module, "::", exec_routine_name, NullS);  
+  snprintf(buffer, sizeof(buffer), "\\&%s::%s",
+           perl_udf_module, exec_routine_name);
   if (!SvOK(thread->exec_routine= SvREFCNT_inc(eval_pv(buffer, FALSE))))
     goto err;
 
+  {
+    dMY_CXT;
+    MY_CXT.thread= thread;
+  }
   error= 0;
 
 err:
-  DBUG_RETURN(error);
+  free(paths);
+  return error;
 }
 
 
 static struct st_mysql_psmlanguage perl_udf_descriptor=
 {
-  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION,
+  MariaDB_PSM_INTERFACE_VERSION,
   perl_udf_find,
   perl_udf_release,
-  perl_udf_execute
+  perl_udf_execute,
+  perl_udf_close_session
 };
 
 
@@ -561,126 +598,62 @@ static struct st_mysql_sys_var *perl_udf_variables[]=
 };
 
 
-mysql_declare_plugin(perl_udf)
+maria_declare_plugin(perl_udf)
 {
-  MYSQL_PSMLANGUAGE_PLUGIN,
+  MariaDB_PSM_PLUGIN,
   &perl_udf_descriptor,
   "Perl",
   "Antony T Curtis",
   "Perl External Language",
   PLUGIN_LICENSE_GPL,
   perl_udf_init,
-  perl_udf_fini,
+  NULL,
   0x0001,
   perl_udf_status,
   perl_udf_variables,
-  NULL,
-  0
+  "0.1",
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 }
-mysql_declare_plugin_end;
+maria_declare_plugin_end;
 
 
 MODULE = MySQLUDF	PACKAGE = MySQLUDF
+
+PROTOTYPES: DISABLE
 
 int
 MySQLCallback::get_arg_count( )
 
 int
-MySQLCallback::get_phase( )
+MySQLCallback::is_function( )
+    CODE:
+	RETVAL= THIS->has_result();
+    OUTPUT:
+	RETVAL
 
 int 
 MySQLCallback::store_null( int idx )
+    C_ARGS: aTHX_ idx
 
 int
-MySQLCallback::store_string( int idx, const char *str, int length(str) )
-    CODE:
-	CHARSET_INFO *cs= &my_charset_latin1_bin;
-        int &length= XSauto_length_of_str;
-	if (SvUTF8( ST(2) ))
-	    cs= &my_charset_utf8_general_ci;
-	RETVAL= THIS->store_string(idx, str, length, cs);
-        XSprePUSH; PUSHTARG;
+MySQLCallback::store_string( int idx, SV *str )
+    C_ARGS: aTHX_ idx, str
 
 int
 MySQLCallback::store_double( int idx, double value )
+    C_ARGS: aTHX_ idx, value
 
 int
 MySQLCallback::store_integer( int idx, long long value )
+    C_ARGS: aTHX_ idx, value
 
-bool
+int
 MySQLCallback::val_null( int idx )
+    C_ARGS: aTHX_ idx
 
-const char *
-MySQLCallback::val_string( int idx, int length=-1 )
-    CODE:
-	char *ptr;
-	CHARSET_INFO *cs= &my_charset_latin1_bin;
-	int max_length= length, type, alloced_length;
-
-	THIS->field_ptr(idx, &type, (void**) &ptr, &length);
-
-	if (max_length > 0)
-	    length= min(length, max_length);
-	if ((length= (length + 63) & ~63) < 256)
-        {
-            ptr= (char*) my_alloca(alloced_length= length);
-	    RETVAL= THIS->val_string(idx, ptr, &length, &cs);
-	    if (cs->mbmaxlen > 1)
-	    {
-		CHARSET_INFO *tgt_cs= &my_charset_utf8_general_ci;
-		uint dummy, tgt_len, src_len, add_len;
-		char *tgt_str;
-
-		src_len= max_length <= 0 ? length
-					 : min(length, max_length);
-		add_len= src_len / cs->mbminlen * tgt_cs->mbmaxlen;
-		tgt_str= (char*) my_alloca(add_len+1);
-		tgt_len= copy_and_convert(tgt_str, add_len, tgt_cs,
-					  RETVAL, src_len, cs, &dummy);
-		sv_setpvn(TARG, tgt_str, tgt_len);
-		SvUTF8_on(TARG);
-		my_afree((void*) tgt_str);
-	    }
-	    else
-	    {
-		int src_len= max_length <= 0 ? length
-					     : min(length, max_length);
-		sv_setpvn(TARG, RETVAL, src_len);
-		SvUTF8_off(TARG);
-	    }
-	    XSprePUSH; PUSHTARG;
-            my_afree(ptr);
-        }
-        else
-        {
-            ptr= (char*) my_malloc(alloced_length= length, MYF(0));
-	    RETVAL= THIS->val_string(idx, ptr, &length, &cs);
-	    if (cs->mbmaxlen > 1)
-	    {
-		CHARSET_INFO *tgt_cs= &my_charset_utf8_general_ci;
-		uint dummy, tgt_len, src_len, add_len;
-		char *tgt_str;
-
-		src_len= max_length <= 0 ? length
-					 : min(length, max_length);
-		add_len= src_len / cs->mbminlen * tgt_cs->mbmaxlen;
-		tgt_str= (char*) my_malloc(add_len+1, MYF(0));
-		tgt_len= copy_and_convert(tgt_str, add_len, tgt_cs,
-					  RETVAL, src_len, cs, &dummy);
-		sv_setpvn(TARG, tgt_str, tgt_len);
-		SvUTF8_on(TARG);
-		my_free(tgt_str);
-	    }
-	    else
-	    {
-		int src_len= max_length <= 0 ? length
-					     : min(length, max_length);
-		sv_setpvn(TARG, RETVAL, src_len);
-		SvUTF8_off(TARG);
-	    }
-	    XSprePUSH; PUSHTARG;
-            my_free(ptr);
-        }
+SV *
+MySQLCallback::val_string( int idx )
+    C_ARGS: aTHX_ idx
 
 long long
 MySQLCallback::val_integer( int idx )
@@ -690,15 +663,22 @@ MySQLCallback::val_double( int idx )
 
 int
 MySQLCallback::row_field( const char *title, int type, int size=0, int precision=0 )
+    C_ARGS: aTHX_ title, type, size, precision
 
 int
 MySQLCallback::row_prepare()
+    C_ARGS: aTHX
 
 int
 MySQLCallback::row_send()
+    C_ARGS: aTHX
 
 int
 MySQLCallback::row_send_eof()
+    C_ARGS: aTHX
 
 BOOT:
-  do {} while (0);
+  {
+    MY_CXT_INIT;
+    MY_CXT.thread= NULL;
+  }

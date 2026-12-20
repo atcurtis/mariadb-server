@@ -1,0 +1,195 @@
+--source include/have_psmperl_plugin.inc
+--source include/have_sequence.inc
+--source include/not_embedded.inc
+
+--echo #
+--echo # Routines in Perl
+--echo #
+
+SET NAMES utf8mb4;
+CREATE DATABASE psm_perl;
+USE psm_perl;
+
+delimiter |;
+--echo # Parameters and results
+CREATE FUNCTION same(a TEXT CHARACTER SET utf8mb4)
+  RETURNS TEXT CHARACTER SET utf8mb4 DETERMINISTIC
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same'|
+CREATE FUNCTION same_blob(a BLOB) RETURNS BLOB DETERMINISTIC
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same'|
+CREATE FUNCTION same_dec(a DECIMAL(30,10)) RETURNS DECIMAL(30,10) DETERMINISTIC
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same'|
+CREATE FUNCTION same_big(a BIGINT UNSIGNED) RETURNS BIGINT UNSIGNED
+  DETERMINISTIC LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same'|
+CREATE FUNCTION same_dt(a DATETIME(6)) RETURNS DATETIME(6) DETERMINISTIC
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same'|
+CREATE FUNCTION describe_text(a TEXT CHARACTER SET utf8mb4) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::describe'|
+CREATE FUNCTION describe_latin(a TEXT CHARACTER SET latin1) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::describe'|
+CREATE FUNCTION describe_utf16(a TEXT CHARACTER SET utf16) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::describe'|
+CREATE FUNCTION describe_blob(a BLOB) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::describe'|
+CREATE FUNCTION all_bytes() RETURNS BLOB
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::all_bytes'|
+CREATE FUNCTION is_all_bytes(a BLOB) RETURNS INT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::is_all_bytes'|
+CREATE FUNCTION wide() RETURNS TEXT CHARACTER SET utf8mb4
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::wide'|
+CREATE FUNCTION latin() RETURNS TEXT CHARACTER SET utf8mb4
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::latin'|
+CREATE FUNCTION latin_blob() RETURNS BLOB
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::latin'|
+CREATE FUNCTION nul() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::nul'|
+CREATE FUNCTION quarter_of() RETURNS DOUBLE
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::quarter'|
+CREATE FUNCTION long_text(a INT) RETURNS LONGTEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::long_text'|
+CREATE FUNCTION nothing() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::nothing'|
+delimiter ;|
+
+SELECT same('text') AS a, same('') AS b, same(NULL) IS NULL AS c;
+SELECT HEX(same(_utf8mb4 x'F09F90ACC3BC')) AS a;
+SELECT HEX(same_blob(x'00FF80C3BC')) AS a;
+SELECT same_dec('12345678901234567890.0123456789') AS a;
+SELECT same_big(18446744073709551615) AS a;
+SELECT same_dt('2012-03-04 05:06:07.891011') AS a;
+SELECT describe_text(_utf8mb4 x'F09F90ACC3BC') AS a, describe_text(NULL) AS b;
+SELECT describe_latin(_latin1 x'FC41') AS a;
+SELECT describe_utf16(_utf8mb4 x'F09F90ACC3BC') AS a;
+SELECT describe_blob(x'C3BC00') AS a;
+SELECT is_all_bytes(all_bytes()) AS a, LENGTH(all_bytes()) AS b,
+       is_all_bytes('no') AS c;
+SELECT HEX(wide()) AS a, HEX(latin()) AS b, HEX(latin_blob()) AS c;
+SELECT HEX(nul()) AS a, quarter_of() AS b, LENGTH(long_text(5000000)) AS c,
+       nothing() IS NULL AS d;
+
+--echo # Once for each row
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 SELECT seq FROM seq_1_to_1000;
+SELECT SUM(same(a) = a) AS a FROM t1;
+DROP TABLE t1;
+
+--echo # Prototypes
+CREATE FUNCTION count_all(a INT, b INT, c INT) RETURNS INT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::count_all';
+CREATE FUNCTION optional1(a INT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::optional';
+CREATE FUNCTION optional2(a INT, b INT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::optional';
+CREATE PROCEDURE double_it(INOUT a INT)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::double';
+CREATE PROCEDURE out_null(INOUT a INT)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::out_null';
+CREATE PROCEDURE sort_all(INOUT a INT, INOUT b INT, INOUT c INT)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::sort_all';
+CREATE PROCEDURE mixed(a INT, INOUT b INT)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::mixed';
+CREATE FUNCTION wants_hash(a INT) RETURNS INT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::wants_hash';
+CREATE FUNCTION wants_two(a INT) RETURNS INT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::wants_two';
+SELECT count_all(1, NULL, 3) AS a, optional1(1) AS b, optional2(1, 2) AS c;
+SET @a= 21, @b= 5, @c= 30, @d= 4;
+CALL double_it(@a);
+CALL out_null(@b);
+SELECT @a, @b;
+SET @b= 12;
+CALL sort_all(@a, @c, @b);
+SELECT @a, @c, @b;
+CALL mixed(3, @d);
+SELECT @d;
+--replace_regex / at .* line [0-9]+// /'Perl'.*: /'Perl': /
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT wants_hash(1);
+--replace_regex / at .* line [0-9]+// /'Perl'.*: /'Perl': /
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT wants_two(1);
+
+--echo # Result sets
+let $names= empty_array,empty_hash,array_of_empty,ragged,array_of_objects,nested_cell,wide_rows,same;
+while ($names)
+{
+  let $name= `SELECT SUBSTRING_INDEX('$names', ',', 1)`;
+  let $names= `SELECT SUBSTRING('$names', LENGTH('$name') + 2)`;
+  eval CREATE PROCEDURE p_$name() DYNAMIC RESULT SETS 1
+    LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::$name';
+  eval CALL p_$name();
+}
+CREATE FUNCTION an_object() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::object';
+CREATE FUNCTION a_code() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::code';
+SELECT an_object() AS a, a_code() AS b;
+CREATE FUNCTION result_set() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::ragged';
+--error ER_SP_NO_RETSET
+SELECT result_set();
+
+--echo # Errors
+CREATE FUNCTION fail(a TEXT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::fail';
+CREATE FUNCTION fail_object() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::fail_object';
+CREATE FUNCTION warns() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::warns';
+CREATE FUNCTION forge() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::forge';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fail('over');
+--replace_regex /0x[0-9a-f]+/ADDRESS/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fail_object();
+SELECT warns();
+--replace_regex / at .* line [0-9]+// /'Perl'.*: /'Perl': /
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT forge();
+--echo # The session is fine after each of them
+SELECT same('text') AS a;
+
+--echo # Names
+let $i= 1;
+while ($i <= 10)
+{
+  let $name= `SELECT ELT($i, 'NoSuchModule::f', 'PsmTest::no_such_routine',
+    'PsmBroken::f', 'no_module', '::f', 'PsmTest::', 'PsmTest::same;1',
+    'PsmTest;system("id")::same', 'PsmTest::same ', '')`;
+  eval CREATE FUNCTION bad_name() RETURNS TEXT
+    LANGUAGE Perl NO SQL EXTERNAL NAME '$name';
+  --replace_regex /\(you may need.*// / at \/.* line [0-9]+.*// /\(@INC.*//
+  --error ER_ERROR_WHEN_EXECUTING_COMMAND
+  SELECT bad_name();
+  DROP FUNCTION bad_name;
+  inc $i;
+}
+
+--echo # A module which has changed is loaded again
+--write_file $MYSQLTEST_VARDIR/tmp/PsmChanged.pm
+package PsmChanged; sub version { return 1; } 1;
+EOF
+CREATE FUNCTION module_version() RETURNS INT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmChanged::version';
+SELECT module_version();
+SELECT module_version();
+--remove_file $MYSQLTEST_VARDIR/tmp/PsmChanged.pm
+--write_file $MYSQLTEST_VARDIR/tmp/PsmChanged.pm
+package PsmChanged; sub version { return 2; } 1;
+EOF
+--exec touch -d "+10 seconds" $MYSQLTEST_VARDIR/tmp/PsmChanged.pm
+SELECT module_version();
+--remove_file $MYSQLTEST_VARDIR/tmp/PsmChanged.pm
+
+--echo # Package variables stay for the session
+CREATE FUNCTION visits() RETURNS INT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+SELECT visits();
+SELECT visits();
+
+--replace_regex /[0-9]+\.[0-9]+\.[0-9]+/VERSION/
+SHOW STATUS LIKE 'perl%';
+DROP DATABASE psm_perl;
+USE test;
+SET NAMES DEFAULT;
