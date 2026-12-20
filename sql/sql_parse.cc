@@ -3581,6 +3581,11 @@ mysql_execute_command(THD *thd, bool is_called_from_prepared_stmt)
       thd->get_stmt_da()->opt_clear_warning_info(thd->query_id);
   }
 
+  /* Before anything which ends the transaction of the caller, also an error */
+  if (thd->psm_call &&
+      psm_check_data_access(thd, sql_command_flags[lex->sql_command]))
+    DBUG_RETURN(1);
+
 #ifdef HAVE_REPLICATION
   if (unlikely(thd->slave_thread))
   {
@@ -5956,7 +5961,8 @@ finish:
         if (! thd->get_stmt_da()->is_set())
           thd->send_kill_message();
       }
-      thd->reset_kill_query();
+      if (!thd->psm_call || !psm_is_killed(thd))
+        thd->reset_kill_query();
     }
 
     /*

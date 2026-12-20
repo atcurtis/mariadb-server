@@ -61,67 +61,22 @@ public:
 
   PSI_statement_info* get_psi_info() override { return & psi_info; }
   static PSI_statement_info psi_info;
-
-#ifdef PSM_INLINE_SQL
-private:
-
-  MYSQL_PSM_ROUTINE m_routine;
-  plugin_ref m_plugin;
-  sp_lex_keeper m_lex_keeper;
-  String m_str_value;
-  enum enum_server_command m_command;
-  char* m_packet;
-  uint m_packet_length;
-
-public:
-  static int psm_field_ptr(MYSQL_PSM_CONTEXT, int idx, 
-                           int *field_type, void **ptr, int *length);
-  static int psm_store_null(MYSQL_PSM_CONTEXT, int idx);
-  static int psm_store_string(MYSQL_PSM_CONTEXT, int idx, 
-                              const char *str, int length, 
-                              const struct charset_info_st *cs);
-  static int psm_store_double(MYSQL_PSM_CONTEXT, int idx, 
-                              double nr, int precision);
-  static int psm_store_integer(MYSQL_PSM_CONTEXT, int idx, 
-                               long long nr, char unsigned_val);
-  static int psm_store_time(MYSQL_PSM_CONTEXT, int idx, 
-                            struct st_mysql_time *ltime);
-  static int psm_val_null(MYSQL_PSM_CONTEXT, int idx);
-  static const char *psm_val_string(MYSQL_PSM_CONTEXT, int idx, 
-                                    char *buf, int *length, 
-                                    const struct charset_info_st **cs);
-  static long long psm_val_integer(MYSQL_PSM_CONTEXT, int idx);
-  static double psm_val_double(MYSQL_PSM_CONTEXT, int idx);
-  static int psm_row_field(MYSQL_PSM_CONTEXT, const char *title,
-                           int field_type, int size, int precision);
-  static int psm_row_prepare(MYSQL_PSM_CONTEXT);
-  static int psm_row_send(MYSQL_PSM_CONTEXT);
-  static int psm_row_send_eof(MYSQL_PSM_CONTEXT);
-  static int psm_field_metadata(MYSQL_PSM_CONTEXT, int idx,
-                        		int *max_length, char *maybe_null,
-								char *const_item, char *arg_type,
-								const char **attributes, int *attribute_length);
-  static int psm_rsstore_null(MYSQL_PSM_CONTEXT, int idx);
-  static int psm_rsstore_string(MYSQL_PSM_CONTEXT, int idx, 
-                                const char *str, int length, 
-                                const struct charset_info_st *cs);
-  static int psm_rsstore_double(MYSQL_PSM_CONTEXT, int idx, 
-                                double nr, int precision);
-  static int psm_rsstore_integer(MYSQL_PSM_CONTEXT, int idx, 
-                                 long long nr, char unsigned_val);
-  static int psm_rsstore_time(MYSQL_PSM_CONTEXT, int idx, 
-                              struct st_mysql_time *ltime);
-  static int psm_rsrow_field(MYSQL_PSM_CONTEXT, const char *title,
-                           int field_type, int size, int precision);
-  static int psm_rsrow_prepare(MYSQL_PSM_CONTEXT);
-  static int psm_rsrow_send(MYSQL_PSM_CONTEXT);
-  static int psm_rsrow_send_eof(MYSQL_PSM_CONTEXT);
-#endif /* PSM_INLINE_SQL */
 }; // class sp_instr_external : public sp_instr
 
 
 void psm_release_routines(THD *thd);
 void psm_close_sessions(THD *thd);
+
+/* SQL in the session of the routine which is running, see plugin_psm.h */
+int psm_sql_open(THD *thd, ulong client_flags, uint collation,
+                 MYSQL_PSM_SQL *sql);
+int psm_sql_command(THD *thd, MYSQL_PSM_SQL sql, const uchar *packet,
+                    size_t length, const uchar **reply, size_t *reply_length);
+void psm_sql_close(THD *thd, MYSQL_PSM_SQL sql);
+
+bool psm_check_command(THD *thd, LEX *lex);
+bool psm_is_killed(const THD *thd);
+bool psm_check_data_access(THD *thd, uint command_flags);
 
 bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
 bool check_external_routine_create(THD *thd, const st_sp_chistics &chistics);

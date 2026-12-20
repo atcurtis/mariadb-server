@@ -134,6 +134,7 @@ static const uint PARAMETER_FLAG_UNSIGNED= 128U << 8;
 #include "xa.h"           // xa_recover_get_fields
 #include "sql_audit.h"    // mysql_audit_release
 #include "sp_instr.h"     // sp_lex_cursor
+#include "sp_external.h"  // psm_check_command
 
 
 class InstrSlice: public Slice<uint>
@@ -197,6 +198,11 @@ public:
   uint param_count;
   uint last_errno;
   uint flags;
+  /*
+    If set, the text can have more statements after this one. prepare()
+    stores where the next one starts, and does not change it if there is none.
+  */
+  size_t *next_statement;
   char last_error[MYSQL_ERRMSG_SIZE];
   my_bool iterations;
   my_bool start_param;
@@ -2650,6 +2656,18 @@ static bool init_param_array(Prepared_statement *stmt)
 }
 
 
+static void enforce_sp_cache_limits(THD *thd)
+{
+  /* An external routine runs SQL: the routines in the cache can be active */
+  if (thd->spcont)
+    return;
+  sp_cache_enforce_limit(thd->sp_proc_cache, stored_program_cache_size);
+  sp_cache_enforce_limit(thd->sp_func_cache, stored_program_cache_size);
+  sp_cache_enforce_limit(thd->sp_package_spec_cache, stored_program_cache_size);
+  sp_cache_enforce_limit(thd->sp_package_body_cache, stored_program_cache_size);
+}
+
+
 /**
   COM_STMT_PREPARE handler.
 
@@ -2684,7 +2702,8 @@ void mysqld_stmt_prepare(THD *thd, const char *packet, uint packet_length)
   DBUG_PRINT("prep_query", ("%s", packet));
 
   /* First of all clear possible warnings from the previous command */
-  thd->reset_for_next_command();
+  if (!thd->spcont)                     /* else psm_sql_command() did it */
+    thd->reset_for_next_command();
 
   if (! (stmt= new Prepared_statement(thd)))
     goto end;           /* out of memory: error is set in Sql_alloc */
@@ -2725,10 +2744,7 @@ void mysqld_stmt_prepare(THD *thd, const char *packet, uint packet_length)
 
   thd->protocol= save_protocol;
 
-  sp_cache_enforce_limit(thd->sp_proc_cache, stored_program_cache_size);
-  sp_cache_enforce_limit(thd->sp_func_cache, stored_program_cache_size);
-  sp_cache_enforce_limit(thd->sp_package_spec_cache, stored_program_cache_size);
-  sp_cache_enforce_limit(thd->sp_package_body_cache, stored_program_cache_size);
+  enforce_sp_cache_limits(thd);
 
   /* check_prepared_statemnt sends the metadata packet in case of success */
 end:
@@ -3019,6 +3035,33 @@ bool mysql_sql_stmt_execute_immediate(THD *thd,
     logs properly.
   */
   thd->set_query_inner(orig_query);
+  stmt->lex->restore_set_statement_var();
+  delete stmt;
+  DBUG_RETURN(rc);
+}
+
+
+/*
+  Run the first statement of a text which came from an external routine.
+
+  next_statement  Where the next one starts. It is not changed if there is
+                  none, or if this one can not be parsed.
+*/
+
+bool mysql_stmt_execute_direct(THD *thd, const char *query, uint length,
+                               size_t *next_statement)
+{
+  Prepared_statement *stmt;
+  CSET_STRING orig_query= thd->query_string;
+  DBUG_ENTER("mysql_stmt_execute_direct");
+
+  if (!(stmt= new Prepared_statement(thd)))
+    DBUG_RETURN(true);                           // out of memory
+  stmt->next_statement= next_statement;
+  bool rc= stmt->execute_immediate(query, length, false, &stmt->result,
+                                   &stmt->cursor, InstrSlice(0, 0));
+  /* The text of the query is in the memory of the statement */
+  thd->set_query(orig_query);
   stmt->lex->restore_set_statement_var();
   delete stmt;
   DBUG_RETURN(rc);
@@ -3469,7 +3512,8 @@ static void mysql_stmt_execute_common(THD *thd,
   DBUG_ASSERT((!read_types) || (read_types && bulk_op));
 
   /* First of all clear possible warnings from the previous command */
-  thd->reset_for_next_command();
+  if (!thd->spcont)                     /* else psm_sql_command() did it */
+    thd->reset_for_next_command();
 
   if (!(stmt= find_prepared_statement(thd, stmt_id)))
   {
@@ -3534,10 +3578,7 @@ static void mysql_stmt_execute_common(THD *thd,
   thd->cur_stmt= save_cur_stmt;
   thd->protocol= save_protocol;
 
-  sp_cache_enforce_limit(thd->sp_proc_cache, stored_program_cache_size);
-  sp_cache_enforce_limit(thd->sp_func_cache, stored_program_cache_size);
-  sp_cache_enforce_limit(thd->sp_package_spec_cache, stored_program_cache_size);
-  sp_cache_enforce_limit(thd->sp_package_body_cache, stored_program_cache_size);
+  enforce_sp_cache_limits(thd);
 
   /* Close connection socket; for use with client testing (Bug#43560). */
   DBUG_EXECUTE_IF("close_conn_after_stmt_execute", vio_shutdown(thd->net.vio,SHUT_RD););
@@ -3716,7 +3757,8 @@ void mysqld_stmt_fetch(THD *thd, char *packet, uint packet_length)
   DBUG_ENTER("mysqld_stmt_fetch");
 
   /* First of all clear possible warnings from the previous command */
-  thd->reset_for_next_command();
+  if (!thd->spcont)                     /* else psm_sql_command() did it */
+    thd->reset_for_next_command();
 
   status_var_increment(thd->status_var.com_stmt_fetch);
   if (!(stmt= find_prepared_statement(thd, stmt_id)))
@@ -3779,7 +3821,8 @@ void mysqld_stmt_reset(THD *thd, char *packet)
   DBUG_ENTER("mysqld_stmt_reset");
 
   /* First of all clear possible warnings from the previous command */
-  thd->reset_for_next_command();
+  if (!thd->spcont)                     /* else psm_sql_command() did it */
+    thd->reset_for_next_command();
 
   status_var_increment(thd->status_var.com_stmt_reset);
   if (!(stmt= find_prepared_statement(thd, stmt_id)))
@@ -3800,7 +3843,8 @@ void mysqld_stmt_reset(THD *thd, char *packet)
 
   stmt->state= Query_arena::STMT_PREPARED;
 
-  general_log_print(thd, thd->get_command(), NullS);
+  if (!thd->spcont)
+    general_log_print(thd, thd->get_command(), NullS);
 
   my_ok(thd);
 
@@ -3833,7 +3877,8 @@ void mysqld_stmt_close(THD *thd, char *packet)
   */
   DBUG_ASSERT(! stmt->is_in_use());
   stmt->deallocate();
-  general_log_print(thd, thd->get_command(), NullS);
+  if (!thd->spcont)
+    general_log_print(thd, thd->get_command(), NullS);
 
   if (thd->last_stmt == stmt)
     thd->clear_last_stmt();
@@ -3950,7 +3995,8 @@ void mysql_stmt_get_longdata(THD *thd, char *packet, ulong packet_length)
   }
   thd->set_stmt_da(save_stmt_da);
 
-  general_log_print(thd, thd->get_command(), NullS);
+  if (!thd->spcont)
+    general_log_print(thd, thd->get_command(), NullS);
 
   DBUG_VOID_RETURN;
 }
@@ -4132,6 +4178,7 @@ Prepared_statement::Prepared_statement(THD *thd_arg)
   param_count(0),
   last_errno(0),
   flags((uint) IS_IN_USE),
+  next_statement(NULL),
   iterations(0),
   start_param(0),
   read_types(0),
@@ -4385,7 +4432,7 @@ bool Prepared_statement::prepare(const char *packet, uint packet_len)
   }
 
   parser_state.m_lip.stmt_prepare_mode= TRUE;
-  parser_state.m_lip.multi_statements= FALSE;
+  parser_state.m_lip.multi_statements= next_statement != NULL;
 
   lex_start(thd);
   lex->context_analysis_only|= CONTEXT_ANALYSIS_ONLY_PREPARE;
@@ -4393,7 +4440,17 @@ bool Prepared_statement::prepare(const char *packet, uint packet_len)
 
   error= (parse_sql(thd, & parser_state, NULL) ||
           thd->is_error() ||
+          psm_check_command(thd, lex) ||
           init_param_array(this));
+  if (likely(!error) && next_statement && parser_state.m_lip.found_semicolon)
+  {
+    /* As in mysql_parse(): the logs get only the first statement */
+    *next_statement= parser_state.m_lip.found_semicolon - thd->query();
+    thd->set_query_inner(thd->query(), (uint32) (*next_statement - 1),
+                         thd->charset());
+    stmt_backup.query_string= thd->query_string;
+    thd->server_status|= SERVER_MORE_RESULTS_EXISTS;
+  }
   if (likely(!error) && param_count)
     lex->subquery_with_placeholder= lex->subquery_has_placeholder();
 
@@ -4473,7 +4530,7 @@ bool Prepared_statement::prepare(const char *packet, uint packet_len)
   lex->unit.cleanup();
 
   /* No need to commit statement transaction, it's not started. */
-  DBUG_ASSERT(thd->transaction->stmt.is_empty());
+  DBUG_ASSERT(thd->transaction->stmt.is_empty() || thd->in_sub_stmt);
 
   close_thread_tables_for_query(thd);
   thd->mdl_context.rollback_to_savepoint(mdl_savepoint);
@@ -4486,8 +4543,8 @@ bool Prepared_statement::prepare(const char *packet, uint packet_len)
     Once dynamic SQL is allowed as substatements the below if-statement
     has to be adjusted to not do rollback in substatement.
   */
-  DBUG_ASSERT(! thd->in_sub_stmt);
-  if (thd->transaction_rollback_request)
+  DBUG_ASSERT(! thd->in_sub_stmt || ! thd->transaction_rollback_request);
+  if (! thd->in_sub_stmt && thd->transaction_rollback_request)
   {
     trans_rollback_implicit(thd);
     thd->release_transactional_locks();
@@ -4688,6 +4745,9 @@ Prepared_statement::execute_loop(String *expanded_query,
     - In case of mysqld_stmt_execute() there should not be "external" Items.
   */
   DBUG_ASSERT(thd->free_list == NULL);
+
+  if (psm_check_command(thd, lex))
+    return TRUE;
 
   if (lex->needs_reprepare && state != Query_arena::STMT_ERROR)
   {

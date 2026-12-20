@@ -1,0 +1,422 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE TABLE test.t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(20)) ENGINE=InnoDB;
+CREATE PROCEDURE test.run1(a LONGTEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run2(a TEXT, b TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run3(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run4(a TEXT, b TEXT, c TEXT, d TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+#
+# Queries
+#
+CALL test.run1('SELECT 1, NULL, ''two'' AS b');
+reply
+columns 1|NULL|b
+row 1|NULL|two
+end
+CALL test.run1('SELECT * FROM test.no_such_table');
+reply
+error 1146 #42S02Table 'test.no_such_table' doesn't exist
+CALL test.run1('SELEC');
+reply
+error 1064 #42000You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'SELEC' at line 1
+CALL test.run1('');
+reply
+error 1065 #42000Query was empty
+CALL test.run2('INSERT INTO test.t1 (b) VALUES (''one''), (''two'')',
+'SELECT * FROM test.t1');
+reply
+ok affected=2 id=1 warnings=0
+columns a|b
+row 1|one
+row 2|two
+end
+CALL test.run2('INSERT INTO test.t1 VALUES (1, ''one'')',
+'SELECT LAST_INSERT_ID(), COUNT(*) FROM test.t1');
+reply
+error 1062 #23000Duplicate entry '1' for key 'PRIMARY'
+columns LAST_INSERT_ID()|COUNT(*)
+row 1|2
+end
+CALL test.run1('SELECT 1; SELECT 2 FROM test.t1; DO 1;  ');
+reply
+columns 1
+row 1
+end, more
+columns 2
+row 2
+row 2
+end, more
+ok affected=0 id=0 warnings=0
+CALL test.run1('SELECT 1; SELECT * FROM test.no_such_table; SELECT 3');
+reply
+columns 1
+row 1
+end, more
+error 1146 #42S02Table 'test.no_such_table' doesn't exist
+CALL test.run3('SELECT CAST(''x'' AS SIGNED)', 'SHOW WARNINGS', 'SELECT 1');
+reply
+columns CAST('x' AS SIGNED)
+row 0
+end
+columns Level|Code|Message
+row Warning|1292|Truncated incorrect INTEGER value: 'x'
+end
+columns 1
+row 1
+end
+SHOW WARNINGS;
+Level	Code	Message
+# A procedure with result sets
+CREATE PROCEDURE test.two() BEGIN SELECT 1 AS a; SELECT 2 AS b; END$$
+CALL test.run2('CALL test.two()', 'SELECT 3');
+reply
+columns a
+row 1
+end, more
+columns b
+row 2
+end, more
+ok affected=0 id=0 warnings=0
+columns 3
+row 3
+end
+# In a binary protocol, and from an SQL procedure which goes on
+PREPARE s1 FROM 'CALL test.run1(''SELECT 1'')';
+EXECUTE s1;
+reply
+columns 1
+row 1
+end
+EXECUTE s1;
+reply
+columns 1
+row 1
+end
+DEALLOCATE PREPARE s1;
+CREATE PROCEDURE test.outer1()
+BEGIN
+DECLARE x INT DEFAULT 5;
+SELECT 'before';
+CALL test.run2('SELECT x', 'SELECT * FROM test.no_such_table');
+SELECT x, 'after';
+END$$
+CALL test.outer1();
+before
+before
+reply
+error 1054 #42S22Unknown column 'x' in 'SELECT'
+error 1146 #42S02Table 'test.no_such_table' doesn't exist
+x	after
+5	after
+#
+# Other commands
+#
+CALL test.run4('=prepare SELECT a FROM test.t1', '=execute 1', '=execute 1', '=close 1');
+reply
+prepared columns=1 parameters=0
+columns a
+binary 000001000000
+binary 000002000000
+end
+columns a
+binary 000001000000
+binary 000002000000
+end
+CALL test.run3('=prepare SELECT ?', '=prepare SELEC', '=execute 7');
+reply
+prepared columns=1 parameters=1
+error 1064 #42000You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'SELEC' at line 1
+error 1243 #HY000Unknown prepared statement handler (0) given to external routine
+CALL test.run4('=prepare SELECT a FROM test.t1', '=cursor 1', '=fetch 1', '=reset 1');
+reply
+prepared columns=1 parameters=0
+columns a
+cursor
+binary 000001000000
+binary 000002000000
+end
+ok affected=0 id=0 warnings=0
+CALL test.run3('=ping', '=raw 99', '=raw 17');
+reply
+ok affected=0 id=0 warnings=0
+error 1047 #08S01Unknown command
+error 1047 #08S01Unknown command
+# What is left open does not stay
+SHOW STATUS LIKE 'Prepared_stmt_count';
+Variable_name	Value
+Prepared_stmt_count	0
+#
+# The current database
+#
+CREATE DATABASE db1;
+USE test;
+CALL test.run3('SELECT DATABASE()', 'USE db1', 'SELECT DATABASE()');
+reply
+columns DATABASE()
+row test
+end
+ok affected=0 id=0 warnings=0
+columns DATABASE()
+row db1
+end
+SELECT DATABASE();
+DATABASE()
+test
+CALL test.run3('=db db1', 'SELECT DATABASE()', '=db no_such_db');
+reply
+ok affected=0 id=0 warnings=0
+columns DATABASE()
+row db1
+end
+error 1049 #42000Unknown database 'no_such_db'
+SELECT DATABASE();
+DATABASE()
+test
+DROP DATABASE db1;
+#
+# It is the same session: locks, transactions, variables
+#
+LOCK TABLES test.t1 WRITE;
+CALL test.run2('INSERT INTO test.t1 (b) VALUES (''locked'')', 'SELECT b FROM test.t1');
+reply
+ok affected=1 id=3 warnings=0
+columns b
+row one
+row two
+row locked
+end
+UNLOCK TABLES;
+START TRANSACTION;
+CALL test.run1('DELETE FROM test.t1');
+reply
+ok affected=3 id=0 warnings=0
+SELECT COUNT(*) FROM test.t1;
+COUNT(*)
+0
+ROLLBACK;
+SELECT COUNT(*) FROM test.t1;
+COUNT(*)
+3
+CALL test.run3('BEGIN', 'DELETE FROM test.t1', 'ROLLBACK');
+reply
+ok affected=0 id=0 warnings=0
+ok affected=3 id=0 warnings=0
+ok affected=0 id=0 warnings=0
+SELECT COUNT(*) FROM test.t1;
+COUNT(*)
+3
+SET @v= 1;
+CALL test.run3('SET @v= @v + 1', 'CREATE TEMPORARY TABLE test.tmp1 AS SELECT @v AS v',
+'SELECT CONNECTION_ID() = @@pseudo_thread_id');
+reply
+ok affected=0 id=0 warnings=0
+ok affected=1 id=0 warnings=0
+columns CONNECTION_ID() = @@pseudo_thread_id
+row 1
+end
+SELECT * FROM test.tmp1;
+v
+2
+DROP TEMPORARY TABLE test.tmp1;
+# The character set and the modes of the caller stay
+SET NAMES latin1;
+CALL test.run2('SELECT @@character_set_client, @@character_set_results, HEX(''ä'')', 'SET NAMES cp1251');
+reply
+columns @@character_set_client|@@character_set_results|HEX('ä')
+row utf8mb4|utf8mb4|C383C2A4
+end
+ok affected=0 id=0 warnings=0
+SELECT @@character_set_client, @@character_set_results;
+@@character_set_client	@@character_set_results
+latin1	latin1
+CALL test.run1('SET sql_mode=''ANSI_QUOTES''');
+reply
+ok affected=0 id=0 warnings=0
+SELECT @@sql_mode LIKE '%ANSI_QUOTES%';
+@@sql_mode LIKE '%ANSI_QUOTES%'
+0
+SET NAMES utf8mb4;
+#
+# Who may do what
+#
+CREATE PROCEDURE test.none(a TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'command';
+CALL test.none('SELECT 1');
+reply
+no SQL here
+CREATE PROCEDURE test.reads(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought READS SQL DATA EXTERNAL NAME 'command';
+CALL test.reads('SELECT COUNT(*) FROM test.t1', 'DELETE FROM test.t1',
+'CREATE TABLE test.t2 (a INT)');
+reply
+columns COUNT(*)
+row 3
+end
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+# ... also not with the help of another routine
+CREATE PROCEDURE test.deletes() MODIFIES SQL DATA DELETE FROM test.t1;
+CALL test.reads('CALL test.deletes()', 'CALL test.run1(''DELETE FROM test.t1'')',
+'CALL test.none(''SELECT 1'')');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+columns reply
+row error 1290 #HY000A routine with READS SQL DATA can not change da... (66)
+end, more
+ok affected=0 id=0 warnings=0
+columns reply
+row no SQL here
+end, more
+ok affected=0 id=0 warnings=0
+SELECT COUNT(*) FROM test.t1;
+COUNT(*)
+3
+# ... and what it may not do has not ended the caller's transaction
+CREATE TABLE test.t3 (a INT) ENGINE=InnoDB;
+INSERT INTO test.t3 VALUES (1);
+START TRANSACTION;
+DELETE FROM test.t3;
+CALL test.reads('CREATE TABLE test.t2 (a INT)', 'SELECT 1', 'SELECT 2');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+columns 1
+row 1
+end
+columns 2
+row 2
+end
+ROLLBACK;
+SELECT COUNT(*) FROM test.t3;
+COUNT(*)
+1
+DROP TABLE test.t3;
+CREATE USER user1@localhost;
+GRANT EXECUTE ON test.* TO user1@localhost;
+CREATE PROCEDURE test.invoker(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought SQL SECURITY INVOKER EXTERNAL NAME 'command';
+connect con1,localhost,user1,,"*NO-ONE*";
+CALL test.invoker('SELECT COUNT(*) FROM test.t1', 'SELECT CURRENT_USER()', 'SELECT USER()');
+reply
+error 1142 #42000SELECT command denied to user 'user1'@'localhost' for table `test`.`t1`
+columns CURRENT_USER()
+row user1@localhost
+end
+columns USER()
+row user1@localhost
+end
+CALL test.run3('SELECT COUNT(*) FROM test.t1', 'SELECT CURRENT_USER()', 'SELECT USER()');
+reply
+columns COUNT(*)
+row 3
+end
+columns CURRENT_USER()
+row root@localhost
+end
+columns USER()
+row user1@localhost
+end
+disconnect con1;
+connection default;
+DROP USER user1@localhost;
+#
+# In functions and triggers: no tables yet, and no commit
+#
+CREATE FUNCTION test.value1(a TEXT) RETURNS LONGTEXT
+LANGUAGE Deep_Thought EXTERNAL NAME 'value';
+SELECT test.value1('SELECT 6 * 7') AS f;
+f
+42
+SELECT a, test.value1(CONCAT('SELECT ', a, ' * 7')) AS f, b FROM test.t1;
+a	f	b
+1	7	one
+2	14	two
+3	21	locked
+SELECT test.value1('SELECT COUNT(*) FROM test.t1') AS f;
+f
+SQL of an external routine with tables or routines is not allowed in stored function or trigger
+SELECT test.value1('COMMIT') AS f;
+f
+Explicit or implicit commit is not allowed in stored function or trigger
+SELECT test.value1('SET autocommit=0') AS f;
+f
+Not allowed to set autocommit from a stored function or trigger
+SELECT test.value1('FLUSH STATUS') AS f;
+f
+FLUSH is not allowed in stored function or trigger
+SELECT test.value1('UNLOCK TABLES') AS f;
+f
+LOCK TABLES and UNLOCK TABLES is not allowed in stored function or trigger
+SELECT test.value1('BACKUP UNLOCK') AS f;
+f
+Explicit or implicit commit is not allowed in stored function or trigger
+SELECT test.value1('DROP SERVER IF EXISTS no_such_server') AS f;
+f
+Explicit or implicit commit is not allowed in stored function or trigger
+SELECT test.value1('CALL test.two()') AS f;
+f
+SQL of an external routine with tables or routines is not allowed in stored function or trigger
+SELECT test.value1('SELECT test.value1(''SELECT 1'')') AS f;
+f
+SQL of an external routine with tables or routines is not allowed in stored function or trigger
+SELECT test.value1('SET @v= 42') AS f, @v;
+f	@v
+ok	42
+CREATE TRIGGER test.t1_bi BEFORE INSERT ON test.t1 FOR EACH ROW
+SET NEW.b= test.value1('SELECT UPPER(''trigger'')');
+INSERT INTO test.t1 (b) VALUES ('x');
+SELECT b FROM test.t1 ORDER BY a DESC LIMIT 1;
+b
+TRIGGER
+DROP TRIGGER test.t1_bi;
+#
+# Large packets, and KILL
+#
+CALL test.run1('SELECT REPEAT(''x'', 100000) AS x');
+reply
+columns x
+row xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx... (100000)
+end
+SELECT LENGTH(test.value1('SELECT REPEAT(''x'', 100000)')) AS l;
+l
+100000
+connect con2,localhost,root;
+CALL test.run2('SELECT SLEEP(1000)', 'SELECT 1');
+connection default;
+KILL QUERY ID;
+connection con2;
+ERROR 70100: Query execution was interrupted
+SELECT 'still connected';
+still connected
+still connected
+disconnect con2;
+connection default;
+# Many calls
+CREATE PROCEDURE test.many()
+BEGIN
+DECLARE i INT DEFAULT 0;
+WHILE i < 2000 DO
+SET @v= test.value1('SELECT 1');
+SET i= i + 1;
+END WHILE;
+END$$
+CALL test.many();
+SELECT @v;
+@v
+1
+DROP TABLE test.t1;
+DROP FUNCTION test.value1;
+DROP PROCEDURE test.run1;
+DROP PROCEDURE test.run2;
+DROP PROCEDURE test.run3;
+DROP PROCEDURE test.run4;
+DROP PROCEDURE test.two;
+DROP PROCEDURE test.outer1;
+DROP PROCEDURE test.none;
+DROP PROCEDURE test.reads;
+DROP PROCEDURE test.deletes;
+DROP PROCEDURE test.invoker;
+DROP PROCEDURE test.many;
+UNINSTALL PLUGIN Deep_Thought;

@@ -1,0 +1,215 @@
+--source suite/psm/include/have_deep_thought.inc
+--source include/have_innodb.inc
+--source include/count_sessions.inc
+# The routine writes down packets, not the rows of a protocol
+--disable_cursor_protocol
+--disable_ps2_protocol
+
+CREATE TABLE test.t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(20)) ENGINE=InnoDB;
+CREATE PROCEDURE test.run1(a LONGTEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run2(a TEXT, b TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run3(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run4(a TEXT, b TEXT, c TEXT, d TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+
+--echo #
+--echo # Queries
+--echo #
+CALL test.run1('SELECT 1, NULL, ''two'' AS b');
+CALL test.run1('SELECT * FROM test.no_such_table');
+CALL test.run1('SELEC');
+CALL test.run1('');
+CALL test.run2('INSERT INTO test.t1 (b) VALUES (''one''), (''two'')',
+               'SELECT * FROM test.t1');
+CALL test.run2('INSERT INTO test.t1 VALUES (1, ''one'')',
+               'SELECT LAST_INSERT_ID(), COUNT(*) FROM test.t1');
+CALL test.run1('SELECT 1; SELECT 2 FROM test.t1; DO 1;  ');
+CALL test.run1('SELECT 1; SELECT * FROM test.no_such_table; SELECT 3');
+CALL test.run3('SELECT CAST(''x'' AS SIGNED)', 'SHOW WARNINGS', 'SELECT 1');
+SHOW WARNINGS;
+
+--echo # A procedure with result sets
+--delimiter $$
+CREATE PROCEDURE test.two() BEGIN SELECT 1 AS a; SELECT 2 AS b; END$$
+--delimiter ;
+CALL test.run2('CALL test.two()', 'SELECT 3');
+
+--echo # In a binary protocol, and from an SQL procedure which goes on
+PREPARE s1 FROM 'CALL test.run1(''SELECT 1'')';
+EXECUTE s1;
+EXECUTE s1;
+DEALLOCATE PREPARE s1;
+--delimiter $$
+CREATE PROCEDURE test.outer1()
+BEGIN
+  DECLARE x INT DEFAULT 5;
+  SELECT 'before';
+  CALL test.run2('SELECT x', 'SELECT * FROM test.no_such_table');
+  SELECT x, 'after';
+END$$
+--delimiter ;
+CALL test.outer1();
+
+--echo #
+--echo # Other commands
+--echo #
+CALL test.run4('=prepare SELECT a FROM test.t1', '=execute 1', '=execute 1', '=close 1');
+CALL test.run3('=prepare SELECT ?', '=prepare SELEC', '=execute 7');
+CALL test.run4('=prepare SELECT a FROM test.t1', '=cursor 1', '=fetch 1', '=reset 1');
+CALL test.run3('=ping', '=raw 99', '=raw 17');
+--echo # What is left open does not stay
+--disable_ps_protocol
+SHOW STATUS LIKE 'Prepared_stmt_count';
+--enable_ps_protocol
+
+--echo #
+--echo # The current database
+--echo #
+CREATE DATABASE db1;
+USE test;
+CALL test.run3('SELECT DATABASE()', 'USE db1', 'SELECT DATABASE()');
+SELECT DATABASE();
+CALL test.run3('=db db1', 'SELECT DATABASE()', '=db no_such_db');
+SELECT DATABASE();
+DROP DATABASE db1;
+
+--echo #
+--echo # It is the same session: locks, transactions, variables
+--echo #
+LOCK TABLES test.t1 WRITE;
+CALL test.run2('INSERT INTO test.t1 (b) VALUES (''locked'')', 'SELECT b FROM test.t1');
+UNLOCK TABLES;
+START TRANSACTION;
+CALL test.run1('DELETE FROM test.t1');
+SELECT COUNT(*) FROM test.t1;
+ROLLBACK;
+SELECT COUNT(*) FROM test.t1;
+CALL test.run3('BEGIN', 'DELETE FROM test.t1', 'ROLLBACK');
+SELECT COUNT(*) FROM test.t1;
+SET @v= 1;
+CALL test.run3('SET @v= @v + 1', 'CREATE TEMPORARY TABLE test.tmp1 AS SELECT @v AS v',
+               'SELECT CONNECTION_ID() = @@pseudo_thread_id');
+SELECT * FROM test.tmp1;
+DROP TEMPORARY TABLE test.tmp1;
+
+--echo # The character set and the modes of the caller stay
+SET NAMES latin1;
+CALL test.run2('SELECT @@character_set_client, @@character_set_results, HEX(''ä'')', 'SET NAMES cp1251');
+SELECT @@character_set_client, @@character_set_results;
+CALL test.run1('SET sql_mode=''ANSI_QUOTES''');
+SELECT @@sql_mode LIKE '%ANSI_QUOTES%';
+SET NAMES utf8mb4;
+
+--echo #
+--echo # Who may do what
+--echo #
+CREATE PROCEDURE test.none(a TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'command';
+CALL test.none('SELECT 1');
+CREATE PROCEDURE test.reads(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought READS SQL DATA EXTERNAL NAME 'command';
+CALL test.reads('SELECT COUNT(*) FROM test.t1', 'DELETE FROM test.t1',
+                'CREATE TABLE test.t2 (a INT)');
+--echo # ... also not with the help of another routine
+CREATE PROCEDURE test.deletes() MODIFIES SQL DATA DELETE FROM test.t1;
+CALL test.reads('CALL test.deletes()', 'CALL test.run1(''DELETE FROM test.t1'')',
+                'CALL test.none(''SELECT 1'')');
+SELECT COUNT(*) FROM test.t1;
+--echo # ... and what it may not do has not ended the caller's transaction
+CREATE TABLE test.t3 (a INT) ENGINE=InnoDB;
+INSERT INTO test.t3 VALUES (1);
+START TRANSACTION;
+DELETE FROM test.t3;
+CALL test.reads('CREATE TABLE test.t2 (a INT)', 'SELECT 1', 'SELECT 2');
+ROLLBACK;
+SELECT COUNT(*) FROM test.t3;
+
+DROP TABLE test.t3;
+
+CREATE USER user1@localhost;
+GRANT EXECUTE ON test.* TO user1@localhost;
+CREATE PROCEDURE test.invoker(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought SQL SECURITY INVOKER EXTERNAL NAME 'command';
+connect con1,localhost,user1,,"*NO-ONE*";
+CALL test.invoker('SELECT COUNT(*) FROM test.t1', 'SELECT CURRENT_USER()', 'SELECT USER()');
+CALL test.run3('SELECT COUNT(*) FROM test.t1', 'SELECT CURRENT_USER()', 'SELECT USER()');
+disconnect con1;
+connection default;
+DROP USER user1@localhost;
+
+--echo #
+--echo # In functions and triggers: no tables yet, and no commit
+--echo #
+CREATE FUNCTION test.value1(a TEXT) RETURNS LONGTEXT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'value';
+SELECT test.value1('SELECT 6 * 7') AS f;
+SELECT a, test.value1(CONCAT('SELECT ', a, ' * 7')) AS f, b FROM test.t1;
+SELECT test.value1('SELECT COUNT(*) FROM test.t1') AS f;
+SELECT test.value1('COMMIT') AS f;
+SELECT test.value1('SET autocommit=0') AS f;
+SELECT test.value1('FLUSH STATUS') AS f;
+SELECT test.value1('UNLOCK TABLES') AS f;
+SELECT test.value1('BACKUP UNLOCK') AS f;
+SELECT test.value1('DROP SERVER IF EXISTS no_such_server') AS f;
+SELECT test.value1('CALL test.two()') AS f;
+SELECT test.value1('SELECT test.value1(''SELECT 1'')') AS f;
+SELECT test.value1('SET @v= 42') AS f, @v;
+CREATE TRIGGER test.t1_bi BEFORE INSERT ON test.t1 FOR EACH ROW
+  SET NEW.b= test.value1('SELECT UPPER(''trigger'')');
+INSERT INTO test.t1 (b) VALUES ('x');
+SELECT b FROM test.t1 ORDER BY a DESC LIMIT 1;
+DROP TRIGGER test.t1_bi;
+
+--echo #
+--echo # Large packets, and KILL
+--echo #
+CALL test.run1('SELECT REPEAT(''x'', 100000) AS x');
+SELECT LENGTH(test.value1('SELECT REPEAT(''x'', 100000)')) AS l;
+connect con2,localhost,root;
+let $id= `SELECT CONNECTION_ID()`;
+send CALL test.run2('SELECT SLEEP(1000)', 'SELECT 1');
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE id = $id AND state = 'User sleep';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con2;
+--error ER_QUERY_INTERRUPTED
+reap;
+SELECT 'still connected';
+disconnect con2;
+connection default;
+
+--echo # Many calls
+--delimiter $$
+CREATE PROCEDURE test.many()
+BEGIN
+  DECLARE i INT DEFAULT 0;
+  WHILE i < 2000 DO
+    SET @v= test.value1('SELECT 1');
+    SET i= i + 1;
+  END WHILE;
+END$$
+--delimiter ;
+CALL test.many();
+SELECT @v;
+
+DROP TABLE test.t1;
+DROP FUNCTION test.value1;
+DROP PROCEDURE test.run1;
+DROP PROCEDURE test.run2;
+DROP PROCEDURE test.run3;
+DROP PROCEDURE test.run4;
+DROP PROCEDURE test.two;
+DROP PROCEDURE test.outer1;
+DROP PROCEDURE test.none;
+DROP PROCEDURE test.reads;
+DROP PROCEDURE test.deletes;
+DROP PROCEDURE test.invoker;
+DROP PROCEDURE test.many;
+UNINSTALL PLUGIN Deep_Thought;
+--source include/wait_until_count_sessions.inc

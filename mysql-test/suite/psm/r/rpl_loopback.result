@@ -1,0 +1,90 @@
+include/master-slave.inc
+[connection master]
+connection slave;
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+connection master;
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+call mtr.add_suppression("Unsafe statement written to the binary log");
+CREATE TABLE test.t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40)) ENGINE=InnoDB;
+CREATE PROCEDURE test.run1(a TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run3(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.sql1(x INT)
+INSERT INTO test.t1 (b) VALUES (CONCAT('from SQL ', x));
+connection master;
+SET SESSION binlog_format= STATEMENT;
+CALL test.run3('INSERT INTO test.t1 (b) VALUES (''one''), (''two'')',
+'INSERT INTO test.t1 (b) VALUES (LAST_INSERT_ID())',
+'CALL test.sql1(7)');
+CALL test.run3('SET @v= ''a variable''', 'INSERT INTO test.t1 (b) VALUES (@v)',
+'=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')');
+CALL test.run3('=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')',
+'=execute 1', '=execute 1');
+CALL test.run1('INSERT INTO test.t1 (b) VALUES (''first''); INSERT INTO test.t1 (b) VALUES (''second'')');
+CALL test.run3('INSERT INTO test.t1 (b) VALUES (RAND(5))', 'BEGIN; DELETE FROM test.t1',
+'ROLLBACK');
+CALL test.run3('INSERT INTO test.t1 VALUES (1, ''duplicate'')',
+'SET NAMES latin1', 'INSERT INTO test.t1 (b) VALUES (HEX(''ä''))');
+BEGIN;
+CALL test.run1('INSERT INTO test.t1 (b) VALUES (''rolled back'')');
+ROLLBACK;
+SELECT COUNT(*) FROM test.t1;
+COUNT(*)
+11
+connection slave;
+include/diff_tables.inc [master:test.t1, slave:test.t1]
+connection master;
+SET SESSION binlog_format= MIXED;
+CALL test.run3('INSERT INTO test.t1 (b) VALUES (''one''), (''two'')',
+'INSERT INTO test.t1 (b) VALUES (LAST_INSERT_ID())',
+'CALL test.sql1(7)');
+CALL test.run3('SET @v= ''a variable''', 'INSERT INTO test.t1 (b) VALUES (@v)',
+'=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')');
+CALL test.run3('=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')',
+'=execute 1', '=execute 1');
+CALL test.run1('INSERT INTO test.t1 (b) VALUES (''first''); INSERT INTO test.t1 (b) VALUES (''second'')');
+CALL test.run3('INSERT INTO test.t1 (b) VALUES (RAND(5))', 'BEGIN; DELETE FROM test.t1',
+'ROLLBACK');
+CALL test.run3('INSERT INTO test.t1 VALUES (1, ''duplicate'')',
+'SET NAMES latin1', 'INSERT INTO test.t1 (b) VALUES (HEX(''ä''))');
+BEGIN;
+CALL test.run1('INSERT INTO test.t1 (b) VALUES (''rolled back'')');
+ROLLBACK;
+SELECT COUNT(*) FROM test.t1;
+COUNT(*)
+22
+connection slave;
+include/diff_tables.inc [master:test.t1, slave:test.t1]
+connection master;
+SET SESSION binlog_format= ROW;
+CALL test.run3('INSERT INTO test.t1 (b) VALUES (''one''), (''two'')',
+'INSERT INTO test.t1 (b) VALUES (LAST_INSERT_ID())',
+'CALL test.sql1(7)');
+CALL test.run3('SET @v= ''a variable''', 'INSERT INTO test.t1 (b) VALUES (@v)',
+'=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')');
+CALL test.run3('=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')',
+'=execute 1', '=execute 1');
+CALL test.run1('INSERT INTO test.t1 (b) VALUES (''first''); INSERT INTO test.t1 (b) VALUES (''second'')');
+CALL test.run3('INSERT INTO test.t1 (b) VALUES (RAND(5))', 'BEGIN; DELETE FROM test.t1',
+'ROLLBACK');
+CALL test.run3('INSERT INTO test.t1 VALUES (1, ''duplicate'')',
+'SET NAMES latin1', 'INSERT INTO test.t1 (b) VALUES (HEX(''ä''))');
+BEGIN;
+CALL test.run1('INSERT INTO test.t1 (b) VALUES (''rolled back'')');
+ROLLBACK;
+SELECT COUNT(*) FROM test.t1;
+COUNT(*)
+33
+connection slave;
+include/diff_tables.inc [master:test.t1, slave:test.t1]
+connection master;
+DROP TABLE test.t1;
+DROP PROCEDURE test.run1;
+DROP PROCEDURE test.run3;
+DROP PROCEDURE test.sql1;
+connection slave;
+UNINSTALL PLUGIN Deep_Thought;
+connection master;
+UNINSTALL PLUGIN Deep_Thought;
+include/rpl_end.inc

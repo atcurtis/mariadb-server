@@ -74,6 +74,8 @@ static int test_misuse(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_param_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_half(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_visits(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_command(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_value(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -93,7 +95,9 @@ static const struct
   {"numbers", test_numbers},
   {"misuse", test_misuse},
   {"param_types", test_param_types},
-  {"half", test_half}
+  {"half", test_half},
+  {"command", test_command},
+  {"value", test_value}
 };
 
 
@@ -585,6 +589,352 @@ static int test_visits(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
     my_atomic_add32(&open_sessions, 1);
   }
   return context->cb->store_integer(context, -1, ++session->visits, 0);
+}
+
+
+/*
+  SQL in the session of the caller, as a client library does it: command
+  packets go to the server and it returns the packets which it would have sent
+  over a network.
+*/
+
+struct st_reply
+{
+  const unsigned char *pos, *end;       /* the packets not read yet */
+  const unsigned char *packet;          /* the current one */
+  size_t length;
+};
+
+
+/* Short packets only, which is enough for a test. 0 if there is no more */
+static int next_packet(struct st_reply *reply)
+{
+  if (reply->end - reply->pos < 4)
+    return 0;
+  reply->length= uint3korr(reply->pos);
+  reply->packet= reply->pos + 4;
+  reply->pos= reply->packet + reply->length;
+  return 1;
+}
+
+
+static int is_eof(const struct st_reply *reply)
+{
+  return reply->packet[0] == 0xFE && reply->length < 9;
+}
+
+
+/* A string with its length in front of it. NULL for an SQL NULL */
+static const unsigned char *read_string(const unsigned char **pos,
+                                        size_t *length)
+{
+  const unsigned char *str= *pos + 1;
+  *length= **pos;
+  switch (**pos) {
+  case 251:
+    *length= 0;
+    *pos= str;
+    return NULL;
+  case 252:
+    *length= uint2korr(str);
+    str+= 2;
+    break;
+  case 253:
+    *length= uint3korr(str);
+    str+= 3;
+    break;
+  case 254:
+    *length= (size_t) uint8korr(str);
+    str+= 8;
+    break;
+  }
+  *pos= str + *length;
+  return str;
+}
+
+
+static int print(MYSQL_PSM_CONTEXT context, const char *what,
+                 const unsigned char *text, size_t length)
+{
+  char buffer[512];
+  size_t what_length= strlen(what);
+  if (length > sizeof(buffer) - what_length)
+    length= sizeof(buffer) - what_length;
+  memcpy(buffer, what, what_length);
+  memcpy(buffer + what_length, text, length);
+  return context->cb->row_prepare(context) ||
+         context->cb->store_string(context, -1, buffer, what_length + length,
+                                   NULL) ||
+         context->cb->row_send(context);
+}
+
+
+/* Write one row for what a packet says */
+static int print_packet(MYSQL_PSM_CONTEXT context,
+                        const struct st_reply *reply, int columns, int binary)
+{
+  const unsigned char *pos= reply->packet;
+  const unsigned char *str;
+  char buffer[512];
+  size_t length;
+  int i, used= 0;
+
+  if (pos[0] == 0xFF)
+  {
+    char number[32];
+    snprintf(number, sizeof(number), "error %u ", uint2korr(pos + 1));
+    return print(context, number, pos + 3, reply->length - 3);
+  }
+  if (is_eof(reply))
+    return print(context, (uint2korr(pos + 3) & SERVER_MORE_RESULTS_EXISTS) ?
+                 "end, more" : "end", pos, 0);
+  if (!columns)
+  {
+    /* The numbers are small here */
+    snprintf(buffer, sizeof(buffer), "ok affected=%u id=%u warnings=%u%s",
+             pos[1], pos[2], uint2korr(pos + 5),
+             (uint2korr(pos + 3) & SERVER_MORE_RESULTS_EXISTS) ? ", more" : "");
+    return print(context, buffer, pos, 0);
+  }
+  if (binary)
+  {
+    for (length= 0; length < reply->length && used < 480; length++)
+      used+= snprintf(buffer + used, sizeof(buffer) - used, "%02x",
+                      pos[length]);
+    return print(context, "binary ", (unsigned char *) buffer, used);
+  }
+  for (i= 0; i < columns && used < 400; i++)
+  {
+    str= read_string(&pos, &length);
+    used+= snprintf(buffer + used, sizeof(buffer) - used, "%s%.*s",
+                    i ? "|" : "", str ? (int) MY_MIN(length, 64) : 4,
+                    str ? (const char *) str : "NULL");
+    if (length > 64)
+      used+= snprintf(buffer + used, sizeof(buffer) - used, "... (%lu)",
+                      (unsigned long) length);
+  }
+  return print(context, "row ", (unsigned char *) buffer, used);
+}
+
+
+/*
+  Run each parameter as a command and write down the replies. It is a query,
+  or one of
+
+    =prepare <query>    =execute <n>    =cursor <n>    =fetch <n>
+    =reset <n>    =close <n>    =db <name>    =ping    =raw <number>
+
+  where n counts the prepared statements from 1.
+*/
+static int test_command(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                        MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  unsigned char ids[8][4], *packet= NULL;
+  unsigned int i, statements= 0;
+  MYSQL_PSM_SQL sql;
+  int columns, more, result= -1;
+
+  if (cb->row_field(context, "reply", MYSQL_TYPE_STRING, 512, 0))
+    return -1;
+  if (cb->sql_open(context, CLIENT_MULTI_STATEMENTS, 0, &sql))
+    return print(context, "no SQL here", NULL, 0) || cb->row_send_eof(context);
+
+  for (i= 0; i < context->arg_count; i++)
+  {
+    const struct charset_info_st *cs;
+    struct st_reply reply;
+    const unsigned char *data;
+    const char *text, *rest;
+    size_t length, packet_length;
+    int command= COM_QUERY, binary= 0, n;
+
+    if (!(text= cb->val_string(context, i, &length, &cs)))
+      goto err;
+    free(packet);
+    if (!(packet= (unsigned char *) calloc(1, length + 32)))
+      goto err;
+    if (text[0] == '=')
+    {
+      char word[16]= "";
+      for (n= 0; n < 15 && n < (int) length && text[n] != ' '; n++)
+        word[n]= text[n];
+      rest= text + n + (n < (int) length);
+      length-= rest - text;
+      memcpy(packet + 1, rest, length);
+      n= atoi((char *) packet + 1) - 1;
+      command= !strcmp(word, "=prepare") ? COM_STMT_PREPARE :
+               !strcmp(word, "=execute") ? COM_STMT_EXECUTE :
+               !strcmp(word, "=cursor") ? COM_STMT_EXECUTE :
+               !strcmp(word, "=fetch") ? COM_STMT_FETCH :
+               !strcmp(word, "=reset") ? COM_STMT_RESET :
+               !strcmp(word, "=close") ? COM_STMT_CLOSE :
+               !strcmp(word, "=db") ? COM_INIT_DB :
+               !strcmp(word, "=ping") ? COM_PING : n + 1;
+      packet_length= length + 1;
+      if (command == COM_STMT_EXECUTE || command == COM_STMT_FETCH ||
+          command == COM_STMT_RESET || command == COM_STMT_CLOSE)
+      {
+        memset(packet + 1, 0, 31);
+        if (n >= 0 && n < (int) statements)
+          memcpy(packet + 1, ids[n], 4);
+        packet_length= 5;
+        if (command == COM_STMT_EXECUTE)
+        {
+          packet[5]= !strcmp(word, "=cursor");  /* CURSOR_TYPE_READ_ONLY */
+          packet[6]= 1;
+          packet_length= 10;
+        }
+        else if (command == COM_STMT_FETCH)
+        {
+          packet[5]= 2;                         /* rows */
+          packet_length= 9;
+        }
+      }
+      binary= command == COM_STMT_EXECUTE;
+    }
+    else
+    {
+      memcpy(packet + 1, text, length);
+      packet_length= length + 1;
+    }
+    packet[0]= (unsigned char) command;
+
+    if (cb->sql_command(context, sql, packet, packet_length, &data, &length))
+    {
+      if (print(context, "no connection", NULL, 0))
+        goto err;
+      continue;
+    }
+    reply.pos= data;
+    reply.end= data + length;
+
+    if (command == COM_STMT_PREPARE && next_packet(&reply))
+    {
+      char buffer[64];
+      if (reply.packet[0])
+      {
+        if (print_packet(context, &reply, 0, 0))
+          goto err;
+        continue;
+      }
+      if (statements < 8)
+        memcpy(ids[statements++], reply.packet + 1, 4);
+      snprintf(buffer, sizeof(buffer), "prepared columns=%u parameters=%u",
+               uint2korr(reply.packet + 5), uint2korr(reply.packet + 7));
+      if (print(context, buffer, NULL, 0))
+        goto err;
+      continue;
+    }
+    if (command == COM_STMT_FETCH)
+    {
+      while (next_packet(&reply))
+        if (print_packet(context, &reply, 1, 1))
+          goto err;
+      continue;
+    }
+
+    do
+    {
+      more= 0;
+      if (!next_packet(&reply))
+        break;
+      columns= reply.packet[0] == 0xFF ? 0 : reply.packet[0];
+      if (columns)
+      {
+        char names[256];
+        int used= 0;
+        while (next_packet(&reply) && !is_eof(&reply))
+        {
+          const unsigned char *pos= reply.packet, *name= NULL;
+          int part;
+          /* catalog, database, table, original table, name */
+          for (part= 0; part < 5; part++)
+            name= read_string(&pos, &length);
+          if (used < 128)
+            used+= snprintf(names + used, sizeof(names) - used, "%s%.*s",
+                            used ? "|" : "", (int) MY_MIN(length, 64), name);
+        }
+        if (print(context, "columns ", (unsigned char *) names, used))
+          goto err;
+        if (binary && (uint2korr(reply.packet + 3) &
+                       SERVER_STATUS_CURSOR_EXISTS))
+        {
+          if (print(context, "cursor", NULL, 0))
+            goto err;
+          break;
+        }
+        while (next_packet(&reply))
+        {
+          if (print_packet(context, &reply, columns, binary))
+            goto err;
+          if (is_eof(&reply) || reply.packet[0] == 0xFF)
+            break;
+        }
+        more= is_eof(&reply) &&
+              (uint2korr(reply.packet + 3) & SERVER_MORE_RESULTS_EXISTS);
+      }
+      else
+      {
+        if (print_packet(context, &reply, 0, 0))
+          goto err;
+        more= reply.packet[0] == 0 &&
+              (uint2korr(reply.packet + 3) & SERVER_MORE_RESULTS_EXISTS);
+      }
+    } while (more);
+    if (reply.pos != reply.end && print(context, "more packets", NULL, 0))
+      goto err;
+  }
+  result= cb->row_send_eof(context);
+
+err:
+  free(packet);
+  /* An even number of parameters: the server has to close the connection */
+  if (context->arg_count & 1)
+    cb->sql_close(context, sql);
+  return result;
+}
+
+
+/* The first value of a query as the result of a function, or its error */
+static int test_value(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  const struct charset_info_st *cs;
+  const unsigned char *data;
+  unsigned char *packet;
+  struct st_reply reply;
+  MYSQL_PSM_SQL sql;
+  const char *text;
+  size_t length;
+  int result;
+
+  if (!(text= cb->val_string(context, 0, &length, &cs)) ||
+      cb->sql_open(context, 0, 0, &sql) ||
+      !(packet= (unsigned char *) malloc(length + 1)))
+    return -1;
+  packet[0]= COM_QUERY;
+  memcpy(packet + 1, text, length);
+  result= cb->sql_command(context, sql, packet, length + 1, &data, &length);
+  free(packet);
+  reply.pos= data;
+  reply.end= data + length;
+  if (result || !next_packet(&reply))
+    return -1;
+  if (reply.packet[0] == 0xFF)
+    return cb->store_string(context, -1, (const char *) reply.packet + 9,
+                            reply.length - 9, NULL);
+  if (reply.packet[0] == 0)
+    return cb->store_string(context, -1, "ok", 2, NULL);
+  while (next_packet(&reply) && !is_eof(&reply))
+  {}
+  if (!next_packet(&reply) || is_eof(&reply))
+    return cb->store_null(context, -1);
+  data= read_string(&reply.packet, &length);
+  return data ? cb->store_string(context, -1, (const char *) data, length,
+                                 NULL) :
+                cb->store_null(context, -1);
 }
 
 

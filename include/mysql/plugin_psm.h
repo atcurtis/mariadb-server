@@ -45,6 +45,9 @@ typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
 
 typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
 
+/* A number, so an old one is never mistaken for another connection */
+typedef unsigned long long MYSQL_PSM_SQL;
+
 struct st_mysql_time;
 struct charset_info_st;
 
@@ -103,6 +106,31 @@ struct st_mysql_psmcallbacks
 						char *const_item, char *arg_type,
 						const char **attributes, int *attribute_length);
   */
+
+  /*
+    SQL in the session of the caller. The routine talks to the server as a
+    client does, in the client/server protocol, but after the handshake and
+    without a network. The current database and the transaction are those of
+    the caller.
+
+    sql_open() takes the CLIENT_xxx flags and the number of the collation as
+    in a handshake, 0 for utf8mb4. It returns 1 if the routine may not run SQL,
+    -1 for a failure. No error is set in the session.
+    The server closes what is still open after execute().
+  */
+  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long client_flags,
+                  unsigned int collation, MYSQL_PSM_SQL *sql);
+  /*
+    Run one command: its code and data, without the packet header.
+    The reply is what the server would send, with packet headers. It is empty
+    for commands without a reply, and valid until the next command.
+    An error of the command is an error packet, it is not set in the session.
+    Returns 1 if there is no such connection (any more), -1 for a failure.
+  */
+  int (*sql_command)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql,
+                     const unsigned char *packet, size_t length,
+                     const unsigned char **reply, size_t *reply_length);
+  void (*sql_close)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql);
 };
 
 
@@ -160,6 +188,16 @@ public:
   { return cb->field_metadata(this, idx, max_length, maybe_null, const_item,
                               arg_type, attributes, attribute_length); }
   */
+
+  inline int sql_open(unsigned long client_flags, unsigned int collation,
+                      MYSQL_PSM_SQL *sql)
+  { return cb->sql_open(this, client_flags, collation, sql); }
+  inline int sql_command(MYSQL_PSM_SQL sql,
+                         const unsigned char *packet, size_t length,
+                         const unsigned char **reply, size_t *reply_length)
+  { return cb->sql_command(this, sql, packet, length, reply, reply_length); }
+  inline void sql_close(MYSQL_PSM_SQL sql)
+  { cb->sql_close(this, sql); }
 #endif
 };
 

@@ -714,6 +714,7 @@ void thd_wakeup_subsequent_commits(THD* thd, int wakeup_error);
 }
 typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
 typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
+typedef unsigned long long MYSQL_PSM_SQL;
 struct st_mysql_time;
 struct charset_info_st;
 struct st_mysql_psmcallbacks
@@ -737,6 +738,12 @@ struct st_mysql_psmcallbacks
   int (*row_prepare)(MYSQL_PSM_CONTEXT);
   int (*row_send)(MYSQL_PSM_CONTEXT);
   int (*row_send_eof)(MYSQL_PSM_CONTEXT);
+  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long client_flags,
+                  unsigned int collation, MYSQL_PSM_SQL *sql);
+  int (*sql_command)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql,
+                     const unsigned char *packet, size_t length,
+                     const unsigned char **reply, size_t *reply_length);
+  void (*sql_close)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql);
 };
 struct st_mysql_psmcontext
 {
@@ -779,6 +786,15 @@ public:
   { return cb->row_send(this); }
   inline int row_send_eof()
   { return cb->row_send_eof(this); }
+  inline int sql_open(unsigned long client_flags, unsigned int collation,
+                      MYSQL_PSM_SQL *sql)
+  { return cb->sql_open(this, client_flags, collation, sql); }
+  inline int sql_command(MYSQL_PSM_SQL sql,
+                         const unsigned char *packet, size_t length,
+                         const unsigned char **reply, size_t *reply_length)
+  { return cb->sql_command(this, sql, packet, length, reply, reply_length); }
+  inline void sql_close(MYSQL_PSM_SQL sql)
+  { cb->sql_close(this, sql); }
 };
 struct st_mysql_psmlanguage
 {

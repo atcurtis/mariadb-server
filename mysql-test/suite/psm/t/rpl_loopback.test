@@ -1,0 +1,77 @@
+# What an external routine changes with SQL arrives once at the replica
+--source include/have_innodb.inc
+--source include/have_binlog_format_mixed_or_statement.inc
+if (!$PSM_EXAMPLE_SO)
+{
+  --skip Needs the psm_example plugin
+}
+--source include/master-slave.inc
+--disable_cursor_protocol
+--disable_ps2_protocol
+
+# CREATE PROCEDURE needs the language, also when the replica runs it
+--connection slave
+--replace_result .dll .so
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+--connection master
+--replace_result .dll .so
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+call mtr.add_suppression("Unsafe statement written to the binary log");
+CREATE TABLE test.t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40)) ENGINE=InnoDB;
+CREATE PROCEDURE test.run1(a TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.run3(a TEXT, b TEXT, c TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE test.sql1(x INT)
+  INSERT INTO test.t1 (b) VALUES (CONCAT('from SQL ', x));
+
+--let $format= STATEMENT
+while ($format)
+{
+  --connection master
+  eval SET SESSION binlog_format= $format;
+  --disable_result_log
+  CALL test.run3('INSERT INTO test.t1 (b) VALUES (''one''), (''two'')',
+                 'INSERT INTO test.t1 (b) VALUES (LAST_INSERT_ID())',
+                 'CALL test.sql1(7)');
+  CALL test.run3('SET @v= ''a variable''', 'INSERT INTO test.t1 (b) VALUES (@v)',
+                 '=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')');
+  CALL test.run3('=prepare INSERT INTO test.t1 (b) VALUES (''prepared'')',
+                 '=execute 1', '=execute 1');
+  CALL test.run1('INSERT INTO test.t1 (b) VALUES (''first''); INSERT INTO test.t1 (b) VALUES (''second'')');
+  CALL test.run3('INSERT INTO test.t1 (b) VALUES (RAND(5))', 'BEGIN; DELETE FROM test.t1',
+                 'ROLLBACK');
+  CALL test.run3('INSERT INTO test.t1 VALUES (1, ''duplicate'')',
+                 'SET NAMES latin1', 'INSERT INTO test.t1 (b) VALUES (HEX(''ä''))');
+  BEGIN;
+  CALL test.run1('INSERT INTO test.t1 (b) VALUES (''rolled back'')');
+  ROLLBACK;
+  --enable_result_log
+  SELECT COUNT(*) FROM test.t1;
+  --sync_slave_with_master
+  --let $diff_tables= master:test.t1, slave:test.t1
+  --source include/diff_tables.inc
+  if ($format == ROW)
+  {
+    --let $format=
+  }
+  if ($format == MIXED)
+  {
+    --let $format= ROW
+  }
+  if ($format == STATEMENT)
+  {
+    --let $format= MIXED
+  }
+}
+
+--connection master
+DROP TABLE test.t1;
+DROP PROCEDURE test.run1;
+DROP PROCEDURE test.run3;
+DROP PROCEDURE test.sql1;
+--sync_slave_with_master
+UNINSTALL PLUGIN Deep_Thought;
+--connection master
+UNINSTALL PLUGIN Deep_Thought;
+--source include/rpl_end.inc

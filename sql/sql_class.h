@@ -4666,6 +4666,8 @@ public:
   Psm_session *psm_sessions= nullptr;
   /* Routines in other languages which the statement has called */
   Psm_routine *psm_routines= nullptr;
+  /* The external routine which is running */
+  class Psm_context *psm_call= nullptr;
   void cleanup(void);
   void cleanup_after_query();
   void free_connection();
