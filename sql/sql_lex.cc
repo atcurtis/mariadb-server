@@ -6979,6 +6979,20 @@ bool LEX::sf_return_fill_definition_row(Row_definition_list *def)
 }
 
 
+/* RETURNS TABLE(...) */
+
+bool LEX::sf_return_fill_definition_table(Row_definition_list *def)
+{
+  if (sphead->m_handler != &sp_handler_function)
+  {
+    my_error(ER_WRONG_USAGE, MYF(0), "RETURNS TABLE", "PACKAGE");
+    return true;
+  }
+  sphead->m_flags|= sp_head::IS_TABLE_FUNCTION;
+  return sf_return_fill_definition_row(def);
+}
+
+
 bool
 LEX::sf_return_fill_definition_rowtype_of(const Qualified_column_ident &ref)
 {
@@ -8386,10 +8400,17 @@ bool LEX::sp_body_external(THD *thd, const LEX_CSTRING *text, uint flags)
   }
   if (sphead->m_handler->type() == SP_TYPE_FUNCTION)
   {
-    if (chistics.result_sets)
+    if (chistics.result_sets > (sphead->is_table_function() ? 1U : 0U))
     {
       my_error(ER_WRONG_USAGE, MYF(0), "DYNAMIC RESULT SETS", "FUNCTION");
       return true;
+    }
+    if (chistics.result_sets)
+    {
+      /* The table is the result set, there is nothing to remember */
+      st_sp_chistics without= chistics;
+      without.result_sets= 0;
+      sphead->set_c_chistics(without);
     }
     sphead->m_flags|= sp_head::HAS_RETURN;
     /*
@@ -8405,7 +8426,8 @@ bool LEX::sp_body_external(THD *thd, const LEX_CSTRING *text, uint flags)
 
   instr= new (thd->mem_root) sp_instr_external(sphead->instructions(), spcont,
                                                name, chistics.language,
-                                               chistics.result_sets);
+                                               sphead->is_table_function() ?
+                                               1 : chistics.result_sets);
   return instr == NULL || sphead->add_instr(instr);
 }
 

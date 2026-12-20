@@ -3973,6 +3973,7 @@ public:
                                         const LEX_CSTRING &expr_str);
   bool sf_return_fill_definition(const Lex_field_type_st &def);
   bool sf_return_fill_definition_row(Row_definition_list *def);
+  bool sf_return_fill_definition_table(Row_definition_list *def);
   bool sf_return_fill_definition_rowtype_of(const Qualified_column_ident &col);
   bool sf_return_fill_definition_type_of(const Qualified_column_ident &col);
 

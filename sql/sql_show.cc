@@ -6469,6 +6469,22 @@ static void store_variable_type(THD *thd,
   }
 }
 
+
+/* The result of a function */
+
+static void store_return_type(THD *thd, const sp_head *sp, TABLE *tmptbl,
+                              TABLE_SHARE *tmpshare, CHARSET_INFO *cs,
+                              TABLE *table, uint offset)
+{
+  store_variable_type(thd, sp->m_return_field_def, ""_Lex_ident_column,
+                      tmptbl, tmpshare, cs, table, offset);
+  if (sp->is_table_function())
+  {
+    table->field[offset]->store(STRING_WITH_LEN("TABLE"), cs);
+    table->field[offset + 8]->store(STRING_WITH_LEN("TABLE"), cs);
+  }
+}
+
 static int store_schema_period_record(THD *thd, TABLE_LIST *tl,
                                       TABLE *schema_table,
                                       const LEX_CSTRING *db_name,
@@ -7081,9 +7097,7 @@ int store_schema_params(THD *thd, TABLE *table, TABLE *proc_table,
       proc_table->field[MYSQL_PROC_MYSQL_TYPE]->val_str_nopad(thd->mem_root,
                                                               &tmp_string);
       table->field[15]->store(tmp_string, cs);
-      store_variable_type(thd, sp->m_return_field_def,
-                          ""_Lex_ident_column,
-                          &tbl, &share, cs, table, 6);
+      store_return_type(thd, sp, &tbl, &share, cs, table, 6);
       if (schema_table_store_record(thd, table))
       {
         free_table_share(&share);
@@ -7222,8 +7236,7 @@ int store_schema_proc(THD *thd, TABLE *table, TABLE *proc_table,
 
           bzero((char*) &tbl, sizeof(TABLE));
           init_tmp_table_share(thd, &share, "", 0, "", "", true);
-          store_variable_type(thd, sp->m_return_field_def,
-                              ""_Lex_ident_column, &tbl, &share, cs, table, 5);
+          store_return_type(thd, sp, &tbl, &share, cs, table, 5);
           free_table_share(&share);
           if (free_sp_head)
             sp_head::destroy(sp);

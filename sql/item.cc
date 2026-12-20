@@ -3327,6 +3327,13 @@ Item_sp::init_result_field(THD *thd, uint max_length, uint maybe_null,
 
   DBUG_ASSERT(m_sp != NULL);
 
+  if (m_sp->is_table_function())
+  {
+    my_error(ER_NOT_SUPPORTED_YET, MYF(0), "TABLE FUNCTION in expression");
+    process_error(thd);
+    DBUG_RETURN(TRUE);
+  }
+
   /*
      A Field needs to be attached to a Table.
      Below we "create" a dummy table by initializing

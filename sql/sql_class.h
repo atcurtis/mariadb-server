@@ -4668,6 +4668,8 @@ public:
   Psm_routine *psm_routines= nullptr;
   /* The external routine which is running */
   class Psm_context *psm_call= nullptr;
+  /* Where the table function which is called now puts its rows */
+  class select_unit *psm_rows= nullptr;
   void cleanup(void);
   void cleanup_after_query();
   void free_connection();

@@ -33,6 +33,7 @@
 #include "sp_cache.h"
 #include "transaction.h"
 #include "lock.h"                               // lock_object_name
+#include "sql_select.h"  // Virtual_tmp_table
 
 #include <my_user.h>
 #include "mysql/psi/mysql_sp.h"
@@ -1180,6 +1181,27 @@ void sp_head::sp_returns_rowtype_of(THD *thd, String &result,
 }
 
 
+/* RETURNS TABLE(...) */
+
+static void sp_returns_table(THD *thd, String &result,
+                             const Virtual_tmp_table &table)
+{
+  result.append(STRING_WITH_LEN("TABLE("));
+  for (Field **field= table.field; *field; field++)
+  {
+    /* Has labels of ENUM and SET, which are converted to it */
+    StringBuffer<64> type(result.charset());
+    if (field != table.field)
+      result.append(STRING_WITH_LEN(", "));
+    append_identifier(thd, &result, &(*field)->field_name);
+    result.append(' ');
+    (*field)->sql_type_for_sp_returns(type);
+    result.append(type);
+  }
+  result.append(')');
+}
+
+
 void sp_head::sp_returns_type(THD *thd, String &result) const
 {
   if (m_return_field_def.is_column_type_ref())
@@ -1210,6 +1232,12 @@ void sp_head::sp_returns_type(THD *thd, String &result) const
     if (field_row->row_create_fields(
            thd, m_return_field_def.row_field_definitions()))
       return;
+    if (is_table_function())
+    {
+      sp_returns_table(thd, result, *field_row->virtual_tmp_table());
+      delete field;
+      return;
+    }
   }
   else
   {

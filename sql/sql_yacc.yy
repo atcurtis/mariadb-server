@@ -384,12 +384,15 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %lex-param { THD *thd }
 /*
   We should not introduce any further shift/reduce conflicts.
+
+  One is RETURNS TABLE(...), as TABLE can also be the name of a data type.
+  The table function is meant.
 */
 
 %ifdef MARIADB
-%expect 70
+%expect 71
 %else
-%expect 72
+%expect 73
 %endif
 
 /*
@@ -19368,6 +19371,11 @@ sf_return_type:
             if (Lex->sf_return_fill_definition_row($2))
               MYSQL_YYABORT;
           }
+        | TABLE_SYM row_type_body
+          {
+            if (Lex->sf_return_fill_definition_table($2))
+              MYSQL_YYABORT;
+          }
         | ROW_SYM TYPE_SYM OF_SYM ident
           {
             if (Lex->sf_return_fill_definition_rowtype_of(
@@ -19874,6 +19882,11 @@ sf_return_type:
         | ROW_SYM row_type_body
           {
             if (Lex->sf_return_fill_definition_row($2))
+              MYSQL_YYABORT;
+          }
+        | TABLE_SYM row_type_body
+          {
+            if (Lex->sf_return_fill_definition_table($2))
               MYSQL_YYABORT;
           }
         | sp_decl_ident PERCENT_ORACLE_SYM ROWTYPE_ORACLE_SYM

@@ -184,12 +184,15 @@ public:
        functions with AGGREGATE keyword use the instr. */
     HAS_AGGREGATE_INSTR= 16384,
     /* The body is EXTERNAL NAME, see sp_external.h */
-    HAS_EXTERNAL_BODY= 32768
+    HAS_EXTERNAL_BODY= 32768,
+    /* RETURNS TABLE(...), the columns are those of a ROW */
+    IS_TABLE_FUNCTION= 65536
   };
 
   sp_package *m_parent;
   const Sp_handler *m_handler;
   uint m_flags;                 // Boolean attributes of a stored routine
+  bool is_table_function() const { return m_flags & IS_TABLE_FUNCTION; }
 
   /**
     Instrumentation interface for SP.

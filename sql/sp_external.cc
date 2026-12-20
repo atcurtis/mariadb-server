@@ -81,8 +81,10 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 
 /*
   WITH COMMIT OR ROLLBACK, WITH FLUSH and WITH RESET say what a routine does
-  by other means than SQL, so it must be NO SQL. This is not checked when a
-  stored routine is loaded.
+  by other means than SQL, so it must be NO SQL. A table function too, as the
+  tables it would use must be opened and locked before the statement starts,
+  and nothing tells which they are. This is not checked when a stored routine is
+  loaded.
 */
 
 bool check_external_routine_flags(const sp_head *sp,
@@ -98,6 +100,8 @@ bool check_external_routine_flags(const sp_head *sp,
     clause= "WITH FLUSH";
   else if (sp->m_flags & sp_head::HAS_SQLCOM_RESET)
     clause= "WITH RESET";
+  else if (sp->is_table_function())
+    clause= "RETURNS TABLE";
   else
     return false;
   my_error(ER_WRONG_USAGE, MYF(0), clause,
@@ -113,7 +117,13 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   const st_sp_chistics &chistics= sp->chistics();
 
   if (!chistics.is_external())
-    return false;
+  {
+    /* Not in the parser: information_schema uses a body of its own */
+    if (!sp->is_table_function())
+      return false;
+    my_error(ER_WRONG_USAGE, MYF(0), "RETURNS TABLE", "an SQL routine body");
+    return true;
+  }
   if (check_external_routine_access(thd, chistics) ||
       check_external_routine_flags(sp, chistics.daccess))
     return true;

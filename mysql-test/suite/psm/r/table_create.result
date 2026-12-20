@@ -1,0 +1,164 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# The definition survives SHOW CREATE and a reload
+#
+CREATE FUNCTION test.t1(a INT, b TEXT)
+RETURNS TABLE(i INT UNSIGNED, `order` DECIMAL(10,2), `a ``b` VARCHAR(10) CHARACTER SET latin1,
+e ENUM('x','it''s'), d DATETIME(6), bl BLOB, t TEXT, g BIGINT)
+NO SQL LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE DEFINER=`root`@`localhost` FUNCTION `t1`(a INT, b TEXT) RETURNS TABLE(`i` int(10) unsigned, `order` decimal(10,2), `a ``b` varchar(10) CHARSET latin1 COLLATE latin1_swedish_ci, `e` enum('x','it''s') CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci, `d` datetime(6), `bl` blob, `t` text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci, `g` bigint(20))
+    LANGUAGE `Deep_Thought`
+    NO SQL
+EXTERNAL NAME 'compute'
+SELECT type, returns, body FROM mysql.proc WHERE db='test';
+type	returns	body
+FUNCTION	TABLE(`i` int(10) unsigned, `order` decimal(10,2), `a ``b` varchar(10) CHARSET latin1 COLLATE latin1_swedish_ci, `e` enum('x','it''s') CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci, `d` datetime(6), `bl` blob, `t` text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci, `g` bigint(20))	EXTERNAL NAME 'compute'
+DROP FUNCTION test.t1;
+# ... and a restart
+# restart
+SHOW CREATE FUNCTION test.t1;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+t1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `t1`(a INT, b TEXT) RETURNS TABLE(`i` int(10) unsigned, `order` decimal(10,2), `a ``b` varchar(10) CHARSET latin1 COLLATE latin1_swedish_ci, `e` enum('x','it''s') CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci, `d` datetime(6), `bl` blob, `t` text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci, `g` bigint(20))
+    LANGUAGE `Deep_Thought`
+    NO SQL
+EXTERNAL NAME 'compute'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SELECT routine_type, data_type, dtd_identifier, character_maximum_length, numeric_precision
+FROM information_schema.routines WHERE routine_schema='test';
+routine_type	data_type	dtd_identifier	character_maximum_length	numeric_precision
+FUNCTION	TABLE	TABLE	NULL	NULL
+SELECT ordinal_position, parameter_mode, parameter_name, data_type, dtd_identifier
+FROM information_schema.parameters WHERE specific_schema='test'
+  ORDER BY ordinal_position;
+ordinal_position	parameter_mode	parameter_name	data_type	dtd_identifier
+0	NULL	NULL	TABLE	TABLE
+1	IN	a	int	int(11)
+2	IN	b	text	text
+#
+# It is not a value
+#
+SELECT test.t1(1, 'a');
+ERROR 42000: This version of MariaDB doesn't yet support 'TABLE FUNCTION in expression'
+SET @a= test.t1(1, 'a');
+ERROR 42000: This version of MariaDB doesn't yet support 'TABLE FUNCTION in expression'
+DO test.t1(1, 'a');
+ERROR 42000: This version of MariaDB doesn't yet support 'TABLE FUNCTION in expression'
+CREATE VIEW test.v1 AS SELECT test.t1(1, 'a');
+ERROR 42000: This version of MariaDB doesn't yet support 'TABLE FUNCTION in expression'
+SELECT 1 FROM DUAL WHERE test.t1(1, 'a') = 1;
+ERROR 42000: This version of MariaDB doesn't yet support 'TABLE FUNCTION in expression'
+#
+# It has to be NO SQL
+#
+ALTER FUNCTION test.t1 READS SQL DATA;
+ERROR HY000: Incorrect usage of RETURNS TABLE and READS SQL DATA
+ALTER FUNCTION test.t1 CONTAINS SQL;
+ERROR HY000: Incorrect usage of RETURNS TABLE and CONTAINS SQL
+ALTER FUNCTION test.t1 COMMENT 'rows';
+DROP FUNCTION test.t1;
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) MODIFIES SQL DATA
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Incorrect usage of RETURNS TABLE and MODIFIES SQL DATA
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) READS SQL DATA
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Incorrect usage of RETURNS TABLE and READS SQL DATA
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) CONTAINS SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Incorrect usage of RETURNS TABLE and CONTAINS SQL
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) 
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Incorrect usage of RETURNS TABLE and CONTAINS SQL
+#
+# One result set
+#
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) NO SQL DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SHOW CREATE FUNCTION test.t1;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+t1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `t1`() RETURNS TABLE(`a` int(11))
+    LANGUAGE `Deep_Thought`
+    NO SQL
+EXTERNAL NAME 'compute'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP FUNCTION test.t1;
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) NO SQL DYNAMIC RESULT SETS 0
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+DROP FUNCTION test.t1;
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) NO SQL DYNAMIC RESULT SETS 2
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Incorrect usage of DYNAMIC RESULT SETS and FUNCTION
+#
+# Only external functions, and not in packages
+#
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) NO SQL RETURN 1;
+ERROR HY000: Incorrect usage of RETURNS TABLE and an SQL routine body
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT) NO SQL BEGIN RETURN NULL; END$$
+ERROR HY000: Incorrect usage of RETURNS TABLE and an SQL routine body
+CREATE PACKAGE test.pkg FUNCTION f1() RETURNS TABLE(a INT); END$$
+ERROR HY000: Incorrect usage of RETURNS TABLE and PACKAGE
+CREATE AGGREGATE FUNCTION test.t1() RETURNS TABLE() NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near ') NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute'' at line 1
+CREATE AGGREGATE FUNCTION test.t1() RETURNS TABLE(a INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR HY000: Aggregate specific instruction(FETCH GROUP NEXT ROW) missing from the aggregate function
+CREATE FUNCTION test.t1() RETURNS TABLE(a INT, A TEXT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR 42S21: Duplicate column name 'A'
+CREATE FUNCTION test.t1(a TABLE(b INT)) RETURNS INT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'b INT)) RETURNS INT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute'' at line 1
+#
+# Oracle mode
+#
+SET @old_mode= @@sql_mode;
+SET sql_mode= 'ORACLE';
+CREATE FUNCTION test.t1(a INT) RETURN TABLE("order" INT, b VARCHAR2(10)) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+CREATE DEFINER="root"@"localhost" FUNCTION "t1"(a INT) RETURN TABLE(`order` int(11), `b` varchar(10) CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci)
+    LANGUAGE "Deep_Thought"
+    NO SQL
+EXTERNAL NAME 'compute'
+DROP FUNCTION test.t1;
+SET sql_mode= @old_mode;
+SHOW CREATE FUNCTION test.t1;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+t1	PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ORACLE,NO_KEY_OPTIONS,NO_TABLE_OPTIONS,NO_FIELD_OPTIONS,NO_AUTO_CREATE_USER,SIMULTANEOUS_ASSIGNMENT	CREATE DEFINER="root"@"localhost" FUNCTION "t1"(a INT) RETURN TABLE(`order` int(11), `b` varchar(10) CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci)
+    LANGUAGE "Deep_Thought"
+    NO SQL
+EXTERNAL NAME 'compute'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP FUNCTION test.t1;
+#
+# Labels which are not ASCII, in another character set than the definition
+#
+SET NAMES utf8mb4;
+CREATE FUNCTION test.t1(c INT, x TEXT)
+RETURNS TABLE(i INT, e ENUM('ü','é') CHARACTER SET latin1) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+CREATE FUNCTION test.t2(c INT, x TEXT)
+RETURNS TABLE(i INT, s SET('straße','b') CHARACTER SET latin1) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+SHOW CREATE FUNCTION test.t1;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+t1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `t1`(c INT, x TEXT) RETURNS TABLE(`i` int(11), `e` enum('ü','é') CHARSET latin1 COLLATE latin1_swedish_ci)
+    LANGUAGE `Deep_Thought`
+    NO SQL
+EXTERNAL NAME 'text_rows'	utf8mb4	utf8mb4_uca1400_ai_ci	utf8mb4_uca1400_ai_ci
+SELECT HEX(returns) LIKE CONCAT('%', HEX('ü'), '%') AS utf8 FROM mysql.proc
+WHERE db = 'test' AND name = 't1';
+utf8
+1
+SELECT routine_name FROM information_schema.routines WHERE routine_schema = 'test';
+routine_name
+t1
+t2
+DROP FUNCTION test.t1;
+DROP FUNCTION test.t2;
+# ROW is still a value
+CREATE FUNCTION test.r1() RETURNS ROW(a INT, b TEXT) RETURN ROW(1, 'b');
+SHOW CREATE FUNCTION test.r1;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+r1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `r1`() RETURNS row(a int(11),b text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci)
+RETURN ROW(1, 'b')	utf8mb4	utf8mb4_uca1400_ai_ci	utf8mb4_uca1400_ai_ci
+DROP FUNCTION test.r1;
+UNINSTALL PLUGIN Deep_Thought;
