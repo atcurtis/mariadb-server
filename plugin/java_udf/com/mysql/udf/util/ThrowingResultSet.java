@@ -885,4 +885,12 @@ public class ThrowingResultSet implements ResultSet {
     public void updateSQLXML(String columnLabel, SQLXML xmlObject) throws SQLException {
       throw new NotImplementedException(columnLabel, xmlObject).asSQL();
     }
+
+    public <T> T getObject(int columnIndex, Class<T> type) throws SQLException {
+      throw new NotImplementedException(new Integer(columnIndex), type).asSQL();
+    }
+
+    public <T> T getObject(String columnLabel, Class<T> type) throws SQLException {
+      throw new NotImplementedException(columnLabel, type).asSQL();
+    }
 }

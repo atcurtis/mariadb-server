@@ -1,113 +1,169 @@
-#include "native_jvm.h"
-#include <jni.h>
+/* Copyright (C) 2007 MySQL AB
+   Copyright (c) 2026 Antony T Curtis
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA */
+
+#include <my_global.h>
+#include <my_pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <string>
+#include <vector>
+#include "native_jvm.h"
 
-Native_jvm::Native_jvm(const char* vm_options_file) : Jvm() 
+typedef jint (JNICALL *Create_vm)(JavaVM **, void **, void *);
+typedef jint (JNICALL *Get_vms)(JavaVM **, jsize, jsize *);
+
+/*
+  The thread which starts the virtual machine becomes its main thread, and
+  needs more stack than a session has.
+*/
+
+struct Start_arguments
 {
+  Create_vm create;
+  std::vector<std::string> options;
+  JavaVM *jvm;
+  jint result;
+};
+
+
+static void *start_thread(void *arg)
+{
+  Start_arguments *start= static_cast<Start_arguments*>(arg);
   JNIEnv* env;
-  JavaVMInitArgs* vm_args= new_vm_args(vm_options_file);
+  JavaVMInitArgs vm_args;
+  std::vector<JavaVMOption> options(start->options.size());
 
-  // Create the Java VM 
-  jint res= JNI_CreateJavaVM(&_jvm,
-                             (void **) &env,
-                             (void *) vm_args);
-    
-    //  delete vm_args? No.
-    
-  if (res < 0) 
-    fprintf(stderr, "Can't create Java VM.");
-}
-
-Native_jvm::~Native_jvm() 
-{
-  destroy_jvm();
-}
-
-void Native_jvm::destroy_jvm() 
-{
-  if (_jvm != NULL) 
-    _jvm->DestroyJavaVM();
-
-  _jvm= NULL;
-}
-
-Java_context *Native_jvm::attach () 
-{
-  JNIEnv *env;
-    
-  jint res= _jvm->AttachCurrentThread ((void **) &env, NULL);
-  if (res < 0) 
-    fprintf(stderr, "Attach Failed.");
-
-  return new Java_context(env);
-}
-
-void Native_jvm::detach() 
-{
-  _jvm->DetachCurrentThread();
-}
-
-JavaVMInitArgs *Native_jvm::new_vm_args(const char *vm_options_file) 
-{
-  fprintf(stderr, "Options file: %s\n", vm_options_file);
-  
-  /*****************************/
-  const int MAX_LINES= 20;
-  const int MAX_LINE_LENGTH= 2048;
-  int num_lines= 0;
-  FILE *options_file;
-  char buf[MAX_LINES][MAX_LINE_LENGTH];
-    
-  if ((options_file= fopen(vm_options_file, "r"))) 
+  for (size_t i= 0; i < options.size(); i++)
   {
-    while (fgets(buf[num_lines], MAX_LINE_LENGTH, options_file)
-          && MAX_LINES > num_lines)
-      if (trim_right(buf[num_lines]) > 0)
-        num_lines++;
-    fclose(options_file);
+    options[i].optionString= const_cast<char*>(start->options[i].c_str());
+    options[i].extraInfo= NULL;
   }
-  /*****************************/
-  JavaVMOption *options= new JavaVMOption[num_lines];
-  for(int i= 0; i < num_lines; i++) 
-  {
-    char *option= strdup(buf[i]);
-    options[i].optionString= option;
-  }
+  vm_args.version= JNI_VERSION_1_8;
+  vm_args.options= options.data();
+  vm_args.nOptions= (jint) options.size();
+  vm_args.ignoreUnrecognized= JNI_FALSE;
 
-  JavaVMInitArgs *vm_args= new JavaVMInitArgs;
-  vm_args->version= JNI_VERSION_1_4;
-  vm_args->options= options;
-  vm_args->nOptions= num_lines;
-
-  return vm_args;
+  start->result= start->create(&start->jvm, (void **) &env, &vm_args);
+  if (start->result == JNI_OK)
+    start->jvm->DetachCurrentThread();
+  return NULL;
 }
 
-/**************************/
-int Native_jvm::trim_right(char *str)
-{
-  int str_len;
-  int index;
 
-  if (str == NULL) 
+static bool read_options(const char *file_name,
+                         std::vector<std::string> *options)
+{
+  FILE *file= fopen(file_name, "r");
+  std::string line;
+  int c;
+
+  if (!file)
+    return true;
+  do
   {
-    fprintf(stderr, "str is NULL");
-    return 0;
+    c= getc(file);
+    if (c != EOF && c != '\n')
+    {
+      line+= (char) c;
+      continue;
+    }
+    size_t end= line.find_last_not_of(" \t\r");
+    line.resize(end == std::string::npos ? 0 : end + 1);
+    if (!line.empty())
+      options->push_back(line);
+    line.clear();
+  } while (c != EOF);
+  bool error= ferror(file);
+  fclose(file);
+  return error;
+}
+
+
+bool Native_jvm::start(const char *library, const char *options_file,
+                       char *message, size_t message_size)
+{
+  Start_arguments start;
+  Get_vms get_vms;
+  jsize count= 0;
+  pthread_attr_t attr;
+  pthread_t thread;
+  void *handle;
+
+  if (!(handle= dlopen(library, RTLD_NOW | RTLD_GLOBAL)))
+  {
+    snprintf(message, message_size, "%s", dlerror());
+    return true;
+  }
+  get_vms= (Get_vms) dlsym(handle, "JNI_GetCreatedJavaVMs");
+  start.create= (Create_vm) dlsym(handle, "JNI_CreateJavaVM");
+  if (!get_vms || !start.create)
+  {
+    snprintf(message, message_size, "%s is not a Java virtual machine",
+             library);
+    dlclose(handle);
+    return true;
   }
 
-  str_len= strlen(str);
-  index= str_len - 1;
-  if (str_len > 0)
+  if (get_vms(&m_jvm, 1, &count) == JNI_OK && count)
+    return false;
+  m_jvm= NULL;
+
+  if (read_options(options_file, &start.options))
   {
-    while (index >= 0 && is_white_space(str[index]))
-      index--;
-    str[index+1]='\0';
+    snprintf(message, message_size, "can not read java_config_file '%s'",
+             options_file);
+    return true;
   }
-  return index;
+  /* The signals belong to the server */
+  start.options.push_back("-Xrs");
+
+  pthread_attr_init(&attr);
+  pthread_attr_setstacksize(&attr, 1024 * 1024);
+  start.result= JNI_ERR;
+  int error= pthread_create(&thread, &attr, start_thread, &start);
+  pthread_attr_destroy(&attr);
+  if (!error)
+    pthread_join(thread, NULL);
+  if (error || start.result != JNI_OK)
+  {
+    snprintf(message, message_size, "the virtual machine did not start with "
+             "the options in '%s', error %d", options_file,
+             error ? error : (int) start.result);
+    return true;
+  }
+  m_jvm= start.jvm;
+  return false;
 }
 
-bool Native_jvm::is_white_space(char c) 
+
+Java_thread::Java_thread(const Native_jvm &jvm)
+ :m_jvm(jvm.vm()), m_env(NULL), m_attached(false)
 {
-    return c == '\n' || c == ' ' || c == '\t' || c == '\r';
+  if (m_jvm->GetEnv((void **) &m_env, JNI_VERSION_1_8) == JNI_OK)
+    return;
+  m_env= NULL;
+  if (m_jvm->AttachCurrentThreadAsDaemon((void **) &m_env, NULL) == JNI_OK)
+    m_attached= true;
+  else
+    m_env= NULL;
 }
 
+
+Java_thread::~Java_thread()
+{
+  if (m_attached)
+    m_jvm->DetachCurrentThread();
+}

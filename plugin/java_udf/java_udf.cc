@@ -1,4 +1,5 @@
 /* Copyright (C) 2007 MySQL AB
+   Copyright (c) 2026 Antony T Curtis
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -14,271 +15,259 @@
    Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA */
 
 #include <my_global.h>
-#include <stdlib.h>
 #include <m_ctype.h>
-#include <m_string.h>
 #include <my_sys.h>
+#include <mysqld_error.h>
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
-#include "java_context.h"
-#include "jvm_singleton.h"
-#include "jvm_interface.h"
-#include "jobject_wrapper.h"
+#include <string>
+#include "native_jvm.h"
 #include "jnicallback.h"
-#include "jnilinkage.h"
-#include "jniutils.h"
 
-#if !defined(__attribute__) && (defined(__cplusplus) || !defined(__GNUC__)  || __GNUC__ == 2 && __GNUC_MINOR__ < 8)
-#define __attribute__(A)
-#endif
+#define UDF "com/mysql/udf/"
 
-class psm_java_context /* one context per thread */
+struct st_mysql_psmroutine
 {
-public:
-  int nesting_level;
-  int ref_count;
-  MYSQL_THD const thd;
-  Jvm * const jvm;
-  Java_context * const java_context;
-
-  psm_java_context(MYSQL_THD thd);
-  ~psm_java_context();
+  jobject descriptor;           // FunctionDescriptor
+  jobject invoker;              // Invoker, NULL until the first call
 };
 
-struct st_mysql_psmroutine /* each function handle per thread*/
+static char *java_library;
+static char *java_config_file;
+static char java_vm_version[64];
+
+static Native_jvm jvm;
+
+/* What the plugin uses of the Java part. All stays until the process ends */
+static struct
 {
-  jobject jo_function_descriptor; /* java FunctionDescriptor */
-  jobject invoker; /* java Invoker */
-};
+  jobject module;
+  jmethodID find;
+  jclass callback;
+  jmethodID new_callback;
+  jclass invoker;
+  jmethodID new_invoker, init, reset, exec, fini;
+  jmethodID to_string;
+} java;
 
 
-static MYSQL_THDVAR_OPAQUE(context, struct psm_java_context);
-	
-static jobject udf_module;
+/* Text of an exception, or of a missing one */
 
-static char *jvm_options_file;
-
-static int jni_version;
-
-
-/*
-  Initialize the plugin at server start or plugin installation.
-
-  SYNOPSIS
-    java_udf_plugin_init()
-
-  DESCRIPTION
-    Does nothing.
-
-  RETURN VALUE
-    0                    success
-    1                    failure (could not instantiate JVM)
-    2                    failure (could not instantiate java UDFModule class)
-*/
-
-static int java_udf_plugin_init(void *arg __attribute__((unused)))
+static std::string get_exception(JNIEnv *env)
 {
-  Jvm *jvm= Jvm_singleton::check();
-  if (!jvm)
+  jthrowable exception= env->ExceptionOccurred();
+  std::string message("unknown error");
+
+  if (!exception)
+    return message;
+  env->ExceptionClear();
+  if (java.to_string)
   {
-    static char options_filename[FN_REFLEN+1];
-    fn_format(options_filename, jvm_options_file, "", "",
-	          MYF(MY_UNPACK_FILENAME));
-    Jvm_singleton::set_default_jvm_options(options_filename);
-    jvm= Jvm_singleton::get();
+    jstring text= (jstring) env->CallObjectMethod(exception, java.to_string);
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+    else if (text)
+      get_utf8_text(env, text, &message);
+    env->DeleteLocalRef(text);
   }
-  if (!jvm)
+  env->DeleteLocalRef(exception);
+  return message;
+}
+
+
+static void report_error(const char *message)
+{
+  my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND, "Java: %s", MYF(0),
+                  message);
+}
+
+
+static jclass find_class(JNIEnv *env, const char *name)
+{
+  jclass local= env->FindClass(name);
+  return local ? (jclass) env->NewGlobalRef(local) : NULL;
+}
+
+
+/* Returns true with an exception if something is not there */
+
+static bool find_java_part(JNIEnv *env)
+{
+  jclass object, module;
+  jmethodID new_module;
+  jobject local;
+
+  return
+    !(object= env->FindClass("java/lang/Object")) ||
+    !(java.to_string= env->GetMethodID(object, "toString",
+                                       "()Ljava/lang/String;")) ||
+    !(java.callback= find_class(env, UDF "NativeUDFCallback")) ||
+    !(java.new_callback= env->GetMethodID(java.callback, "<init>", "(J)V")) ||
+    register_callbacks(env, java.callback) ||
+    !(java.invoker= find_class(env, UDF "Invoker")) ||
+    !(java.new_invoker= env->GetMethodID(java.invoker, "<init>",
+                                         "(L" UDF "FunctionDescriptor;"
+                                         "L" UDF "UDFCallback;)V")) ||
+    !(java.init= env->GetMethodID(java.invoker, "init", "()V")) ||
+    !(java.reset= env->GetMethodID(java.invoker, "reset",
+                                   "(L" UDF "UDFCallback;)V")) ||
+    !(java.exec= env->GetMethodID(java.invoker, "exec", "()V")) ||
+    !(java.fini= env->GetMethodID(java.invoker, "fini", "()V")) ||
+    !(module= env->FindClass(UDF "UDFModule")) ||
+    !(java.find= env->GetMethodID(module, "find", "(Ljava/lang/String;)"
+                                  "L" UDF "FunctionDescriptor;")) ||
+    !(new_module= env->GetMethodID(module, "<init>", "()V")) ||
+    !(local= env->NewObject(module, new_module)) ||
+    !(java.module= env->NewGlobalRef(local));
+}
+
+
+static void find_version(JNIEnv *env)
+{
+  jclass system= env->FindClass("java/lang/System");
+  jmethodID get= system ?
+    env->GetStaticMethodID(system, "getProperty",
+                           "(Ljava/lang/String;)Ljava/lang/String;") : NULL;
+  jstring name= get ? env->NewStringUTF("java.vm.version") : NULL;
+  jstring value= name ?
+    (jstring) env->CallStaticObjectMethod(system, get, name) : NULL;
+  std::string text;
+
+  env->ExceptionClear();
+  if (value && !get_utf8_text(env, value, &text))
+    snprintf(java_vm_version, sizeof(java_vm_version), "%s", text.c_str());
+}
+
+
+static int java_udf_init(void *arg __attribute__((unused)))
+{
+  char message[FN_REFLEN + 200];
+
+  /* This library stays in memory, and so does the virtual machine */
+  if (!jvm.is_running() &&
+      jvm.start(java_library, java_config_file, message, sizeof(message)))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: %s", MYF(0), message);
     return 1;
-  Java_context *java_context= jvm->attach();
-  {
-    Java_local_frame frame(java_context, 64);
-
-  jni_version= java_context->get_version();
-  
-  jobject module= java_context->new_java_object("com/mysql/udf/UDFModule");
-  if (!module || !(udf_module= java_context->to_global_reference(module)))
-    goto err;
-  
-  jclass jc_udf_callback= java_context->get_java_class(
-                                         "com/mysql/udf/NativeUDFCallback");
-  if (!jc_udf_callback) goto err;
-  
-  if (java_context->register_natives(jc_udf_callback, native_methods, 
-                                     native_methods_count)) goto err;
   }
-  
-  delete java_context;
- 
-  return 0;
-err:
-  Jvm_singleton::set(NULL);
-  delete jvm;
-  return 2;
-}
+  if (java.module)
+    return 0;
 
-
-/*
-  Terminate the plugin at server shutdown or plugin deinstallation.
-
-  SYNOPSIS
-    java_udf_plugin_deinit()
-    Does nothing.
-
-  RETURN VALUE
-    0                    success
-    1                    failure (cannot happen)
-
-*/
-
-static int java_udf_plugin_deinit(void *arg __attribute__((unused)))
-{
-  Jvm *jvm= Jvm_singleton::check();  
-  if (!jvm)
-    return 1;  
-  Java_context *java_context= jvm->attach();
-  java_context->delete_global_reference(udf_module);
-  delete java_context;
-  delete jvm;
-  Jvm_singleton::set(NULL);
-  return 0;
-}
-
-
-static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
-                           const char *name, int name_length)
-{
-  psm_java_context *context= THDVAR(thd, context);
-  Java_context *java_context= NULL;
-  int error= -1;
-
-  if ((*handle= (MYSQL_PSM_ROUTINE) malloc(sizeof(struct st_mysql_psmroutine))))
+  Java_thread thread(jvm);
+  JNIEnv *env= thread.env();
+  if (!env)
   {
-    bzero(*handle, sizeof(struct st_mysql_psmroutine));
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: can not attach a thread",
+                    MYF(0));
+    return 1;
+  }
+  if (find_java_part(env))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: %s", MYF(0),
+                    get_exception(env).c_str());
+    return 1;
+  }
+  find_version(env);
+  return 0;
+}
 
-    Java_local_frame frame(context ? context->java_context : 
-                           (java_context= Jvm_singleton::get()->attach()), 64);
 
-    if (jobject descriptor= frame->call_object_method(
-		    udf_module, "find", "com/mysql/udf/FunctionDescriptor", 
-		    name)) /* make 'name' utf8 from system charset */
+static int java_udf_release(MYSQL_THD thd __attribute__((unused)),
+                            MYSQL_PSM_ROUTINE handle)
+{
+  Java_thread thread(jvm);
+  if (JNIEnv *env= thread.env())
+  {
+    if (handle->invoker)
     {
-      if (((*handle)->jo_function_descriptor= frame->to_global_reference(descriptor)))
-        error= 0;
+      env->CallVoidMethod(handle->invoker, java.fini);
+      env->ExceptionClear();
+      env->DeleteGlobalRef(handle->invoker);
     }
-
+    env->DeleteGlobalRef(handle->descriptor);
   }
-  delete java_context;
-
-  if (error && !context->ref_count)
-    delete context;
-  
-  if (error)
-  {
-    free (*handle);
-    (*handle)= NULL;
-  }
-  return error;
+  delete handle;
+  return 0;
 }
 
-static int java_udf_execute(MYSQL_PSM_ROUTINE handle,
-                              MYSQL_PSM_CONTEXT psm_context)
+
+static int java_udf_find(MYSQL_THD thd __attribute__((unused)),
+                         MYSQL_PSM_ROUTINE *handle, const char *name,
+                         size_t name_length)
 {
-  psm_java_context *context;
-  jobject jo_callback, invoker;
-  int error= -1;
-  
-  if (!(context= THDVAR(psm_context->thd, context)))
-    context= new psm_java_context(psm_context->thd);
+  Java_thread thread(jvm);
+  JNIEnv *env= thread.env();
+  jstring text;
+  jobject descriptor;
 
-  context->ref_count++;
-  
-  Java_local_frame frame(context->java_context, 64);
+  if (!env)
+  {
+    report_error("can not attach the thread");
+    return -1;
+  }
+  /* The name is in utf8mb4, whose functions a plugin can not use */
+  if (!(text= new_java_string_utf8(env, name, name_length)) ||
+      !(descriptor= env->CallObjectMethod(java.module, java.find, text)) ||
+      !(descriptor= env->NewGlobalRef(descriptor)))
+  {
+    report_error(get_exception(env).c_str());
+    return -1;
+  }
+  *handle= new st_mysql_psmroutine;
+  (*handle)->descriptor= descriptor;
+  (*handle)->invoker= NULL;
+  return 0;
+}
 
-  if (!(jo_callback= frame->new_java_object(
-                        "com/mysql/udf/NativeUDFCallback", 
-			(unsigned long) psm_context)))
-	goto err;
-  
+
+/* Returns true with an exception for an error */
+
+static bool call_routine(JNIEnv *env, MYSQL_PSM_ROUTINE handle,
+                         Java_call *call)
+{
+  jobject callback= env->NewObject(java.callback, java.new_callback,
+                                   (jlong) (intptr) call);
+  if (!callback)
+    return true;
   if (!handle->invoker)
   {
-    jobject descriptor= frame->to_local_reference(handle->jo_function_descriptor);
-    Jobject_wrapper jw_function_descriptor(context->java_context, descriptor);
-    Jobject_wrapper jw_callback(context->java_context, jo_callback);
-    jw_callback.set_class_name("com/mysql/udf/UDFCallback");
-    
-    if (!(invoker= frame->new_java_object(
-                         "com/mysql/udf/Invoker",
-                         &jw_function_descriptor, 
-                         &jw_callback)))
-      goto err;
-
-    if (!(handle->invoker= frame->to_global_reference(invoker)))
-      goto err;
-    frame->call_void_method(invoker, "init");
+    jobject invoker= env->NewObject(java.invoker, java.new_invoker,
+                                    handle->descriptor, callback);
+    if (!invoker || !(handle->invoker= env->NewGlobalRef(invoker)))
+      return true;
+    env->CallVoidMethod(invoker, java.init);
   }
   else
-  {
-    Jobject_wrapper jw_callback(context->java_context, jo_callback);
-    jw_callback.set_class_name("com/mysql/udf/UDFCallback");
-    invoker= frame->to_local_reference(handle->invoker);
-    frame->call_void_method(invoker, "reset", &jw_callback);
-  }
-
-  context->nesting_level++;
-  frame->call_void_method(invoker, "exec");
-  context->nesting_level--; 
-  error= 0;
-
-  if (0)
-  {
-    frame->call_void_method(handle->invoker, "fini");
-    frame->delete_global_reference(handle->invoker);
-    handle->invoker= NULL;
-  }
-  
-err:
-  if (context->ref_count > 1)
-    context->ref_count--;
-  
-  return error;
-}
-
-static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
-{
-  psm_java_context *context= THDVAR(thd, context);
-  Java_context *java_context= context ?
-	  context->java_context : Jvm_singleton::get()->attach();
-
-  if (handle->invoker)
-  {
-    java_context->call_void_method(handle->invoker, "fini");
-    java_context->delete_global_reference(handle->invoker);
-  }
-  java_context->delete_global_reference(handle->jo_function_descriptor);
- 
-  if (!context)
-    delete java_context;
-  else
-  if (!--context->ref_count)
-    delete context;
-  
-  free(handle);
-  return 0;
-};
-
-
-psm_java_context::psm_java_context(MYSQL_THD thd_arg)
-    : nesting_level(0), ref_count(0), thd(thd_arg),
-      jvm(Jvm_singleton::get()), java_context(jvm->attach())
-{
-  THDVAR(thd, context)= this;
+    env->CallVoidMethod(handle->invoker, java.reset, callback);
+  if (!env->ExceptionCheck())
+    env->CallVoidMethod(handle->invoker, java.exec);
+  return env->ExceptionCheck();
 }
 
 
-psm_java_context::~psm_java_context()
+static int java_udf_execute(MYSQL_PSM_ROUTINE handle,
+                            MYSQL_PSM_CONTEXT context)
 {
-  THDVAR(thd, context)= NULL;
-  delete java_context;
+  Java_call call= { context, false };
+
+  if (!context->no_sql)
+  {
+    report_error("the routine must be declared NO SQL");
+    return 1;
+  }
+
+  Java_thread thread(jvm);
+  JNIEnv *env= thread.env();
+  if (!env)
+  {
+    report_error("can not attach the thread");
+    return 1;
+  }
+  bool error= call_routine(env, handle, &call);
+  if (error && !call.failed)
+    report_error(get_exception(env).c_str());
+  env->ExceptionClear();
+  return error || call.failed;
 }
 
 
@@ -288,34 +277,31 @@ psm_java_context::~psm_java_context()
 
 static struct st_mysql_psmlanguage java_udf_descriptor=
 {
-  MYSQL_PSM_LANGUAGE_INTERFACE_VERSION, /* interface version      */
+  MariaDB_PSM_INTERFACE_VERSION,  /* interface version            */
   java_udf_find,                  /* function resolution function */
   java_udf_release,               /* function release function   */
-  java_udf_execute                /* execute function */
+  java_udf_execute,               /* execute function */
+  NULL,                           /* close session function       */
+  NULL                            /* SQL hook                     */
 };
 
-/*
-  Plugin status variables for SHOW STATUS
-*/
-
-static struct st_mysql_show_var simple_status[]=
+static struct st_mysql_show_var java_udf_status[]=
 {
-  {"jni_version", (char*) &jni_version, SHOW_INT},
-  {"jvm_version", (char*) "", SHOW_CHAR},
+  {"java_vm_version", (char*) java_vm_version, SHOW_CHAR},
   {0,0,SHOW_UNDEF}
 };
 
-/*
-  Plugin system variables.
-*/
+static MYSQL_SYSVAR_STR(library, java_library, PLUGIN_VAR_READONLY,
+  "The library with the Java virtual machine, libjvm",
+  NULL, NULL, DEFAULT_JAVA_LIBRARY);
 
-static MYSQL_SYSVAR_STR(config_file, jvm_options_file,
-  PLUGIN_VAR_READONLY, "Configuration file for Java virtual machine",
+static MYSQL_SYSVAR_STR(config_file, java_config_file, PLUGIN_VAR_READONLY,
+  "File with the options of the Java virtual machine, one in each line",
   NULL, NULL, DEFAULT_JVM_OPTIONS_FILE);
 
-
-static struct st_mysql_sys_var* system_variables[]= {
-  MYSQL_SYSVAR(context),
+static struct st_mysql_sys_var *java_udf_variables[]=
+{
+  MYSQL_SYSVAR(library),
   MYSQL_SYSVAR(config_file),
   NULL
 };
@@ -324,20 +310,20 @@ static struct st_mysql_sys_var* system_variables[]= {
   Plugin library descriptor
 */
 
-mysql_declare_plugin(ftexample)
+maria_declare_plugin(java)
 {
-  MYSQL_PSMLANGUAGE_PLUGIN, /* type                            */
+  MariaDB_PSM_PLUGIN,       /* type                            */
   &java_udf_descriptor,     /* descriptor                      */
   "Java",                   /* name                            */
-  "MySQL AB",               /* author                          */
-  "Java UDF Demo",          /* description                     */
+  "Antony T Curtis, Eric Herman", /* author                    */
+  "Java External Routines", /* description                     */
   PLUGIN_LICENSE_GPL,
-  java_udf_plugin_init,     /* init function (when loaded)     */
-  java_udf_plugin_deinit,   /* deinit function (when unloaded) */
-  0x0001,                   /* version                         */
-  simple_status,            /* status variables                */
-  system_variables,         /* system variables                */
-  NULL
+  java_udf_init,            /* init function (when loaded)     */
+  NULL,                     /* deinit function (when unloaded) */
+  0x0100,                   /* version                         */
+  java_udf_status,          /* status variables                */
+  java_udf_variables,       /* system variables                */
+  "1.0",
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 }
-mysql_declare_plugin_end;
-
+maria_declare_plugin_end;

@@ -1,244 +1,282 @@
+/* Copyright (C) 2007 MySQL AB
+   Copyright (c) 2026 Antony T Curtis
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA */
+
 #include <my_global.h>
-#include <stdlib.h>
 #include <m_ctype.h>
-#include <m_string.h>
-#include <mysql.h>
-#include <mysql/plugin_psm.h>
+#include <string>
 #include "jnicallback.h"
-#include "jniutils.h"
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    get_argument_count
- * Signature: (J)I
- */
-JNIEXPORT jint JNICALL Java_com_mysql_udf_NativeUDFCallback_get_1argument_1count
-  (JNIEnv *jenv, jclass jcls, jlong that)
+static inline Java_call *get_call(jlong that)
+{ return reinterpret_cast<Java_call*>(that); }
+
+
+/* The routine must not go on after a callback has failed */
+
+static void check(JNIEnv *env, Java_call *call, int error)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  return context->arg_count;
+  if (!error)
+    return;
+  call->failed= true;
+  if (env->ExceptionCheck())
+    return;
+  if (jclass exception= env->FindClass("com/mysql/udf/UDFException"))
+    env->ThrowNew(exception, "The server has refused this");
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    get_argument_type
- * Signature: (JI)I
- */
-JNIEXPORT jint JNICALL Java_com_mysql_udf_NativeUDFCallback_get_1argument_1type
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index)
-{
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  int field_type, length;
-  void *ptr;
-
-  context->field_ptr(arg_index, &field_type, &ptr, &length);
-  return field_type;
-}
 
 /*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    is_argument_null
- * Signature: (JI)Z
- */
-JNIEXPORT jboolean JNICALL Java_com_mysql_udf_NativeUDFCallback_is_1argument_1null
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index)
-{
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  return context->val_null(arg_index);
-}
+  JNI has functions for UTF-8, but they know another one, with two bytes for NUL
+  and six for a character outside of the BMP. So strings go over in UTF-16.
+*/
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    set_null_argument
- * Signature: (JI)V
- */
-JNIEXPORT void JNICALL Java_com_mysql_udf_NativeUDFCallback_set_1null_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index)
+jstring new_java_string(JNIEnv *env, const char *str, size_t length,
+                        const struct charset_info_st *cs)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  context->store_null(arg_index);
-}
+  const uchar *pos= (const uchar *) str, *end= pos + length;
+  std::basic_string<jchar> text;
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    get_long_argument
- * Signature: (JI)J
- */
-JNIEXPORT jlong JNICALL Java_com_mysql_udf_NativeUDFCallback_get_1long_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index)
-{
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  return context->val_integer(arg_index);
-}
-
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    set_long_argument
- * Signature: (JIJ)V
- */
-JNIEXPORT void JNICALL Java_com_mysql_udf_NativeUDFCallback_set_1long_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index, jlong val)
-{
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  context->store_integer(arg_index, val, 0);
-}
-
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    get_string_argument
- * Signature: (JI)Ljava/lang/String;
- */
-JNIEXPORT jstring JNICALL Java_com_mysql_udf_NativeUDFCallback_get_1string_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index)
-{
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  int field_type, length;
-  void *ptr;
-  const char *str;
-  jstring jstr;
-  CHARSET_INFO* cs;
-
-  context->field_ptr(arg_index, &field_type, &ptr, &length);
-  length= ( length + 64 ) & ~63; /* round up temp size */
-  
-  for (;;)
+  text.reserve(length / cs->mbminlen);
+  while (pos < end)
   {
-    int temp_length= length;
-    char *temp_ptr= (char *) malloc(length);
-    str= context->val_string(arg_index, temp_ptr, &length, &cs);
-    if (length >= temp_length)
+    my_wc_t wc;
+    int res= my_ci_mb_wc(cs, &wc, pos, end);
+    if (res > 0)
+      pos+= res;
+    else
     {
-      length= ( length + 64 ) & ~63; /* round up temp size */
-      free(temp_ptr);
-      continue;
+      wc= '?';
+      pos+= res < 0 && res > MY_CS_TOOSMALL ? -res : (int) cs->mbminlen;
     }
-
-    jstr= make_jstring(jenv, str, length, cs);
-    free(temp_ptr);
-    return jstr;
+    if (wc > 0xFFFF)
+    {
+      text+= (jchar) (0xD800 + ((wc - 0x10000) >> 10));
+      text+= (jchar) (0xDC00 + ((wc - 0x10000) & 0x3FF));
+    }
+    else
+      text+= (jchar) wc;
   }
+  return env->NewString(text.data(), (jsize) text.length());
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    set_string_argument
- * Signature: (JILjava/lang/String;)V
- */
-JNIEXPORT void JNICALL Java_com_mysql_udf_NativeUDFCallback_set_1string_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index, jstring val)
+
+/* The server's functions for utf8mb4 have no name which a plugin could use */
+
+jstring new_java_string_utf8(JNIEnv *env, const char *str, size_t length)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-
-  const char *str= jenv->GetStringUTFChars(val, 0);
-
-  context->store_string(arg_index, str, strlen(str), 
-                        &my_charset_utf8_general_ci);
-
-  jenv->ReleaseStringUTFChars(val, str);
+  jclass string= env->FindClass("java/lang/String");
+  jmethodID make= string ? env->GetMethodID(string, "<init>",
+                                            "([BLjava/lang/String;)V") : NULL;
+  jbyteArray bytes= make ? env->NewByteArray((jsize) length) : NULL;
+  jstring charset= bytes ? env->NewStringUTF("UTF-8") : NULL;
+  if (!charset)
+    return NULL;
+  env->SetByteArrayRegion(bytes, 0, (jsize) length, (const jbyte *) str);
+  return (jstring) env->NewObject(string, make, bytes, charset);
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    get_double_argument
- * Signature: (JI)D
- */
-JNIEXPORT jdouble JNICALL Java_com_mysql_udf_NativeUDFCallback_get_1double_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index)
+
+/* To utf8mb4. Returns true with an exception for an error */
+
+bool get_utf8_text(JNIEnv *env, jstring value, std::string *text)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  return context->val_double(arg_index);
+  if (!value)
+    return false;
+  jsize length= env->GetStringLength(value);
+  const jchar *str= env->GetStringChars(value, NULL);
+  if (!str)
+    return true;
+  text->reserve(length);
+  for (jsize i= 0; i < length; i++)
+  {
+    uint wc= str[i];
+    if (wc >= 0xD800 && wc <= 0xDFFF)
+    {
+      if (wc < 0xDC00 && i + 1 < length &&
+          str[i + 1] >= 0xDC00 && str[i + 1] <= 0xDFFF)
+        wc= 0x10000 + ((wc - 0xD800) << 10) + (str[++i] - 0xDC00);
+      else
+        wc= '?';
+    }
+    if (wc < 0x80)
+      *text+= (char) wc;
+    else
+    {
+      if (wc < 0x800)
+        *text+= (char) (0xC0 | (wc >> 6));
+      else
+      {
+        if (wc < 0x10000)
+          *text+= (char) (0xE0 | (wc >> 12));
+        else
+        {
+          *text+= (char) (0xF0 | (wc >> 18));
+          *text+= (char) (0x80 | ((wc >> 12) & 0x3F));
+        }
+        *text+= (char) (0x80 | ((wc >> 6) & 0x3F));
+      }
+      *text+= (char) (0x80 | (wc & 0x3F));
+    }
+  }
+  env->ReleaseStringChars(value, str);
+  return false;
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    set_double_argument
- * Signature: (JID)V
- */
-JNIEXPORT void JNICALL Java_com_mysql_udf_NativeUDFCallback_set_1double_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index, jdouble val)
+
+static jint JNICALL get_argument_count(JNIEnv *env, jclass, jlong that)
+{ return (jint) get_call(that)->context->arg_count; }
+
+static jint JNICALL get_argument_type(JNIEnv *env, jclass, jlong that,
+                                      jint idx)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  context->store_double(arg_index, val, 53 /* PRECISION_FOR_DOUBLE */);
+  Java_call *call= get_call(that);
+  int type= call->context->cb->param_type(call->context, idx);
+  check(env, call, type < 0);
+  return type;
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    get_big_decimal_argument
- * Signature: (JI)Ljava/math/BigDecimal;
- */
-JNIEXPORT jstring JNICALL Java_com_mysql_udf_NativeUDFCallback_get_1big_1decimal_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index)
+static jboolean JNICALL is_argument_null(JNIEnv *env, jclass, jlong that,
+                                         jint idx)
 {
-  return Java_com_mysql_udf_NativeUDFCallback_get_1string_1argument(jenv, jcls,
-                                                              that, arg_index);
+  Java_call *call= get_call(that);
+  int res= call->context->cb->val_null(call->context, idx);
+  check(env, call, res < 0);
+  return res > 0;
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    set_big_decimal_argument
- * Signature: (JILjava/math/BigDecimal;)V
- */
-JNIEXPORT void JNICALL Java_com_mysql_udf_NativeUDFCallback_set_1big_1decimal_1argument
-  (JNIEnv *jenv, jclass jcls, jlong that, jint arg_index, jstring val)
+static void JNICALL set_null_argument(JNIEnv *env, jclass, jlong that,
+                                      jint idx)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  const char *str= jenv->GetStringUTFChars(val, 0);
-  context->store_string(arg_index, str, strlen(str), 
-                               &my_charset_utf8_general_ci);
-  jenv->ReleaseStringUTFChars(val, str);
+  Java_call *call= get_call(that);
+  check(env, call, call->context->cb->store_null(call->context, idx));
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    row_field
- * Signature: (JLjava/lang/String;III)I
- */
-JNIEXPORT jint JNICALL Java_com_mysql_udf_NativeUDFCallback_row_1field
-  (JNIEnv *jenv, jclass jcls, jlong that, jstring col_name, jint field_type, 
-   jint display_width, jint precision)
+static jlong JNICALL get_long_argument(JNIEnv *env, jclass, jlong that,
+                                       jint idx)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  const char *str= jenv->GetStringUTFChars(col_name, 0);
-  int rv= context->row_field(str, field_type, display_width, 
-                              precision);
-  jenv->ReleaseStringUTFChars(col_name, str);
-
-  return rv;
+  Java_call *call= get_call(that);
+  return call->context->cb->val_integer(call->context, idx);
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    row_prepare
- * Signature: (J)I
- */
-JNIEXPORT jint JNICALL Java_com_mysql_udf_NativeUDFCallback_row_1prepare
-  (JNIEnv *jenv, jclass jcls, jlong that)
+static void JNICALL set_long_argument(JNIEnv *env, jclass, jlong that,
+                                      jint idx, jlong value)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  return context->row_prepare();
+  Java_call *call= get_call(that);
+  check(env, call, call->context->cb->store_integer(call->context, idx, value,
+                                                    0));
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    row_send
- * Signature: (J)I
- */
-JNIEXPORT jint JNICALL Java_com_mysql_udf_NativeUDFCallback_row_1send
-  (JNIEnv *jenv, jclass jcls, jlong that)
+static jstring JNICALL get_string_argument(JNIEnv *env, jclass, jlong that,
+                                           jint idx)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  return context->row_send();
+  Java_call *call= get_call(that);
+  const struct charset_info_st *cs;
+  size_t length;
+  const char *str= call->context->cb->val_string(call->context, idx, &length,
+                                                 &cs);
+  return str ? new_java_string(env, str, length, cs) : NULL;
 }
 
-/*
- * Class:     com_mysql_udf_NativeUDFCallback
- * Method:    row_send_eof
- * Signature: (J)I
- */
-JNIEXPORT jint JNICALL Java_com_mysql_udf_NativeUDFCallback_row_1send_1eof
-  (JNIEnv *jenv, jclass jcls, jlong that)
+static void JNICALL set_string_argument(JNIEnv *env, jclass, jlong that,
+                                        jint idx, jstring value)
 {
-  MYSQL_PSM_CONTEXT context= (MYSQL_PSM_CONTEXT) that;
-  return context->row_send_eof();
+  Java_call *call= get_call(that);
+  std::string text;
+  if (!get_utf8_text(env, value, &text))
+    check(env, call, call->context->cb->store_string(call->context, idx,
+                                                     text.data(),
+                                                     text.length(), NULL));
 }
 
+static jdouble JNICALL get_double_argument(JNIEnv *env, jclass, jlong that,
+                                           jint idx)
+{
+  Java_call *call= get_call(that);
+  return call->context->cb->val_double(call->context, idx);
+}
+
+static void JNICALL set_double_argument(JNIEnv *env, jclass, jlong that,
+                                        jint idx, jdouble value)
+{
+  Java_call *call= get_call(that);
+  check(env, call, call->context->cb->store_double(call->context, idx, value,
+                                                   -1));
+}
+
+static jint JNICALL row_field(JNIEnv *env, jclass, jlong that, jstring name,
+                              jint field_type, jint width, jint precision)
+{
+  Java_call *call= get_call(that);
+  std::string text;
+  if (get_utf8_text(env, name, &text))
+    return 1;
+  int error= call->context->cb->row_field(call->context, text.c_str(),
+                                          field_type, width, precision);
+  check(env, call, error);
+  return error;
+}
+
+static jint JNICALL row_prepare(JNIEnv *env, jclass, jlong that)
+{
+  Java_call *call= get_call(that);
+  int error= call->context->cb->row_prepare(call->context);
+  check(env, call, error);
+  return error;
+}
+
+static jint JNICALL row_send(JNIEnv *env, jclass, jlong that)
+{
+  Java_call *call= get_call(that);
+  int error= call->context->cb->row_send(call->context);
+  check(env, call, error);
+  return error;
+}
+
+static jint JNICALL row_send_eof(JNIEnv *env, jclass, jlong that)
+{
+  Java_call *call= get_call(that);
+  int error= call->context->cb->row_send_eof(call->context);
+  check(env, call, error);
+  return error;
+}
+
+
+#define NATIVE(NAME, SIGNATURE) \
+  { const_cast<char*>(#NAME), const_cast<char*>(SIGNATURE), (void *) NAME }
+
+static const JNINativeMethod native_methods[]=
+{
+  NATIVE(get_argument_count, "(J)I"),
+  NATIVE(get_argument_type, "(JI)I"),
+  NATIVE(is_argument_null, "(JI)Z"),
+  NATIVE(set_null_argument, "(JI)V"),
+  NATIVE(get_long_argument, "(JI)J"),
+  NATIVE(set_long_argument, "(JIJ)V"),
+  NATIVE(get_string_argument, "(JI)Ljava/lang/String;"),
+  NATIVE(set_string_argument, "(JILjava/lang/String;)V"),
+  NATIVE(get_double_argument, "(JI)D"),
+  NATIVE(set_double_argument, "(JID)V"),
+  NATIVE(row_field, "(JLjava/lang/String;III)I"),
+  NATIVE(row_prepare, "(J)I"),
+  NATIVE(row_send, "(J)I"),
+  NATIVE(row_send_eof, "(J)I")
+};
+
+
+bool register_callbacks(JNIEnv *env, jclass callback_class)
+{
+  return env->RegisterNatives(callback_class, native_methods,
+                              array_elements(native_methods)) != JNI_OK;
+}

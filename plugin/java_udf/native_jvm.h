@@ -1,27 +1,63 @@
-#ifndef _NATIVE_JVM_H_
-#define _NATIVE_JVM_H_
+/* Copyright (C) 2007 MySQL AB
+   Copyright (c) 2026 Antony T Curtis
 
-#include "jvm_interface.h"
-#include "java_context.h"
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA */
+
+#ifndef NATIVE_JVM_INCLUDED
+#define NATIVE_JVM_INCLUDED
+
 #include <jni.h>
 
-class Native_jvm : public Jvm 
+/*
+  The Java virtual machine of the process. There can be only one, and it can
+  not be started again after it has ended, so it stays until the process ends.
+*/
+
+class Native_jvm
 {
-
+  JavaVM *m_jvm;
 public:
-  Native_jvm(const char *vm_options_file);
-  ~Native_jvm();
+  Native_jvm() : m_jvm(NULL) { }
 
-  Java_context *attach();
-  void detach();
-  void destroy_jvm();
-
-private:
-  JavaVM *_jvm;
-
-  JavaVMInitArgs *new_vm_args(const char *vm_options_file);
-  int trim_right(char *str);
-  bool is_white_space(char c); 
+  /*
+    Use the virtual machine which the process has already, or start one with
+    the options of a file, one in each line. Returns true for an error, which
+    is written to message.
+  */
+  bool start(const char *library, const char *options_file, char *message,
+             size_t message_size);
+  bool is_running() const { return m_jvm != NULL; }
+  JavaVM *vm() const { return m_jvm; }
 };
 
-#endif //_NATIVE_JVM_H_
+
+/*
+  Makes the current thread known to the virtual machine, as long as the object
+  exists. Not longer, because the virtual machine protects pages at the end of
+  the stack of such a thread, where the server may want to go.
+*/
+
+class Java_thread
+{
+  JavaVM *m_jvm;
+  JNIEnv *m_env;
+  bool m_attached;
+public:
+  explicit Java_thread(const Native_jvm &jvm);
+  ~Java_thread();
+  /* NULL if it was not possible, for example with too little stack left */
+  JNIEnv *env() const { return m_env; }
+};
+
+#endif /* NATIVE_JVM_INCLUDED */

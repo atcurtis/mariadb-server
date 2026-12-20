@@ -15,9 +15,11 @@ CREATE FUNCTION test.PigLatin(source TEXT) RETURNS TEXT
 SELECT test.PigLatin("Hello World") FROM DUAL;
 SELECT test.PigLatin("A simple test of Java user defined functions") AS foo;
 
+--disable_ps2_protocol
 SET @testvar="A big test. We make a big string to pass into Java!";
 SELECT benchmark(100, @testvar:= test.PigLatin(concat("Simple iterative test, ", @testvar)));
 SELECT LENGTH(@testvar);
+--enable_ps2_protocol
 
 DROP FUNCTION test.PigLatin;
 

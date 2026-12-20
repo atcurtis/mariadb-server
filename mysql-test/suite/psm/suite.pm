@@ -9,10 +9,18 @@ $ENV{PSMPERL_PLUGIN_OPT} = '--plugin-maturity=experimental';
 $ENV{PSMPERL_PLUGIN_DIR} = join ':', grep { -d }
   $source, "$::plugindir/perl", "$::glob_mysql_test_dir/suite/psm/perl";
 
+# The Java language, with its jars where they were built or installed
+$ENV{PSMJAVA_PLUGIN} = $ENV{PSM_JAVA_SO} || '';
+$ENV{PSMJAVA_PLUGIN_OPT} = '--plugin-maturity=experimental';
+($ENV{PSMJAVA_PLUGIN_DIR}) = grep { -d }
+  "$::bindir/plugin/java_udf", "$::plugindir/java";
+
 sub skip_combinations {
   my %skip;
   $skip{'include/have_psmperl_plugin.inc'} = 'Needs the psm_perl plugin'
     unless $ENV{PSM_PERL_SO};
+  $skip{'include/have_psmjava_plugin.inc'} = 'Needs the psm_java plugin'
+    unless $ENV{PSM_JAVA_SO};
   %skip;
 }
 
