@@ -30,6 +30,13 @@ SELECT j_failChecked(2);
 ERROR HY000: Java: java.io.IOException: number 2
 SELECT j_failError(3);
 ERROR HY000: Java: java.lang.AssertionError: number 3
+SELECT j_failText(0);
+ERROR HY000: Java: java.lang.IllegalStateException
+SELECT j_failText(1);
+ERROR HY000: Java: java.lang.IllegalStateException:
+SELECT j_failText(2);
+ERROR HY000: Java: java.lang.IllegalStateException: line 1
+line 2 € %s
 SELECT j_same(1);
 j_same(1)
 1
@@ -116,6 +123,22 @@ ERROR 70100: Query was interrupted: execution time limit 0.5 sec exceeded
 SELECT j_same(1);
 j_same(1)
 1
+# A class which starts slowly does not stop other routines
+CREATE FUNCTION j_slowStart(a INT) RETURNS INT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest$SlowStart.same';
+SELECT j_slowStart(1);
+connection default;
+CREATE FUNCTION j_other(a INT) RETURNS INT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmNames$Nested.same';
+SELECT j_same(1), j_other(1);
+j_same(1)	j_other(1)
+1	1
+still_starting
+1
+connection con1;
+ERROR 70100: Query execution was interrupted
+DROP FUNCTION j_slowStart;
+DROP FUNCTION j_other;
 # The whole connection
 SELECT j_loop(2);
 connection default;

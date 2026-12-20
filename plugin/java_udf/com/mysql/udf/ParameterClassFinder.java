@@ -26,7 +26,7 @@ public class ParameterClassFinder {
         try {
             return Class.forName(type);
         } catch (ClassNotFoundException e) {
-            throw new UDFException(e);
+            throw new UDFException("The class path has no class " + type);
         }
     }
 }

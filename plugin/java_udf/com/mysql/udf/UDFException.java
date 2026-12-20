@@ -26,7 +26,9 @@ public class UDFException extends RuntimeException {
      */
     public static String describe(Throwable t) {
         while (t.getCause() != null
-                && (t instanceof UDFException || t instanceof InvocationTargetException)) {
+                && (t instanceof UDFException
+                        || t instanceof InvocationTargetException
+                        || t instanceof ExceptionInInitializerError)) {
             t = t.getCause();
         }
         return t instanceof UDFException ? t.getMessage() : t.toString();

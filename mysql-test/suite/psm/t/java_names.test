@@ -1,0 +1,75 @@
+--source include/have_psmjava_plugin.inc
+
+# The second error of a class whose static initialiser failed is another one
+--disable_ps2_protocol
+
+--echo #
+--echo # EXTERNAL NAME of a routine in Java
+--echo #
+--disable_query_log
+let $n= 1;
+while ($n <= 27)
+{
+  let $name= `SELECT REPLACE(ELT($n,
+    'PsmNames.over()', 'PsmNames.over(int)', 'PsmNames.over',
+    'PsmNames.over(int,int)', 'PsmNames.over( int , java.lang.String )',
+    'PsmNames.over(int, int, int)', 'PsmNames.over(int, long)',
+    'PsmNames.instance', 'PsmNames.missing', 'PsmNames.notPublic',
+    'PsmNames.isPrivate', 'PsmNames.field', 'PsmNames#Nested.same',
+    'PsmNames#NotPublic.same', 'PsmNames#NoDefault.same',
+    'PsmNames#Throws.same', 'PsmNames#ThrowsStatic.same',
+    'PsmNames#Abstract.same', 'PsmNames#Bridge.compareTo',
+    'PsmNames#Inherits.same', 'PsmNames#Inherits.same(int)',
+    'no.such.Thing.same', 'PsmNames', 'PsmNames.', 'PsmNames.over(int',
+    'PsmNames.over(no.such.Thing)', 'some.jar:PsmNames.over'), '#', CHAR(36))`;
+  let $count= 0;
+  while ($count <= 3)
+  {
+    let $parameters= `SELECT ELT($count + 1, '', 'a INT', 'a INT, b INT', 'a INT, b INT, c INT')`;
+    let $arguments= `SELECT ELT($count + 1, '', '1', '1, 2', '1, 2, 3')`;
+    # Most names only with one parameter
+    let $use= `SELECT $count = 1 OR $n <= 7`;
+    if ($use)
+    {
+      eval CREATE FUNCTION f($parameters) RETURNS TEXT NO SQL
+        LANGUAGE Java EXTERNAL NAME '$name';
+      --echo # '$name' with $count parameters
+      --error 0,ER_ERROR_WHEN_EXECUTING_COMMAND
+      eval SELECT f($arguments) AS f;
+      if ($mysql_errno)
+      {
+        let $message= query_get_value(SHOW ERRORS, Message, 1);
+        --echo $message
+      }
+      DROP FUNCTION f;
+    }
+    inc $count;
+  }
+  inc $n;
+}
+--enable_query_log
+
+--echo # Two routines with one method name, in one statement and after each other
+CREATE FUNCTION f1(a INT) RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmNames.over';
+CREATE FUNCTION f3(a INT, b INT, c INT) RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmNames.over';
+SELECT f1(1), f3(1, 2, 3), f1(2);
+SELECT f3(1, 2, 3);
+DROP FUNCTION f1;
+DROP FUNCTION f3;
+CREATE FUNCTION f0() RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmNames.mixed';
+CREATE FUNCTION f1(a INT) RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmNames.mixed';
+SELECT f0() AS a, f1(1) AS b, f0() AS c, f1(2) AS d;
+SELECT f1(1), f0(), f1(2);
+DROP FUNCTION f0;
+DROP FUNCTION f1;
+
+--echo # SQL from Java is not possible
+CREATE FUNCTION f1(a INT) RETURNS TEXT
+  LANGUAGE Java EXTERNAL NAME 'PsmNames.over';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f1(1);
+DROP FUNCTION f1;

@@ -1,0 +1,142 @@
+#
+# EXTERNAL NAME of a routine in Java
+#
+# 'PsmNames.over()' with 0 parameters
+f
+no parameter
+# 'PsmNames.over()' with 1 parameters
+Java: The method PsmNames.over() does not have the number of parameters of the routine, 1
+# 'PsmNames.over()' with 2 parameters
+Java: The method PsmNames.over() does not have the number of parameters of the routine, 2
+# 'PsmNames.over()' with 3 parameters
+Java: The method PsmNames.over() does not have the number of parameters of the routine, 3
+# 'PsmNames.over(int)' with 0 parameters
+Java: The method PsmNames.over(int) does not have the number of parameters of the routine, 0
+# 'PsmNames.over(int)' with 1 parameters
+f
+int
+# 'PsmNames.over(int)' with 2 parameters
+Java: The method PsmNames.over(int) does not have the number of parameters of the routine, 2
+# 'PsmNames.over(int)' with 3 parameters
+Java: The method PsmNames.over(int) does not have the number of parameters of the routine, 3
+# 'PsmNames.over' with 0 parameters
+f
+no parameter
+# 'PsmNames.over' with 1 parameters
+f
+int
+# 'PsmNames.over' with 2 parameters
+Java: There is more than one method PsmNames.over with this number of parameters. The external name must have their types, as in PsmNames.over(int, int)
+# 'PsmNames.over' with 3 parameters
+f
+int, int, int
+# 'PsmNames.over(int,int)' with 0 parameters
+Java: The method PsmNames.over(int, int) does not have the number of parameters of the routine, 0
+# 'PsmNames.over(int,int)' with 1 parameters
+Java: The method PsmNames.over(int, int) does not have the number of parameters of the routine, 1
+# 'PsmNames.over(int,int)' with 2 parameters
+f
+int, int
+# 'PsmNames.over(int,int)' with 3 parameters
+Java: The method PsmNames.over(int, int) does not have the number of parameters of the routine, 3
+# 'PsmNames.over( int , java.lang.String )' with 0 parameters
+Java: The method PsmNames.over(int, java.lang.String) does not have the number of parameters of the routine, 0
+# 'PsmNames.over( int , java.lang.String )' with 1 parameters
+Java: The method PsmNames.over(int, java.lang.String) does not have the number of parameters of the routine, 1
+# 'PsmNames.over( int , java.lang.String )' with 2 parameters
+f
+int, String
+# 'PsmNames.over( int , java.lang.String )' with 3 parameters
+Java: The method PsmNames.over(int, java.lang.String) does not have the number of parameters of the routine, 3
+# 'PsmNames.over(int, int, int)' with 0 parameters
+Java: The method PsmNames.over(int, int, int) does not have the number of parameters of the routine, 0
+# 'PsmNames.over(int, int, int)' with 1 parameters
+Java: The method PsmNames.over(int, int, int) does not have the number of parameters of the routine, 1
+# 'PsmNames.over(int, int, int)' with 2 parameters
+Java: The method PsmNames.over(int, int, int) does not have the number of parameters of the routine, 2
+# 'PsmNames.over(int, int, int)' with 3 parameters
+f
+int, int, int
+# 'PsmNames.over(int, long)' with 0 parameters
+Java: There is no public method PsmNames.over(int, long)
+# 'PsmNames.over(int, long)' with 1 parameters
+Java: There is no public method PsmNames.over(int, long)
+# 'PsmNames.over(int, long)' with 2 parameters
+Java: There is no public method PsmNames.over(int, long)
+# 'PsmNames.over(int, long)' with 3 parameters
+Java: There is no public method PsmNames.over(int, long)
+# 'PsmNames.instance' with 1 parameters
+f
+11
+# 'PsmNames.missing' with 1 parameters
+Java: There is no public method PsmNames.missing
+# 'PsmNames.notPublic' with 1 parameters
+Java: There is no public method PsmNames.notPublic
+# 'PsmNames.isPrivate' with 1 parameters
+Java: There is no public method PsmNames.isPrivate
+# 'PsmNames.field' with 1 parameters
+Java: There is no public method PsmNames.field
+# 'PsmNames$Nested.same' with 1 parameters
+f
+1
+# 'PsmNames$NotPublic.same' with 1 parameters
+Java: The class PsmNames$NotPublic is not public
+# 'PsmNames$NoDefault.same' with 1 parameters
+Java: The class PsmNames$NoDefault has no public constructor without parameters
+# 'PsmNames$Throws.same' with 1 parameters
+Java: java.lang.IllegalStateException: in the constructor
+# 'PsmNames$ThrowsStatic.same' with 1 parameters
+Java: java.lang.IllegalStateException: in the class
+# 'PsmNames$Abstract.same' with 1 parameters
+Java: java.lang.InstantiationException
+# 'PsmNames$Bridge.compareTo' with 1 parameters
+f
+49
+# 'PsmNames$Inherits.same' with 1 parameters
+Java: There is more than one method PsmNames$Inherits.same with this number of parameters. The external name must have their types, as in PsmNames$Inherits.same(int)
+# 'PsmNames$Inherits.same(int)' with 1 parameters
+f
+1
+# 'no.such.Thing.same' with 1 parameters
+Java: The class path has no class no.such.Thing
+# 'PsmNames' with 1 parameters
+Java: can't parse class and method name: PsmNames
+# 'PsmNames.' with 1 parameters
+Java: can't parse class and method name: PsmNames.
+# 'PsmNames.over(int' with 1 parameters
+Java: remaining text: (int
+# 'PsmNames.over(no.such.Thing)' with 1 parameters
+Java: The class path has no class no.such.Thing
+# 'some.jar:PsmNames.over' with 1 parameters
+Java: The external name can not have a jar: some.jar:PsmNames.over
+# Two routines with one method name, in one statement and after each other
+CREATE FUNCTION f1(a INT) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmNames.over';
+CREATE FUNCTION f3(a INT, b INT, c INT) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmNames.over';
+SELECT f1(1), f3(1, 2, 3), f1(2);
+f1(1)	f3(1, 2, 3)	f1(2)
+int	int, int, int	int
+SELECT f3(1, 2, 3);
+f3(1, 2, 3)
+int, int, int
+DROP FUNCTION f1;
+DROP FUNCTION f3;
+CREATE FUNCTION f0() RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmNames.mixed';
+CREATE FUNCTION f1(a INT) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmNames.mixed';
+SELECT f0() AS a, f1(1) AS b, f0() AS c, f1(2) AS d;
+a	b	c	d
+static	instance 11	static	instance 12
+SELECT f1(1), f0(), f1(2);
+f1(1)	f0()	f1(2)
+instance 11	static	instance 12
+DROP FUNCTION f0;
+DROP FUNCTION f1;
+# SQL from Java is not possible
+CREATE FUNCTION f1(a INT) RETURNS TEXT
+LANGUAGE Java EXTERNAL NAME 'PsmNames.over';
+SELECT f1(1);
+ERROR HY000: Java: the routine must be declared NO SQL
+DROP FUNCTION f1;

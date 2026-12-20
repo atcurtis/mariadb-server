@@ -31,11 +31,26 @@ public class PsmTest {
     public static int failChecked(int a) throws Exception { throw new java.io.IOException("number " + a); }
     public static int failError(int a) { throw new AssertionError("number " + a); }
 
+    public static int failText(int a) {
+        throw new IllegalStateException(a == 0 ? null : a == 1 ? "\n" : "line 1\nline 2 \u20ac %s\n \n");
+    }
+
     /** The text of the error never comes */
     public static int failHangs(int a) {
         throw new IllegalStateException() {
             public String getMessage() { while (true) n++; }
         };
+    }
+
+    public static class SlowStart {
+        static {
+            try {
+                Thread.sleep(15000);
+            } catch (InterruptedException e) {
+                n++;
+            }
+        }
+        public static int same(int a) { return a; }
     }
 
     // Libraries use this class loader to find files and classes

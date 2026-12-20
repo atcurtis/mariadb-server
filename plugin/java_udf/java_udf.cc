@@ -74,6 +74,8 @@ static std::string get_exception(JNIEnv *env)
     else if (text && get_utf8_text(env, text, &message))
       env->ExceptionClear();
   }
+  /* The server wants no line end there */
+  message.resize(message.find_last_not_of(" \t\r\n") + 1);
   if (message.empty())
     message= "unknown error";
   return message;
@@ -245,9 +247,12 @@ static bool call_routine(JNIEnv *env, MYSQL_PSM_ROUTINE handle,
   {
     jobject invoker= env->NewObject(java.invoker, java.new_invoker,
                                     handle->descriptor, callback);
-    if (env->ExceptionCheck() || !invoker || !(handle->invoker= env->NewGlobalRef(invoker)))
+    if (env->ExceptionCheck() || !invoker)
       return true;
     env->CallVoidMethod(invoker, java.init);
+    if (env->ExceptionCheck() ||
+        !(handle->invoker= env->NewGlobalRef(invoker)))
+      return true;
   }
   else
     env->CallVoidMethod(handle->invoker, java.reset, callback);

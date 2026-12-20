@@ -12,7 +12,7 @@ public class ParsedFunction {
     private String[] arglist;
 
     public ParsedFunction(String name) {
-        String remainder = parseJarId(name);
+        String remainder = parseJarId(name.trim());
         remainder = parseClassAndMethodName(remainder);
         remainder = parseParams(remainder);
         if (remainder.length() > 0) {
@@ -42,7 +42,7 @@ public class ParsedFunction {
         }
 
         int methodIdx = classsNamePlusMethod.lastIndexOf('.');
-        if (methodIdx <= 0 || methodIdx == classsNamePlusMethod.length()) {
+        if (methodIdx <= 0 || methodIdx == classsNamePlusMethod.length() - 1) {
             String msg = "can't parse class and method name: "
                     + classsNamePlusMethod;
             throw new UDFException(msg);

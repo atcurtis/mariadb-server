@@ -14,9 +14,7 @@ public class Invoker implements Context {
         // System.err.println("JAVA: invoker <init>");
         setClassLoader();
         this.marshal = new DataMarshal(fd, callback);
-        if (!fd.isStatic()) {
-            this.instance = marshal.newInstance();
-        }
+        this.instance = marshal.newInstance();
     }
 
     /**
@@ -33,6 +31,11 @@ public class Invoker implements Context {
     public void reset(UDFCallback callback) {
         setClassLoader();
         marshal.setCallback(callback);
+        if (instance == null) {
+            /* This method may be the first one which is not static */
+            instance = marshal.newInstance();
+            init();
+        }
     }
 
     public void init() {

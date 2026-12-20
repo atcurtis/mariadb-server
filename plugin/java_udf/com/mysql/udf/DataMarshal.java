@@ -1,32 +1,50 @@
 package com.mysql.udf;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 
 public class DataMarshal {
     private UDFCallback callback;
 
-    private FunctionDescriptor fd;
+    private final FunctionDescriptor fd;
+
+    private Method method;
+
+    private Class[] argClasses;
 
     public DataMarshal(FunctionDescriptor fd, UDFCallback callback) {
-        this.callback = callback;
         this.fd = fd;
-        fd.setArgumentCount(callback.getArgumentCount());
+        setCallback(callback);
     }
 
+    /**
+     * For the next call. It can come from another routine with the same external
+     * name, which has other parameters.
+     */
     public void setCallback(UDFCallback callback) {
+        int count = callback.getArgumentCount();
+        if (method == null || (count >= 0 && count != argClasses.length)) {
+            method = fd.getMethod(count);
+            argClasses = method.getParameterTypes();
+        }
         this.callback = callback;
-        fd.setArgumentCount(callback.getArgumentCount());
     }
 
+    /** The object to call the method of, or null if the method is static. */
     public Object newInstance() {
-        return fd.newInstance();
+        return Modifier.isStatic(method.getModifiers()) ? null : fd.newInstance();
     }
 
     public Object invoke(Object instance) {
         Object value;
         Object[] callingArguments = getArgumentValues();
-        value = fd.invoke(instance, callingArguments);
+        try {
+            value = method.invoke(instance, callingArguments);
+        } catch (Exception e) {
+            throw UDFException.toRuntime(e);
+        }
         setArguments(callingArguments);
         return value;
     }
@@ -39,7 +57,7 @@ public class DataMarshal {
 
     private Object[] getArgumentValues() {
         // System.err.println("X");
-        Object[] args = new Object[fd.numberOfArguments()];
+        Object[] args = new Object[argClasses.length];
         // System.err.println("args: " + args.length);
         for (int i = 0; i < args.length; i++) {
             // System.err.println("i");
@@ -113,7 +131,7 @@ public class DataMarshal {
 
     private Object getArgument(int argIndex) {
         // System.err.println("getArgument:" + argIndex);
-        Class argClass = fd.getArgumentClass(argIndex);
+        Class argClass = argClasses[argIndex];
 
         if (isArray(argClass)) {
             return getArrayArgument(argIndex, argClass);
