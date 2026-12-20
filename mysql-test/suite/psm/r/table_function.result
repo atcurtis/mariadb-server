@@ -164,6 +164,26 @@ LANGUAGE Deep_Thought EXTERNAL NAME 'types';
 SELECT * FROM TABLE(types9()) AS s;
 ERROR HY000: Error when executing command Deep_Thought: more than one result set for a table
 DROP FUNCTION test.types9;
+# The titles are ignored unless all of them are columns of the table
+CREATE FUNCTION test.named(x TEXT, y TEXT, z TEXT)
+RETURNS TABLE(a INT, b INT, `ü` INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'named';
+SELECT * FROM TABLE(named('a', 'b', 'ü')) AS s;
+a	b	ü
+1	2	3
+SELECT * FROM TABLE(named('ü', 'A', 'B')) AS s;
+a	b	ü
+2	3	1
+SELECT * FROM TABLE(named('b', 'a', 'c')) AS s;
+a	b	ü
+1	2	3
+SELECT * FROM TABLE(named('b', 'b', 'a')) AS s;
+a	b	ü
+1	2	3
+SELECT * FROM TABLE(named('', '', '')) AS s;
+a	b	ü
+1	2	3
+DROP FUNCTION test.named;
 # There is no single result
 CREATE FUNCTION test.single() RETURNS TABLE(a TEXT) NO SQL
 LANGUAGE Deep_Thought EXTERNAL NAME 'answer';

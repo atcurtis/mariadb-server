@@ -446,6 +446,35 @@ Forty-Two
 disconnect con1;
 connection default;
 DROP USER caller@localhost;
+#
+# Unsigned columns
+#
+CREATE PROCEDURE test.unsigned1(t INT)
+DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'unsigned';
+CALL test.unsigned1(3 + 256);
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				u0	u0	8	20	20	Y	32800	0	63
+def				u1	u1	3	10	10	Y	32800	0	63
+def				u2	u2	9	8	8	Y	32800	0	63
+def				u3	u3	2	5	5	Y	32800	0	63
+def				u4	u4	1	3	3	Y	32800	0	63
+def				u5	u5	246	21	8	Y	32800	2	63
+def				u6	u6	5	0	1	Y	32800	31	63
+def				u7	u7	4	0	1	Y	32800	31	63
+def				last	last	3	10	0	Y	32800	0	63
+u0	u1	u2	u3	u4	u5	u6	u7	last
+18446744073709551615	4294967295	16777215	65535	255	12345.00	7	8	NULL
+EXECUTE IMMEDIATE 'CALL test.unsigned1(3)';
+u0	u1	u2	u3	u4	u5	u6	u7	last
+18446744073709551615	4294967295	16777215	65535	255	12345.00	7	8	NULL
+# Not for a string, a date or a blob
+CALL test.unsigned1(254 + 256);
+ERROR HY000: Error when executing command Deep_Thought: unsupported type of column
+CALL test.unsigned1(10 + 256);
+ERROR HY000: Error when executing command Deep_Thought: unsupported type of column
+CALL test.unsigned1(252 + 256);
+ERROR HY000: Error when executing command Deep_Thought: unsupported type of column
+DROP PROCEDURE test.unsigned1;
 DROP PROCEDURE test.outer1;
 DROP PROCEDURE test.fail;
 DROP PROCEDURE test.types;

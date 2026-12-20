@@ -160,6 +160,7 @@ class Psm_context: public st_mysql_psmcontext
   List<Spvar_definition> m_columns;
   List<Spvar_definition> *m_table;      // the columns of RETURNS TABLE
   uint m_described_columns;             // with row_field()
+  uint *m_column_order;         // of the values, NULL if it is the declared one
   Virtual_tmp_table *m_row;
   List<Item> m_row_items;
   uint m_next_column;
@@ -186,7 +187,7 @@ public:
               select_result *result)
    :m_instr(instr), m_spcont(thd_arg->spcont), m_result(result),
     m_result_sets(instr->m_result_sets), m_state(NO_RESULT_SET),
-    m_table(NULL), m_described_columns(0),
+    m_table(NULL), m_described_columns(0), m_column_order(NULL),
     m_row(NULL), m_next_column(0), m_strings(NULL),
     m_caller(thd_arg->psm_call), m_connections(NULL), m_db_saved(false),
     m_in_command(false),
@@ -260,6 +261,7 @@ private:
   bool add_column(const char *title, int field_type, uint size,
                   uint precision);
   bool start_table();
+  bool add_table_column(const char *title);
   bool send_columns();
   bool prepare_row();
   bool send_row();
@@ -404,7 +406,10 @@ Field *Psm_context::field_to_store(int idx)
   if (m_state == IN_ROW)
   {
     if (m_next_column < m_row->s->fields)
-      return m_row->field[m_next_column++];
+    {
+      uint column= m_next_column++;
+      return m_row->field[m_column_order ? m_column_order[column] : column];
+    }
     misuse("too many values in a row");
     return NULL;
   }
@@ -466,7 +471,7 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
     return misuse("row_field() after the first row");
   if (m_table)
     return (m_state == NO_RESULT_SET && start_table()) ||
-           !++m_described_columns;
+           add_table_column(title);
   if (m_state == NO_RESULT_SET)
   {
     if (thd->in_sub_stmt & (SUB_STMT_FUNCTION | SUB_STMT_TRIGGER))
@@ -489,6 +494,8 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
   def->field_name= Lex_ident_column(name);
   def->charset= &my_charset_bin;
 
+  bool is_unsigned= field_type & MYSQL_PSM_UNSIGNED;
+  field_type&= ~MYSQL_PSM_UNSIGNED;
   switch (field_type) {
   case MYSQL_TYPE_STRING:
   case MYSQL_TYPE_VAR_STRING:
@@ -535,6 +542,15 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
   default:
     return misuse("unsupported type of column");
   }
+  if (is_unsigned)
+  {
+    if (def->type_handler()->cmp_type() != INT_RESULT &&
+        def->type_handler()->cmp_type() != REAL_RESULT &&
+        def->type_handler()->cmp_type() != DECIMAL_RESULT)
+      return misuse("unsupported type of column");
+    def->flags|= UNSIGNED_FLAG;
+    def->set_handler(def->type_handler()->type_handler_unsigned());
+  }
 
   if (def->check(thd) || def->sp_prepare_create_field(thd, thd->mem_root) ||
       m_columns.push_back(def, thd->mem_root))
@@ -546,7 +562,7 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
 
 /*
   The result set of a table function. The columns are known, so the routine
-  can leave out row_field(). Their titles and types are ignored.
+  can leave out row_field(). Their types are ignored.
 */
 
 bool Psm_context::start_table()
@@ -555,7 +571,44 @@ bool Psm_context::start_table()
   if (!m_result_sets)
     return misuse("more than one result set for a table");
   m_described_columns= 0;
+  if (!(m_column_order= thd->alloc<uint>(m_table->elements)))
+    return true;
   m_state= COLUMNS;
+  return false;
+}
+
+
+/*
+  Rows which were made from a hash or a struct have names, but no order which
+  the routine has chosen. So if the titles are the names of the columns then
+  they tell where the values go.
+*/
+
+bool Psm_context::add_table_column(const char *title)
+{
+  const LEX_CSTRING name= { title, strlen(title) };
+  uint place= m_described_columns++, column= 0;
+
+  if (!m_column_order)
+    return false;
+  if (place < m_table->elements)
+  {
+    List_iterator_fast<Spvar_definition> it(*m_table);
+    const Spvar_definition *def;
+    while ((def= it++) && !def->field_name.streq(name))
+      column++;
+    for (uint i= 0; def && i < place; i++)
+    {
+      if (m_column_order[i] == column)
+        def= NULL;
+    }
+    if (def)
+    {
+      m_column_order[place]= column;
+      return false;
+    }
+  }
+  m_column_order= NULL;
   return false;
 }
 
@@ -566,6 +619,8 @@ bool Psm_context::send_columns()
   if (m_table && m_described_columns &&
       m_described_columns != m_table->elements)
     return misuse("wrong number of columns for the table");
+  if (!m_described_columns)
+    m_column_order= NULL;
   if (!(m_row= create_virtual_tmp_table(thd, m_table ? *m_table : m_columns)))
     return true;
   for (Field **field= m_row->field; *field; field++)

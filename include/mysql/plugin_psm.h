@@ -51,6 +51,9 @@ typedef unsigned long long MYSQL_PSM_SQL;
 struct st_mysql_time;
 struct charset_info_st;
 
+/* For row_field() */
+#define MYSQL_PSM_UNSIGNED 0x100
+
 /*
   Services for a running routine.
 
@@ -93,7 +96,17 @@ struct st_mysql_psmcallbacks
   */
   int (*param_type)(MYSQL_PSM_CONTEXT, int idx);
 
-  /* A result set: row_field() for each column, then the rows, then eof */
+  /*
+    A result set: row_field() for each column, then the rows, then eof.
+
+    The type is one of enum_field_types. MYSQL_PSM_UNSIGNED can be added to a
+    numeric one.
+
+    A function with RETURNS TABLE sends one result set, the rows of the table.
+    Its columns are declared, so row_field() can be left out and the types are
+    ignored. If all titles are names of declared columns then the values go to
+    these columns, otherwise they go to the columns in the declared order.
+  */
   int (*row_field)(MYSQL_PSM_CONTEXT, const char *title,
                    int field_type, unsigned int size, unsigned int precision);
   int (*row_prepare)(MYSQL_PSM_CONTEXT);

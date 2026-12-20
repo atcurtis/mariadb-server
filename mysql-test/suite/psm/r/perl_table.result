@@ -1,0 +1,87 @@
+SET NAMES utf8mb4;
+#
+# The same Perl sub for a procedure and for a table function
+#
+CREATE PROCEDURE rows_p(n INT) NO SQL DYNAMIC RESULT SETS 1
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::rows';
+CREATE FUNCTION rows_t(n INT) RETURNS TABLE(i INT, t VARCHAR(20)) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::rows';
+CALL rows_p(2);
+0	1
+1	row 1
+2	row 2
+SELECT * FROM TABLE(rows_t(2)) AS r;
+i	t
+1	row 1
+2	row 2
+SELECT COUNT(*) FROM TABLE(rows_t(0)) AS r;
+COUNT(*)
+0
+SELECT COUNT(*), SUM(i), MAX(t) FROM TABLE(rows_t(100000)) AS r;
+COUNT(*)	SUM(i)	MAX(t)
+100000	5000050000	row 99999
+SELECT seq, i, t FROM seq_1_to_3, TABLE(rows_t(seq)) AS r ORDER BY seq, i;
+seq	i	t
+1	1	row 1
+2	1	row 1
+2	2	row 2
+3	1	row 1
+3	2	row 2
+3	3	row 3
+DROP PROCEDURE rows_p;
+DROP FUNCTION rows_t;
+# A hash has no order, so the names of the columns are used
+CREATE FUNCTION people() RETURNS TABLE(name TEXT CHARACTER SET utf8mb4, id INT)
+NO SQL LANGUAGE Perl EXTERNAL NAME 'PsmTest::people';
+SELECT * FROM TABLE(people()) AS p;
+name	id
+Arthur	1
+Zaphod ü	2
+DROP FUNCTION people;
+CREATE FUNCTION person(n INT) RETURNS TABLE(name TEXT, id INT)
+NO SQL LANGUAGE Perl EXTERNAL NAME 'PsmTest::person';
+SELECT seq, p.* FROM seq_1_to_2, TABLE(person(seq * 10)) AS p ORDER BY seq;
+seq	name	id
+1	Ford	10
+2	Ford	20
+DROP FUNCTION person;
+# Odd results
+CREATE FUNCTION odd(a INT) RETURNS TABLE(a INT, b INT, c INT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::empty_array';
+SELECT * FROM TABLE(odd(1)) AS o;
+a	b	c
+DROP FUNCTION odd;
+CREATE FUNCTION odd(a INT) RETURNS TABLE(a INT, b INT, c INT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::empty_hash';
+SELECT * FROM TABLE(odd(1)) AS o;
+a	b	c
+DROP FUNCTION odd;
+CREATE FUNCTION odd(a INT) RETURNS TABLE(a INT, b INT, c INT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::nothing';
+SELECT * FROM TABLE(odd(1)) AS o;
+a	b	c
+DROP FUNCTION odd;
+CREATE FUNCTION odd(a INT) RETURNS TABLE(a INT, b INT, c INT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::array_of_empty';
+SELECT * FROM TABLE(odd(1)) AS o;
+a	b	c
+DROP FUNCTION odd;
+CREATE FUNCTION odd(a INT) RETURNS TABLE(a INT, b INT, c INT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::ragged';
+SELECT * FROM TABLE(odd(1)) AS o;
+a	b	c
+1	2	3
+4	NULL	NULL
+NULL	NULL	NULL
+5	NULL	NULL
+DROP FUNCTION odd;
+CREATE FUNCTION odd(a INT) RETURNS TABLE(a INT, b INT, c INT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::quarter';
+SELECT * FROM TABLE(odd(1)) AS o;
+a	b	c
+DROP FUNCTION odd;
+CREATE FUNCTION fails(a INT) RETURNS TABLE(a INT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmTest::fail';
+SELECT * FROM TABLE(fails(1)) AS o;
+ERROR HY000: Perl: it is 1
+DROP FUNCTION fails;

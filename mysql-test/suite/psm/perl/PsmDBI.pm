@@ -237,6 +237,17 @@ sub both($$)
   return { result => "here $a, there $b, " . ($c == $d ? 'same' : 'other') . ' session' };
 }
 
+# The rows of a query on another server, or here without a port
+sub fetch($$)
+{
+  my ($port, $query)= @_;
+  my $dbh= $port ?
+           DBI->connect("DBI:MariaDB:database=test;host=127.0.0.1;port=$port",
+                        'root', '', { RaiseError => 1, PrintError => 0 }) :
+           connection();
+  return $dbh->selectall_arrayref($query);
+}
+
 # Copy rows to another server, while the result here is open
 sub copy($)
 {

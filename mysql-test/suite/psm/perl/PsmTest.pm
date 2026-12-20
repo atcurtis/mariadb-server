@@ -47,6 +47,9 @@ sub quarter          { return 1 / 4; }
 sub nested_cell      { return { list => ref [1], none => undef, s => \'ref' }; }
 sub long_text        { return 'x' x $_[0]; }
 sub nothing          { return; }
+sub rows($)          { return [map { [$_, "row $_"] } 1 .. $_[0]]; }
+sub people           { return [{ name => 'Arthur', id => 1 }, { id => 2, name => "Zaphod \x{FC}" }]; }
+sub person($)        { return { name => 'Ford', id => $_[0] }; }
 sub wide_rows        { return [{ "\x{FC}" => "\x{1F42C}" }, { b => "\xFC" }]; }
 
 # The routine must not be able to use the context after, or instead of, the

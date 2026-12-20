@@ -15,6 +15,22 @@ CREATE PROCEDURE copy(port INT) DYNAMIC RESULT SETS 1
 eval CALL copy($SLAVE_MYPORT);
 SHOW WARNINGS;
 DROP PROCEDURE copy;
+
+--echo # A table function reads from the other server, but not from this one
+CREATE FUNCTION fetch1(port INT, query TEXT)
+  RETURNS TABLE(a INT, b VARCHAR(40), c TEXT) NO SQL
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::fetch';
+--disable_query_log
+eval SET @port= $SLAVE_MYPORT;
+--enable_query_log
+SELECT s.a, s.b, s.c = @port AS other, t1.b FROM
+  TABLE(fetch1(@port, 'SELECT * FROM t2')) AS s LEFT JOIN t1 ON s.a = t1.a + 1
+  ORDER BY s.a;
+--replace_regex / at .*//
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(fetch1(NULL, 'SELECT * FROM t1')) AS s;
+DROP FUNCTION fetch1;
+
 DROP TABLE t1;
 connection other;
 SELECT a, b, port = @@port FROM t2 ORDER BY a;

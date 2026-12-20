@@ -382,6 +382,26 @@ SELECT test.sleeping(0);
 DROP FUNCTION test.sleeping;
 
 --echo #
+--echo # Table functions
+--echo #
+--replace_result $url URL
+eval CREATE FUNCTION test.people(a TEXT)
+  RETURNS TABLE(name VARCHAR(20), id INT, heads INT, born DATETIME) NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.get';
+SELECT * FROM TABLE(test.people('rows')) AS p;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(test.people('row')) AS p;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(test.people('not_xml')) AS p;
+DROP FUNCTION test.people;
+--replace_result $url URL
+eval CREATE FUNCTION test.numbers(a TEXT) RETURNS TABLE(n INT) NO SQL
+  LANGUAGE XMLRPC EXTERNAL NAME '$url;test.get';
+SELECT SUM(n) FROM TABLE(test.numbers('scalars')) AS s;
+SELECT COUNT(*) FROM TABLE(test.numbers('empty_array')) AS s;
+DROP FUNCTION test.numbers;
+
+--echo #
 --echo # Another session which has used the plugin does not keep it loaded
 --echo #
 connection con2;

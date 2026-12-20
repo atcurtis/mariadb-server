@@ -14,6 +14,20 @@ DBD::MariaDB::db do failed: Duplicate entry '1' for key 'PRIMARY'	3 rows, other 
 SHOW WARNINGS;
 Level	Code	Message
 DROP PROCEDURE copy;
+# A table function reads from the other server, but not from this one
+CREATE FUNCTION fetch1(port INT, query TEXT)
+RETURNS TABLE(a INT, b VARCHAR(40), c TEXT) NO SQL
+LANGUAGE Perl EXTERNAL NAME 'PsmDBI::fetch';
+SELECT s.a, s.b, s.c = @port AS other, t1.b FROM
+TABLE(fetch1(@port, 'SELECT * FROM t2')) AS s LEFT JOIN t1 ON s.a = t1.a + 1
+ORDER BY s.a;
+a	b	other	b
+1	one	1	NULL
+2	two	1	one
+3	NULL	1	two
+SELECT * FROM TABLE(fetch1(NULL, 'SELECT * FROM t1')) AS s;
+ERROR HY000: Perl: DBI connect('database=test','',...) failed: A routine with NO SQL can not connect to its session
+DROP FUNCTION fetch1;
 DROP TABLE t1;
 connection other;
 SELECT a, b, port = @@port FROM t2 ORDER BY a;

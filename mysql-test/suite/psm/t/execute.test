@@ -242,6 +242,28 @@ disconnect con1;
 connection default;
 DROP USER caller@localhost;
 
+--echo #
+--echo # Unsigned columns
+--echo #
+CREATE PROCEDURE test.unsigned1(t INT)
+  DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'unsigned';
+--disable_ps_protocol
+--disable_cursor_protocol
+--enable_metadata
+CALL test.unsigned1(3 + 256);
+--disable_metadata
+--enable_cursor_protocol
+--enable_ps_protocol
+EXECUTE IMMEDIATE 'CALL test.unsigned1(3)';
+--echo # Not for a string, a date or a blob
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.unsigned1(254 + 256);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.unsigned1(10 + 256);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.unsigned1(252 + 256);
+DROP PROCEDURE test.unsigned1;
+
 DROP PROCEDURE test.outer1;
 DROP PROCEDURE test.fail;
 DROP PROCEDURE test.types;

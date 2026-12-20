@@ -77,6 +77,8 @@ static int test_series(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_fail_after(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_endless(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_text_rows(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_named(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_unsigned(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -99,7 +101,9 @@ static const struct
   {"series", test_series},
   {"fail_after", test_fail_after},
   {"endless", test_endless},
-  {"text_rows", test_text_rows}
+  {"text_rows", test_text_rows},
+  {"named", test_named},
+  {"unsigned", test_unsigned}
 };
 
 
@@ -899,6 +903,65 @@ static int test_text_rows(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
       return -1;
   }
   return cb->row_send_eof(context);
+}
+
+
+/* The parameters are the titles of the columns, the values are 1, 2, ... */
+static int test_named(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  const struct charset_info_st *cs;
+  const char *title;
+  size_t length;
+  unsigned int i;
+
+  for (i= 0; i < context->arg_count; i++)
+  {
+    if (!(title= cb->val_string(context, i, &length, &cs)) ||
+        cb->row_field(context, title, MYSQL_TYPE_STRING, 10, 0))
+      return -1;
+  }
+  if (cb->row_prepare(context))
+    return -1;
+  for (i= 0; i < context->arg_count; i++)
+  {
+    if (cb->store_integer(context, -1, i + 1, 0))
+      return -1;
+  }
+  return cb->row_send(context) || cb->row_send_eof(context);
+}
+
+
+/* Unsigned columns. The parameter is the type of the last one */
+static int test_unsigned(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                         MYSQL_PSM_CONTEXT context)
+{
+  static const int types[]= { MYSQL_TYPE_LONGLONG, MYSQL_TYPE_LONG,
+    MYSQL_TYPE_INT24, MYSQL_TYPE_SHORT, MYSQL_TYPE_TINY,
+    MYSQL_TYPE_NEWDECIMAL, MYSQL_TYPE_DOUBLE, MYSQL_TYPE_FLOAT };
+  static const long long values[]= { -1, 4294967295LL, 16777215, 65535, 255,
+    12345, 7, 8 };
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  char title[8];
+  unsigned int i;
+
+  for (i= 0; i < array_elements(types); i++)
+  {
+    snprintf(title, sizeof(title), "u%u", i);
+    if (cb->row_field(context, title, types[i] | MYSQL_PSM_UNSIGNED, 20, 2))
+      return -1;
+  }
+  if (cb->row_field(context, "last", (int) cb->val_integer(context, 0), 0, 0) ||
+      cb->row_prepare(context))
+    return -1;
+  for (i= 0; i < array_elements(types); i++)
+  {
+    if (cb->store_integer(context, -1, values[i], 1))
+      return -1;
+  }
+  return cb->store_null(context, -1) || cb->row_send(context) ||
+         cb->row_send_eof(context);
 }
 
 

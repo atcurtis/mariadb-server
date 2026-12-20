@@ -631,6 +631,31 @@ test.sleeping(0)
 0
 DROP FUNCTION test.sleeping;
 #
+# Table functions
+#
+CREATE FUNCTION test.people(a TEXT)
+RETURNS TABLE(name VARCHAR(20), id INT, heads INT, born DATETIME) NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.get';
+SELECT * FROM TABLE(test.people('rows')) AS p;
+name	id	heads	born
+Arthur	1	NULL	1979-10-12 13:14:15
+Zaphod ü	2	2	NULL
+NULL	NULL	NULL	NULL
+SELECT * FROM TABLE(test.people('row')) AS p;
+ERROR HY000: Error when executing command XMLRPC: wrong number of columns for the table
+SELECT * FROM TABLE(test.people('not_xml')) AS p;
+ERROR HY000: Error when executing command XMLRPC: not valid XML: Start tag expected, '<' not found
+DROP FUNCTION test.people;
+CREATE FUNCTION test.numbers(a TEXT) RETURNS TABLE(n INT) NO SQL
+LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.get';
+SELECT SUM(n) FROM TABLE(test.numbers('scalars')) AS s;
+SUM(n)
+6
+SELECT COUNT(*) FROM TABLE(test.numbers('empty_array')) AS s;
+COUNT(*)
+0
+DROP FUNCTION test.numbers;
+#
 # Another session which has used the plugin does not keep it loaded
 #
 connection con2;

@@ -109,6 +109,16 @@ CREATE FUNCTION test.types9() RETURNS TABLE(s TEXT, i INT, ll BIGINT, d DOUBLE,
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 SELECT * FROM TABLE(types9()) AS s;
 DROP FUNCTION test.types9;
+--echo # The titles are ignored unless all of them are columns of the table
+CREATE FUNCTION test.named(x TEXT, y TEXT, z TEXT)
+  RETURNS TABLE(a INT, b INT, `ü` INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'named';
+SELECT * FROM TABLE(named('a', 'b', 'ü')) AS s;
+SELECT * FROM TABLE(named('ü', 'A', 'B')) AS s;
+SELECT * FROM TABLE(named('b', 'a', 'c')) AS s;
+SELECT * FROM TABLE(named('b', 'b', 'a')) AS s;
+SELECT * FROM TABLE(named('', '', '')) AS s;
+DROP FUNCTION test.named;
 --echo # There is no single result
 CREATE FUNCTION test.single() RETURNS TABLE(a TEXT) NO SQL
   LANGUAGE Deep_Thought EXTERNAL NAME 'answer';

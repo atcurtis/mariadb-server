@@ -1,0 +1,45 @@
+--source include/have_psmperl_plugin.inc
+--source include/have_sequence.inc
+SET NAMES utf8mb4;
+
+--echo #
+--echo # The same Perl sub for a procedure and for a table function
+--echo #
+CREATE PROCEDURE rows_p(n INT) NO SQL DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmTest::rows';
+CREATE FUNCTION rows_t(n INT) RETURNS TABLE(i INT, t VARCHAR(20)) NO SQL
+  LANGUAGE Perl EXTERNAL NAME 'PsmTest::rows';
+CALL rows_p(2);
+SELECT * FROM TABLE(rows_t(2)) AS r;
+SELECT COUNT(*) FROM TABLE(rows_t(0)) AS r;
+SELECT COUNT(*), SUM(i), MAX(t) FROM TABLE(rows_t(100000)) AS r;
+SELECT seq, i, t FROM seq_1_to_3, TABLE(rows_t(seq)) AS r ORDER BY seq, i;
+DROP PROCEDURE rows_p;
+DROP FUNCTION rows_t;
+
+--echo # A hash has no order, so the names of the columns are used
+CREATE FUNCTION people() RETURNS TABLE(name TEXT CHARACTER SET utf8mb4, id INT)
+  NO SQL LANGUAGE Perl EXTERNAL NAME 'PsmTest::people';
+SELECT * FROM TABLE(people()) AS p;
+DROP FUNCTION people;
+CREATE FUNCTION person(n INT) RETURNS TABLE(name TEXT, id INT)
+  NO SQL LANGUAGE Perl EXTERNAL NAME 'PsmTest::person';
+SELECT seq, p.* FROM seq_1_to_2, TABLE(person(seq * 10)) AS p ORDER BY seq;
+DROP FUNCTION person;
+
+--echo # Odd results
+let $n= 1;
+while ($n <= 6)
+{
+  let $sub= `SELECT ELT($n, 'empty_array', 'empty_hash', 'nothing', 'array_of_empty', 'ragged', 'quarter')`;
+  eval CREATE FUNCTION odd(a INT) RETURNS TABLE(a INT, b INT, c INT) NO SQL
+    LANGUAGE Perl EXTERNAL NAME 'PsmTest::$sub';
+  SELECT * FROM TABLE(odd(1)) AS o;
+  DROP FUNCTION odd;
+  inc $n;
+}
+CREATE FUNCTION fails(a INT) RETURNS TABLE(a INT) NO SQL
+  LANGUAGE Perl EXTERNAL NAME 'PsmTest::fail';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(fails(1)) AS o;
+DROP FUNCTION fails;
