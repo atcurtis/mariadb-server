@@ -674,6 +674,13 @@ bool Item_subselect::is_expensive()
       return (expensive_fl= true);
     }
 
+    List_iterator_fast<TABLE_LIST> li(sl->leaf_tables);
+    while (TABLE_LIST *tl= li++)
+    {
+      if (tl->table_function && tl->table_function->is_expensive())
+        return (expensive_fl= true);
+    }
+
     examined_rows+= cur_join->get_examined_rows();
   }
 

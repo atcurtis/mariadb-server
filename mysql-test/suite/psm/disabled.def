@@ -1,2 +1,1 @@
-plugin_psm          : WL820 port, waits for external procedures and table functions
 plugin_psm_java     : WL820 port, the Java plugin is not ported

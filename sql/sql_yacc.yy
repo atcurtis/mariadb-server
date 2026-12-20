@@ -1637,7 +1637,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 
 %type <item_list>
         expr_list opt_udf_expr_list udf_expr_list when_list when_list_opt_else
-        ident_list ident_list_arg opt_expr_list
+        ident_list ident_list_arg opt_expr_list opt_table_function_args
         opt_udf_expr_list_or_join_operator
         opt_expr_list_or_join_operator
         execute_using
@@ -12421,6 +12421,23 @@ table_function:
             Lex->json_table= 0;
             status_var_increment(thd->status_var.feature_json);
           }
+        | TABLE_SYM '('
+          {
+            push_table_function_arg_context(Lex, thd->mem_root);
+            Select->parsing_place= IN_ON;
+          }
+          sp_name opt_table_function_args ')' opt_table_alias_clause
+          {
+            Select->parsing_place= NO_MATTER;
+            if (!($$= Lex->add_psm_table_function(thd, $4, $5,
+                                                  Lex->pop_context(), $7)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+opt_table_function_args:
+          /* empty */           { $$= NULL; }
+        | '(' opt_expr_list ')' { $$= $2; }
         ;
 
 /*

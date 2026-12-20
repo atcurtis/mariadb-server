@@ -3974,6 +3974,10 @@ public:
   bool sf_return_fill_definition(const Lex_field_type_st &def);
   bool sf_return_fill_definition_row(Row_definition_list *def);
   bool sf_return_fill_definition_table(Row_definition_list *def);
+  TABLE_LIST *add_psm_table_function(THD *thd, sp_name *name,
+                                     List<Item> *args,
+                                     Name_resolution_context *context,
+                                     const LEX_CSTRING *alias);
   bool sf_return_fill_definition_rowtype_of(const Qualified_column_ident &col);
   bool sf_return_fill_definition_type_of(const Qualified_column_ident &col);
 

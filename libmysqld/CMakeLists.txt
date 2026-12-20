@@ -153,7 +153,7 @@ SET(SQL_EMBEDDED_SOURCES emb_qcache.cc libmysqld.c lib_sql.cc
            ../sql/item_vers.cc
            ../sql/opt_trace.cc
            ../sql/xa.cc
-           ../sql/json_table.cc
+           ../sql/json_table.cc ../sql/psm_table_function.cc
            ../sql/opt_histogram_json.cc
            ../sql/sp_instr.cc ../sql/sp_external.cc
            ../sql/sp_cursor.cc

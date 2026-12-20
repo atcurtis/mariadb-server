@@ -158,6 +158,8 @@ class Psm_context: public st_mysql_psmcontext
   uint m_result_sets;           // which can still be sent
   enum_state m_state;
   List<Spvar_definition> m_columns;
+  List<Spvar_definition> *m_table;      // the columns of RETURNS TABLE
+  uint m_described_columns;             // with row_field()
   Virtual_tmp_table *m_row;
   List<Item> m_row_items;
   uint m_next_column;
@@ -184,6 +186,7 @@ public:
               select_result *result)
    :m_instr(instr), m_spcont(thd_arg->spcont), m_result(result),
     m_result_sets(instr->m_result_sets), m_state(NO_RESULT_SET),
+    m_table(NULL), m_described_columns(0),
     m_row(NULL), m_next_column(0), m_strings(NULL),
     m_caller(thd_arg->psm_call), m_connections(NULL), m_db_saved(false),
     m_in_command(false),
@@ -192,8 +195,11 @@ public:
     cb= &callbacks;
     thd= thd_arg;
     arg_count= m_spcont->argument_count();
-    is_function= m_spcont->m_sp->m_handler->type() == SP_TYPE_FUNCTION;
-    no_sql= m_spcont->m_sp->daccess() == SP_NO_SQL;
+    if (m_spcont->m_sp->is_table_function())
+      m_table= m_spcont->m_sp->m_return_field_def.row_field_definitions();
+    is_function= m_spcont->m_sp->m_handler->type() == SP_TYPE_FUNCTION &&
+                 !m_table;
+    no_sql= m_spcont->m_sp->daccess() == SP_NO_SQL || m_table;
     latin1= &my_charset_latin1;
     m_read_only= m_spcont->m_sp->daccess() == SP_READS_SQL_DATA ||
                  (m_caller && m_caller->m_read_only);
@@ -253,6 +259,7 @@ private:
   Field *field_to_store(int idx);
   bool add_column(const char *title, int field_type, uint size,
                   uint precision);
+  bool start_table();
   bool send_columns();
   bool prepare_row();
   bool send_row();
@@ -457,6 +464,9 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
 {
   if (m_state != NO_RESULT_SET && m_state != COLUMNS)
     return misuse("row_field() after the first row");
+  if (m_table)
+    return (m_state == NO_RESULT_SET && start_table()) ||
+           !++m_described_columns;
   if (m_state == NO_RESULT_SET)
   {
     if (thd->in_sub_stmt & (SUB_STMT_FUNCTION | SUB_STMT_TRIGGER))
@@ -534,10 +544,29 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
 }
 
 
+/*
+  The result set of a table function. The columns are known, so the routine
+  can leave out row_field(). Their titles and types are ignored.
+*/
+
+bool Psm_context::start_table()
+{
+  DBUG_ASSERT(m_state == NO_RESULT_SET);
+  if (!m_result_sets)
+    return misuse("more than one result set for a table");
+  m_described_columns= 0;
+  m_state= COLUMNS;
+  return false;
+}
+
+
 bool Psm_context::send_columns()
 {
   DBUG_ASSERT(m_state == COLUMNS);
-  if (!(m_row= create_virtual_tmp_table(thd, m_columns)))
+  if (m_table && m_described_columns &&
+      m_described_columns != m_table->elements)
+    return misuse("wrong number of columns for the table");
+  if (!(m_row= create_virtual_tmp_table(thd, m_table ? *m_table : m_columns)))
     return true;
   for (Field **field= m_row->field; *field; field++)
   {
@@ -545,7 +574,8 @@ bool Psm_context::send_columns()
     if (!item || m_row_items.push_back(item, thd->mem_root))
       return true;
   }
-  if (m_result->send_result_set_metadata(m_row_items,
+  if (!m_table &&
+      m_result->send_result_set_metadata(m_row_items,
                                          Protocol::SEND_NUM_ROWS |
                                          Protocol::SEND_EOF))
     return true;
@@ -558,6 +588,8 @@ bool Psm_context::send_columns()
 bool Psm_context::prepare_row()
 {
   if (thd->check_killed())
+    return true;
+  if (m_table && m_state == NO_RESULT_SET && start_table())
     return true;
   if (m_state != COLUMNS && m_state != ROWS)
     return misuse("row_prepare() without columns or in a row");
@@ -584,6 +616,8 @@ bool Psm_context::send_row()
 
 bool Psm_context::send_eof()
 {
+  if (m_table && m_state == NO_RESULT_SET && start_table())
+    return true;
   if (m_state != COLUMNS && m_state != ROWS)
     return misuse("row_send_eof() without columns or in a row");
   if (m_state == COLUMNS && send_columns())
@@ -591,10 +625,13 @@ bool Psm_context::send_eof()
   if (m_result->send_eof())
     return true;
 
-  /* As after a statement of an SQL routine */
-  thd->update_server_status();
-  thd->protocol->end_statement();
-  thd->get_stmt_da()->reset_diagnostics_area();
+  if (!m_table)
+  {
+    /* As after a statement of an SQL routine */
+    thd->update_server_status();
+    thd->protocol->end_statement();
+    thd->get_stmt_da()->reset_diagnostics_area();
+  }
 
   m_row_items.empty();
   m_columns.empty();
@@ -612,7 +649,7 @@ bool Psm_context::finish(bool error)
   if (!error && !thd->is_error() && m_state != NO_RESULT_SET)
     misuse("the result set has no end");
 
-  if (m_state == ROWS || m_state == IN_ROW)
+  if (!m_table && (m_state == ROWS || m_state == IN_ROW))
   {
     /*
       A handler in a calling routine can catch the error and continue. The
@@ -1793,8 +1830,11 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
   */
   thd->set_query_id(next_query_id());
 
-  select_send result(thd);
-  Psm_context context(thd, this, &result);
+  select_send client(thd);
+  select_result *result= &client;
+  if (thd->spcont->m_sp->is_table_function())
+    result= thd->psm_rows;
+  Psm_context context(thd, this, result);
 
   if (!context.init())
   {

@@ -18,6 +18,9 @@
 
 class Open_table_context;
 
+/* For the handlers of table functions */
+handlerton *table_function_hton();
+
 /*
   Class represents the table function, the function
   that returns the table as a result so supposed to appear
@@ -59,6 +62,8 @@ public:
     */
     return !(used_tables() & ~OUTER_REF_TABLE_BIT);
   }
+  /* If the optimizer should not read it to find out a value */
+  virtual bool is_expensive() const { return false; }
   virtual void get_estimates(ha_rows *out_rows,
                              double *scan_time, double *startup_cost);
 

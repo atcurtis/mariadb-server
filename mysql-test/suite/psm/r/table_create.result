@@ -152,6 +152,12 @@ SELECT routine_name FROM information_schema.routines WHERE routine_schema = 'tes
 routine_name
 t1
 t2
+SELECT * FROM TABLE(test.t1(2, 'é')) AS s;
+i	e
+1	é
+SELECT * FROM TABLE(test.t2(2, 'straße,b')) AS s;
+i	s
+1	straße,b
 DROP FUNCTION test.t1;
 DROP FUNCTION test.t2;
 # ROW is still a value

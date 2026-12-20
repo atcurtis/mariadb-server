@@ -1,0 +1,216 @@
+--source suite/psm/include/have_deep_thought.inc
+--source include/count_sessions.inc
+SET NAMES utf8mb4;
+
+--echo #
+--echo # TABLE(f(...)) in FROM
+--echo #
+CREATE FUNCTION test.series(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.text2(c INT, x TEXT, y TEXT)
+  RETURNS TABLE(i INT, t TEXT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+CREATE FUNCTION test.answer() RETURNS TABLE(answer TEXT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+--enable_metadata
+--disable_ps_protocol
+SELECT * FROM TABLE(test.series(1, 3)) AS s;
+SELECT * FROM TABLE(test.text2(2, 'a', NULL)) t;
+--enable_ps_protocol
+--disable_metadata
+SELECT * FROM TABLE(test.answer) AS a;
+SELECT * FROM TABLE(answer()) AS a;
+SELECT s.n, n * 2 FROM TABLE(series(1, 10)) AS s WHERE s.n > 7;
+SELECT n FROM TABLE(series(1, 10)) AS s ORDER BY n DESC LIMIT 3;
+SELECT n FROM TABLE(series(1, 10)) AS s LIMIT 2, 3;
+SELECT COUNT(*), SUM(n) FROM TABLE(series(1, 100)) AS s;
+SELECT COUNT(*) FROM TABLE(series(5, 1)) AS s;
+SELECT COUNT(*) FROM TABLE(series(NULL, 1)) AS s;
+SELECT n FROM TABLE(series(1 + 1, LENGTH('abc'))) AS s;
+SELECT t, LENGTH(t) FROM TABLE(text2(2, REPEAT('x', 60000), 'grüße')) AS s
+  WHERE i = 2;
+SELECT LENGTH(t) FROM TABLE(text2(2, REPEAT('x', 60000), 'grüße')) AS s
+  ORDER BY t DESC;
+SET @a= 2;
+SELECT n FROM TABLE(series(@a, @a + 1)) AS s;
+CREATE TABLE test.copy AS SELECT * FROM TABLE(text2(2, 'a', 'b')) AS s;
+SHOW CREATE TABLE test.copy;
+INSERT INTO test.copy SELECT n, 'more' FROM TABLE(series(3, 4)) AS s;
+SELECT * FROM test.copy;
+DELETE FROM test.copy WHERE i IN (SELECT n FROM TABLE(series(2, 3)) AS s);
+UPDATE test.copy, TABLE(series(4, 9)) AS s SET t= 'changed' WHERE n = i;
+SELECT * FROM test.copy;
+DROP TABLE test.copy;
+
+--echo #
+--echo # What it is not
+--echo #
+CREATE FUNCTION test.f1(a INT) RETURNS INT RETURN a;
+CREATE FUNCTION test.f2() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE PROCEDURE test.p1() SELECT 1;
+--error ER_WRONG_USAGE
+SELECT * FROM TABLE(f1(1)) AS s;
+--error ER_WRONG_USAGE
+SELECT * FROM TABLE(f2()) AS s;
+--error ER_SP_DOES_NOT_EXIST
+SELECT * FROM TABLE(p1()) AS s;
+--error ER_SP_DOES_NOT_EXIST
+SELECT * FROM TABLE(nowhere(1)) AS s;
+--error ER_SP_DOES_NOT_EXIST
+SELECT * FROM TABLE(nowhere.series(1, 2)) AS s;
+--error ER_SP_DOES_NOT_EXIST
+SELECT * FROM TABLE(ABS(1)) AS s;
+--error ER_PARSE_ERROR
+SELECT * FROM TABLE(1) AS s;
+--error ER_JSON_TABLE_ALIAS_REQUIRED
+SELECT * FROM TABLE(series(1, 2));
+--error ER_PARSE_ERROR
+SELECT * FROM TABLE(series(1 AS a, 2 AS b)) AS s;
+--error ER_SP_WRONG_NO_OF_ARGS
+SELECT * FROM TABLE(series(1)) AS s;
+--error ER_SP_WRONG_NO_OF_ARGS
+SELECT * FROM TABLE(series) AS s;
+--error ER_SP_WRONG_NO_OF_ARGS
+SELECT * FROM TABLE(series(1, 2, 3)) AS s;
+--error ER_OPERAND_COLUMNS
+SELECT * FROM TABLE(series(1, (2, 3))) AS s;
+--error ER_BAD_FIELD_ERROR
+SELECT * FROM TABLE(series(1, n)) AS s;
+--error ER_BAD_FIELD_ERROR
+SELECT nothing FROM TABLE(series(1, 2)) AS s;
+--error ER_NON_UPDATABLE_TABLE
+UPDATE TABLE(series(1, 2)) AS s SET n= 1;
+DROP FUNCTION test.f1;
+DROP FUNCTION test.f2;
+DROP PROCEDURE test.p1;
+
+--echo #
+--echo # The rows do not fit to the declaration
+--echo #
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(text2(1, 'a', 'b')) AS s;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(text2(3, 'a', 'b')) AS s;
+CREATE FUNCTION test.nothing() RETURNS TABLE(a INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'no_result';
+SELECT * FROM TABLE(nothing()) AS s;
+SELECT COUNT(*) FROM TABLE(nothing()) AS s;
+DROP FUNCTION test.nothing;
+--echo # It describes 9 columns, then sends a second result set
+CREATE FUNCTION test.types1() RETURNS TABLE(a INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(types1()) AS s;
+DROP FUNCTION test.types1;
+CREATE FUNCTION test.types9() RETURNS TABLE(s TEXT, i INT, ll BIGINT, d DOUBLE,
+    de DECIMAL(10,2), dt DATETIME(6), dd DATE, b BLOB, t TEXT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(types9()) AS s;
+DROP FUNCTION test.types9;
+--echo # There is no single result
+CREATE FUNCTION test.single() RETURNS TABLE(a TEXT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(single()) AS s;
+DROP FUNCTION test.single;
+
+--echo #
+--echo # Conversion to the types of the columns
+--echo #
+CREATE FUNCTION test.conv1(c INT, x TEXT, y TEXT)
+  RETURNS TABLE(i BIT(3), e ENUM('a','b''c')) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+SELECT i + 0, e, e + 0 FROM TABLE(conv1(2, 'b''c', 'a')) AS s;
+--error WARN_DATA_TRUNCATED
+SELECT i + 0, e FROM TABLE(conv1(2, 'a', 'zzz')) AS s;
+DROP FUNCTION test.conv1;
+CREATE FUNCTION test.conv1(c INT, x TEXT, y TEXT)
+  RETURNS TABLE(i TINYINT, s VARCHAR(3)) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+--error ER_DATA_TOO_LONG
+SELECT * FROM TABLE(conv1(2, 'abc', 'abcd')) AS s;
+DROP FUNCTION test.conv1;
+SET @old_mode= @@sql_mode, sql_mode= '';
+CREATE FUNCTION test.conv1(c INT, x TEXT, y TEXT)
+  RETURNS TABLE(i TINYINT, s VARCHAR(3)) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+SET sql_mode= @old_mode;
+SELECT * FROM TABLE(conv1(2, 'abc', 'abcd')) AS s;
+DROP FUNCTION test.conv1;
+
+--echo #
+--echo # A failure in the middle gives no rows
+--echo #
+CREATE FUNCTION test.fail_after(n INT) RETURNS TABLE(n INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'fail_after';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(fail_after(3)) AS s;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(fail_after(0)) AS s;
+CREATE TABLE test.t1 (n INT);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+INSERT INTO test.t1 SELECT * FROM TABLE(fail_after(3)) AS s;
+SELECT * FROM test.t1;
+DROP TABLE test.t1;
+--delimiter $$
+CREATE PROCEDURE test.p1()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+  SELECT * FROM TABLE(fail_after(3)) AS s;
+  SELECT * FROM TABLE(series(1, 2)) AS s;
+END$$
+--delimiter ;
+CALL test.p1();
+DROP PROCEDURE test.p1;
+DROP FUNCTION test.fail_after;
+
+--echo #
+--echo # KILL QUERY
+--echo #
+CREATE FUNCTION test.endless() RETURNS TABLE(n INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'endless';
+let $id= `SELECT CONNECTION_ID()`;
+--connect (con1,localhost,root)
+--connection default
+--send SELECT * FROM TABLE(endless()) AS s
+--connection con1
+let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+  WHERE id = $id AND info LIKE '%endless%' AND time_ms > 50;
+--source include/wait_condition.inc
+--disable_query_log
+eval KILL QUERY $id;
+--enable_query_log
+--connection default
+--error ER_QUERY_INTERRUPTED
+--reap
+SELECT * FROM TABLE(series(1, 2)) AS s;
+--disconnect con1
+DROP FUNCTION test.endless;
+
+--echo #
+--echo # Many rows go to disk, in the same order
+--echo #
+SET @old_size= @@tmp_memory_table_size;
+SET tmp_memory_table_size= 16384;
+FLUSH STATUS;
+SELECT COUNT(*), SUM(n) FROM TABLE(series(1, 200000)) AS s;
+SELECT variable_value > 0 AS on_disk FROM information_schema.session_status
+  WHERE variable_name = 'Created_tmp_disk_tables';
+# A second execution would begin with the last value
+--disable_ps2_protocol
+SET @last= 0;
+SELECT COUNT(*) AS wrong_order
+  FROM (SELECT n, @last AS l, @last:= n FROM TABLE(series(1, 200000)) AS s) d
+  WHERE n <> l + 1;
+--enable_ps2_protocol
+SET tmp_memory_table_size= 0;
+SELECT COUNT(*), SUM(n) FROM TABLE(series(1, 1000)) AS s;
+SET tmp_memory_table_size= @old_size;
+
+DROP FUNCTION test.series;
+DROP FUNCTION test.text2;
+DROP FUNCTION test.answer;
+UNINSTALL PLUGIN Deep_Thought;
+--source include/wait_until_count_sessions.inc

@@ -133,6 +133,8 @@ SHOW CREATE FUNCTION test.t1;
 SELECT HEX(returns) LIKE CONCAT('%', HEX('ü'), '%') AS utf8 FROM mysql.proc
   WHERE db = 'test' AND name = 't1';
 SELECT routine_name FROM information_schema.routines WHERE routine_schema = 'test';
+SELECT * FROM TABLE(test.t1(2, 'é')) AS s;
+SELECT * FROM TABLE(test.t2(2, 'straße,b')) AS s;
 DROP FUNCTION test.t1;
 DROP FUNCTION test.t2;
 

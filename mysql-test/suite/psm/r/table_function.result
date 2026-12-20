@@ -1,0 +1,278 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET NAMES utf8mb4;
+#
+# TABLE(f(...)) in FROM
+#
+CREATE FUNCTION test.series(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.text2(c INT, x TEXT, y TEXT)
+RETURNS TABLE(i INT, t TEXT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+CREATE FUNCTION test.answer() RETURNS TABLE(answer TEXT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SELECT * FROM TABLE(test.series(1, 3)) AS s;
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def	*any*	table_function	s	n	n	3	11	1	Y	32768	0	63
+n
+1
+2
+3
+SELECT * FROM TABLE(test.text2(2, 'a', NULL)) t;
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def	*any*	table_function	t	i	i	3	11	1	Y	32768	0	63
+def	*any*	table_function	t	t	t	252	262140	1	Y	16	0	224
+i	t
+1	a
+2	NULL
+SELECT * FROM TABLE(test.answer) AS a;
+answer
+Forty-Two
+SELECT * FROM TABLE(answer()) AS a;
+answer
+Forty-Two
+SELECT s.n, n * 2 FROM TABLE(series(1, 10)) AS s WHERE s.n > 7;
+n	n * 2
+8	16
+9	18
+10	20
+SELECT n FROM TABLE(series(1, 10)) AS s ORDER BY n DESC LIMIT 3;
+n
+10
+9
+8
+SELECT n FROM TABLE(series(1, 10)) AS s LIMIT 2, 3;
+n
+3
+4
+5
+SELECT COUNT(*), SUM(n) FROM TABLE(series(1, 100)) AS s;
+COUNT(*)	SUM(n)
+100	5050
+SELECT COUNT(*) FROM TABLE(series(5, 1)) AS s;
+COUNT(*)
+0
+SELECT COUNT(*) FROM TABLE(series(NULL, 1)) AS s;
+COUNT(*)
+0
+SELECT n FROM TABLE(series(1 + 1, LENGTH('abc'))) AS s;
+n
+2
+3
+SELECT t, LENGTH(t) FROM TABLE(text2(2, REPEAT('x', 60000), 'grüße')) AS s
+WHERE i = 2;
+t	LENGTH(t)
+grüße	7
+SELECT LENGTH(t) FROM TABLE(text2(2, REPEAT('x', 60000), 'grüße')) AS s
+ORDER BY t DESC;
+LENGTH(t)
+60000
+7
+Warnings:
+Warning	4202	1 values were longer than max_sort_length. Sorting used only the first 1024 bytes
+SET @a= 2;
+SELECT n FROM TABLE(series(@a, @a + 1)) AS s;
+n
+2
+3
+CREATE TABLE test.copy AS SELECT * FROM TABLE(text2(2, 'a', 'b')) AS s;
+SHOW CREATE TABLE test.copy;
+Table	Create Table
+copy	CREATE TABLE `copy` (
+  `i` int(11) DEFAULT NULL,
+  `t` text DEFAULT NULL
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci
+INSERT INTO test.copy SELECT n, 'more' FROM TABLE(series(3, 4)) AS s;
+SELECT * FROM test.copy;
+i	t
+1	a
+2	b
+3	more
+4	more
+DELETE FROM test.copy WHERE i IN (SELECT n FROM TABLE(series(2, 3)) AS s);
+UPDATE test.copy, TABLE(series(4, 9)) AS s SET t= 'changed' WHERE n = i;
+SELECT * FROM test.copy;
+i	t
+1	a
+4	changed
+DROP TABLE test.copy;
+#
+# What it is not
+#
+CREATE FUNCTION test.f1(a INT) RETURNS INT RETURN a;
+CREATE FUNCTION test.f2() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE PROCEDURE test.p1() SELECT 1;
+SELECT * FROM TABLE(f1(1)) AS s;
+ERROR HY000: Incorrect usage of TABLE() and a function without RETURNS TABLE
+SELECT * FROM TABLE(f2()) AS s;
+ERROR HY000: Incorrect usage of TABLE() and a function without RETURNS TABLE
+SELECT * FROM TABLE(p1()) AS s;
+ERROR 42000: FUNCTION test.p1 does not exist
+SELECT * FROM TABLE(nowhere(1)) AS s;
+ERROR 42000: FUNCTION test.nowhere does not exist
+SELECT * FROM TABLE(nowhere.series(1, 2)) AS s;
+ERROR 42000: FUNCTION nowhere.series does not exist
+SELECT * FROM TABLE(ABS(1)) AS s;
+ERROR 42000: FUNCTION test.ABS does not exist
+SELECT * FROM TABLE(1) AS s;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '1) AS s' at line 1
+SELECT * FROM TABLE(series(1, 2));
+ERROR HY000: Every table function must have an alias.
+SELECT * FROM TABLE(series(1 AS a, 2 AS b)) AS s;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'AS a, 2 AS b)) AS s' at line 1
+SELECT * FROM TABLE(series(1)) AS s;
+ERROR 42000: Incorrect number of arguments for FUNCTION test.series; expected 2, got 1
+SELECT * FROM TABLE(series) AS s;
+ERROR 42000: Incorrect number of arguments for FUNCTION test.series; expected 2, got 0
+SELECT * FROM TABLE(series(1, 2, 3)) AS s;
+ERROR 42000: Incorrect number of arguments for FUNCTION test.series; expected 2, got 3
+SELECT * FROM TABLE(series(1, (2, 3))) AS s;
+ERROR 21000: Operand should contain 1 column(s)
+SELECT * FROM TABLE(series(1, n)) AS s;
+ERROR 42S22: Unknown column 'n' in 'FROM'
+SELECT nothing FROM TABLE(series(1, 2)) AS s;
+ERROR 42S22: Unknown column 'nothing' in 'SELECT'
+UPDATE TABLE(series(1, 2)) AS s SET n= 1;
+ERROR HY000: The target table s of the UPDATE is not updatable
+DROP FUNCTION test.f1;
+DROP FUNCTION test.f2;
+DROP PROCEDURE test.p1;
+#
+# The rows do not fit to the declaration
+#
+SELECT * FROM TABLE(text2(1, 'a', 'b')) AS s;
+ERROR HY000: Error when executing command Deep_Thought: not enough values in a row
+SELECT * FROM TABLE(text2(3, 'a', 'b')) AS s;
+ERROR HY000: Error when executing command Deep_Thought: too many values in a row
+CREATE FUNCTION test.nothing() RETURNS TABLE(a INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'no_result';
+SELECT * FROM TABLE(nothing()) AS s;
+a
+SELECT COUNT(*) FROM TABLE(nothing()) AS s;
+COUNT(*)
+0
+DROP FUNCTION test.nothing;
+# It describes 9 columns, then sends a second result set
+CREATE FUNCTION test.types1() RETURNS TABLE(a INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+SELECT * FROM TABLE(types1()) AS s;
+ERROR HY000: Error when executing command Deep_Thought: wrong number of columns for the table
+DROP FUNCTION test.types1;
+CREATE FUNCTION test.types9() RETURNS TABLE(s TEXT, i INT, ll BIGINT, d DOUBLE,
+de DECIMAL(10,2), dt DATETIME(6), dd DATE, b BLOB, t TEXT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'types';
+SELECT * FROM TABLE(types9()) AS s;
+ERROR HY000: Error when executing command Deep_Thought: more than one result set for a table
+DROP FUNCTION test.types9;
+# There is no single result
+CREATE FUNCTION test.single() RETURNS TABLE(a TEXT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT * FROM TABLE(single()) AS s;
+ERROR HY000: Error when executing command Deep_Thought: there is no result
+DROP FUNCTION test.single;
+#
+# Conversion to the types of the columns
+#
+CREATE FUNCTION test.conv1(c INT, x TEXT, y TEXT)
+RETURNS TABLE(i BIT(3), e ENUM('a','b''c')) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+SELECT i + 0, e, e + 0 FROM TABLE(conv1(2, 'b''c', 'a')) AS s;
+i + 0	e	e + 0
+1	b'c	2
+2	a	1
+SELECT i + 0, e FROM TABLE(conv1(2, 'a', 'zzz')) AS s;
+ERROR 01000: Data truncated for column 'e' at row 0
+DROP FUNCTION test.conv1;
+CREATE FUNCTION test.conv1(c INT, x TEXT, y TEXT)
+RETURNS TABLE(i TINYINT, s VARCHAR(3)) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+SELECT * FROM TABLE(conv1(2, 'abc', 'abcd')) AS s;
+ERROR 22001: Data too long for column 's' at row 0
+DROP FUNCTION test.conv1;
+SET @old_mode= @@sql_mode, sql_mode= '';
+CREATE FUNCTION test.conv1(c INT, x TEXT, y TEXT)
+RETURNS TABLE(i TINYINT, s VARCHAR(3)) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+SET sql_mode= @old_mode;
+SELECT * FROM TABLE(conv1(2, 'abc', 'abcd')) AS s;
+i	s
+1	abc
+2	abc
+Warnings:
+Warning	1265	Data truncated for column 's' at row 0
+DROP FUNCTION test.conv1;
+#
+# A failure in the middle gives no rows
+#
+CREATE FUNCTION test.fail_after(n INT) RETURNS TABLE(n INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'fail_after';
+SELECT * FROM TABLE(fail_after(3)) AS s;
+ERROR HY000: Error when executing command Deep_Thought: fail_after
+SELECT * FROM TABLE(fail_after(0)) AS s;
+ERROR HY000: Error when executing command Deep_Thought: fail_after
+CREATE TABLE test.t1 (n INT);
+INSERT INTO test.t1 SELECT * FROM TABLE(fail_after(3)) AS s;
+ERROR HY000: Error when executing command Deep_Thought: fail_after
+SELECT * FROM test.t1;
+n
+DROP TABLE test.t1;
+CREATE PROCEDURE test.p1()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'caught';
+SELECT * FROM TABLE(fail_after(3)) AS s;
+SELECT * FROM TABLE(series(1, 2)) AS s;
+END$$
+CALL test.p1();
+n
+caught
+caught
+n
+1
+2
+DROP PROCEDURE test.p1;
+DROP FUNCTION test.fail_after;
+#
+# KILL QUERY
+#
+CREATE FUNCTION test.endless() RETURNS TABLE(n INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'endless';
+connect  con1,localhost,root;
+connection default;
+SELECT * FROM TABLE(endless()) AS s;
+connection con1;
+connection default;
+ERROR 70100: Query execution was interrupted
+SELECT * FROM TABLE(series(1, 2)) AS s;
+n
+1
+2
+disconnect con1;
+DROP FUNCTION test.endless;
+#
+# Many rows go to disk, in the same order
+#
+SET @old_size= @@tmp_memory_table_size;
+SET tmp_memory_table_size= 16384;
+FLUSH STATUS;
+SELECT COUNT(*), SUM(n) FROM TABLE(series(1, 200000)) AS s;
+COUNT(*)	SUM(n)
+200000	20000100000
+SELECT variable_value > 0 AS on_disk FROM information_schema.session_status
+WHERE variable_name = 'Created_tmp_disk_tables';
+on_disk
+1
+SET @last= 0;
+SELECT COUNT(*) AS wrong_order
+FROM (SELECT n, @last AS l, @last:= n FROM TABLE(series(1, 200000)) AS s) d
+WHERE n <> l + 1;
+wrong_order
+0
+SET tmp_memory_table_size= 0;
+SELECT COUNT(*), SUM(n) FROM TABLE(series(1, 1000)) AS s;
+COUNT(*)	SUM(n)
+1000	500500
+SET tmp_memory_table_size= @old_size;
+DROP FUNCTION test.series;
+DROP FUNCTION test.text2;
+DROP FUNCTION test.answer;
+UNINSTALL PLUGIN Deep_Thought;

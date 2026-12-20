@@ -1986,8 +1986,6 @@ sp_head::execute_function(THD *thd, Item **argp, uint argcount,
 {
   ulonglong UNINIT_VAR(binlog_save_options);
   bool need_binlog_call= FALSE;
-  uint params= m_pcont->context_var_count();
-  uint default_params= m_pcont->default_context_var_count();
   uint arg_no;
   sp_rcontext *octx = thd->spcont;
   char buf[STRING_BUFFER_USUAL_SIZE];
@@ -2006,18 +2004,8 @@ sp_head::execute_function(THD *thd, Item **argp, uint argcount,
     If it is not, use my_error() to report an error, or it will not terminate
     the invoking query properly.
   */
-  if (argcount < (params - default_params) ||
-      argcount > params)
-  {
-    /*
-      Need to use my_error here, or it will not terminate the
-      invoking query properly.
-    */
-    my_error(ER_SP_WRONG_NO_OF_ARGS, MYF(0),
-             "FUNCTION", ErrConvDQName(this).ptr(),
-             m_pcont->context_var_count(), argcount);
+  if (check_argument_count(argcount))
     DBUG_RETURN(TRUE);
-  }
   /*
     Prepare arena and memroot for objects which lifetime is whole
     duration of function call (sp_rcontext, it's tables and items,
@@ -2230,6 +2218,87 @@ err_with_cleanup:
       thd->spcont == NULL && !thd->binlog_evt_union.do_union)
     thd->issue_unsafe_warnings();
 
+  DBUG_RETURN(err_status);
+}
+
+
+bool sp_head::check_argument_count(uint argcount) const
+{
+  uint params= m_pcont->context_var_count();
+  if (argcount >= params - m_pcont->default_context_var_count() &&
+      argcount <= params)
+    return false;
+  my_error(ER_SP_WRONG_NO_OF_ARGS, MYF(0), "FUNCTION",
+           ErrConvDQName(this).ptr(), params, argcount);
+  return true;
+}
+
+
+/**
+  Execute a function with RETURNS TABLE(...).
+
+  This is execute_function() without what an external NO SQL function cannot
+  need: it changes no data, so there is nothing for the binary log, and it has
+  no OUT parameters.
+
+  @param rows   where the rows go
+  @param nctx   the context of the call, to be freed by the caller
+*/
+
+bool
+sp_head::execute_table_function(THD *thd, Item **args, uint argcount,
+                                select_unit *rows, sp_rcontext **nctx,
+                                Query_arena *call_arena)
+{
+  Query_arena backup_arena;
+  sp_rcontext *octx= thd->spcont;
+  bool err_status= true;
+#ifndef NO_EMBEDDED_ACCESS_CHECKS
+  Security_context *save_security_ctx;
+#endif
+  DBUG_ENTER("sp_head::execute_table_function");
+  DBUG_ASSERT(is_table_function());
+
+  thd->set_n_backup_active_arena(call_arena, &backup_arena);
+  *nctx= rcontext_create(thd, NULL, args, argcount);
+  thd->restore_active_arena(call_arena, &backup_arena);
+  if (!*nctx)
+    DBUG_RETURN(true);
+
+  for (uint i= 0; i < argcount; i++)
+  {
+    if (bind_input_param(thd, args[i], i, octx, *nctx, true))
+      goto end;
+  }
+  (*nctx)->set_inited_param_count(argcount);
+
+#ifndef NO_EMBEDDED_ACCESS_CHECKS
+  if (set_routine_security_ctx(thd, this, &save_security_ctx))
+    goto end;
+#endif
+
+  opt_trace_disable_if_no_stored_proc_func_access(thd, this);
+  thd->spcont= *nctx;
+  thd->psm_rows= rows;
+  thd->set_n_backup_active_arena(call_arena, &backup_arena);
+  {
+    void *save_bulk_param= thd->bulk_param;
+    thd->bulk_param= nullptr;
+    MYSQL_RUN_SP(this, err_status= execute(thd, TRUE));
+    thd->bulk_param= save_bulk_param;
+  }
+  thd->restore_active_arena(call_arena, &backup_arena);
+  thd->psm_rows= NULL;
+
+#ifndef NO_EMBEDDED_ACCESS_CHECKS
+  m_security_ctx.restore_security_context(thd, save_security_ctx);
+#endif
+
+end:
+  thd->spcont= *nctx;
+  thd->spcont->expr_event_handler_not_persistent(thd,
+                                         expr_event_t::DESTRUCT_OUT_OF_SCOPE);
+  thd->spcont= octx;
   DBUG_RETURN(err_status);
 }
 

@@ -104,6 +104,8 @@ protected:
 
 /*************************************************************************/
 
+class select_unit;
+
 class sp_name : public Sql_alloc,
                 public Database_qualified_name
 {
@@ -400,6 +402,14 @@ public:
   bool
   execute_function(THD *thd, Item **args, uint argcount, Field *return_fld,
                    sp_rcontext **nctx, Query_arena *call_arena);
+
+  bool
+  execute_table_function(THD *thd, Item **args, uint argcount,
+                         select_unit *rows, sp_rcontext **nctx,
+                         Query_arena *call_arena);
+
+  /* Reports an error if a function cannot have so many arguments */
+  bool check_argument_count(uint argcount) const;
 
   bool
   execute_procedure(THD *thd, List<Item> *args);

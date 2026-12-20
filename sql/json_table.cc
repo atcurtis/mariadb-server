@@ -47,7 +47,12 @@ public:
 };
 
 
-static table_function_handlerton table_function_hton;
+static table_function_handlerton hton_for_table_functions;
+
+handlerton *table_function_hton()
+{
+  return &hton_for_table_functions.m_hton;
+}
 
 /*
   @brief
@@ -197,7 +202,7 @@ class ha_json_table: public handler
 
 public:
   ha_json_table(TABLE_SHARE *share_arg, Table_function_json_table *jt):
-    handler(&table_function_hton.m_hton, share_arg), m_jt(jt)
+    handler(table_function_hton(), share_arg), m_jt(jt)
   {
     /*
       set the mark_trx_read_write_done to avoid the

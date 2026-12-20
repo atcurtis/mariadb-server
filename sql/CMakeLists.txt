@@ -184,7 +184,7 @@ SET (SQL_SOURCE
                opt_trace.cc
                opt_trace_ddl_info.cc
                table_cache.cc encryption.cc temporary_tables.cc
-               json_table.cc
+               json_table.cc psm_table_function.cc
                proxy_protocol.cc backup.cc xa.cc
                socketpair.c socketpair.h
                opt_vcol_substitution.h

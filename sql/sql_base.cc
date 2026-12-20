@@ -3821,24 +3821,24 @@ thr_lock_type read_lock_type_for_table(THD *thd,
 
 
 /*
-  Extend the prelocking set with tables and routines used by a routine.
+  Lock a routine, so that its definition does not change.
 
   @param[in]  thd                   Thread context.
-  @param[in]  rt                    Element of prelocking set to be processed.
+  @param[in]  mdl_request           The lock of the routine.
   @param[in]  ot_ctx                Context of open_table used to recover from
                                     locking failures.
   @retval false  Success.
   @retval true   Failure (Conflicting metadata lock, OOM, other errors).
 */
-static bool
-sp_acquire_mdl(THD *thd, Sroutine_hash_entry *rt, Open_table_context *ot_ctx)
+bool
+sp_acquire_mdl(THD *thd, MDL_request *mdl_request, Open_table_context *ot_ctx)
 {
   DBUG_ENTER("sp_acquire_mdl");
   /*
     Since we acquire only shared lock on routines we don't
     need to care about global intention exclusive locks.
   */
-  DBUG_ASSERT(rt->mdl_request.type == MDL_SHARED);
+  DBUG_ASSERT(mdl_request->type == MDL_SHARED);
 
   /*
     Waiting for a conflicting metadata lock to go away may
@@ -3852,7 +3852,7 @@ sp_acquire_mdl(THD *thd, Sroutine_hash_entry *rt, Open_table_context *ot_ctx)
   MDL_deadlock_handler mdl_deadlock_handler(ot_ctx);
 
   thd->push_internal_handler(&mdl_deadlock_handler);
-  bool result= thd->mdl_context.acquire_lock(&rt->mdl_request,
+  bool result= thd->mdl_context.acquire_lock(mdl_request,
                                              ot_ctx->get_timeout());
   thd->pop_internal_handler();
 
@@ -3908,7 +3908,7 @@ open_and_process_routine(THD *thd, Query_tables_list *prelocking_ctx,
       for the first used package routine. See the package related code
       in the "case" below.
     */
-    if (sp_acquire_mdl(thd, rt, ot_ctx))
+    if (sp_acquire_mdl(thd, &rt->mdl_request, ot_ctx))
       DBUG_RETURN(TRUE);
     break;
   case MDL_key::FUNCTION:
@@ -3929,7 +3929,7 @@ open_and_process_routine(THD *thd, Query_tables_list *prelocking_ctx,
           TODO: If this is a package routine, we should not put MDL
           TODO: on the routine itself. We should put only the package MDL.
         */
-        if (sp_acquire_mdl(thd, rt, ot_ctx))
+        if (sp_acquire_mdl(thd, &rt->mdl_request, ot_ctx))
           DBUG_RETURN(TRUE);
 
         /* Ensures the routine is up-to-date and cached, if exists. */

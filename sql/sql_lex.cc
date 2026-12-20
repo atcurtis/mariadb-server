@@ -27,6 +27,7 @@
 #include <m_ctype.h>
 #include <hash.h>
 #include "sp_head.h"
+#include "psm_table_function.h"
 #include "sp_external.h"
 #include "sp.h"
 #include "sp_instr.h"                          // class sp_instr, ...
@@ -6990,6 +6991,52 @@ bool LEX::sf_return_fill_definition_table(Row_definition_list *def)
   }
   sphead->m_flags|= sp_head::IS_TABLE_FUNCTION;
   return sf_return_fill_definition_row(def);
+}
+
+
+/* TABLE(name(args)) AS alias in FROM */
+
+TABLE_LIST *LEX::add_psm_table_function(THD *thd, sp_name *name,
+                                        List<Item> *args,
+                                        Name_resolution_context *context,
+                                        const LEX_CSTRING *alias)
+{
+  const uint arg_count= args ? args->elements : 0;
+  Item **items= NULL;
+
+  if (!alias)
+  {
+    my_error(ER_JSON_TABLE_ALIAS_REQUIRED, MYF(0));
+    return NULL;
+  }
+  if (arg_count)
+  {
+    if (!(items= thd->alloc<Item*>(arg_count)))
+      return NULL;
+    List_iterator_fast<Item> it(*args);
+    for (uint i= 0; i < arg_count; i++)
+      items[i]= it++;
+  }
+
+  Table_function *function=
+    new (thd->mem_root) Table_function_psm(name, items, arg_count);
+  Table_ident *ident=
+    new (thd->mem_root) Table_ident(thd, &any_db, alias, TRUE);
+  if (!function || !ident)
+    return NULL;
+  function->set_name_resolution_context(context);
+  sp_handler_function.add_used_routine(this, thd, name);
+  safe_to_cache_query= 0;
+
+  TABLE_LIST *table=
+    current_select->add_table_to_list(thd, ident, NULL,
+                                      TL_OPTION_TABLE_FUNCTION,
+                                      thd->m_parser_state->m_yacc.m_lock_type,
+                                      thd->m_parser_state->m_yacc.m_mdl_type,
+                                      0, 0, 0);
+  if (table)
+    table->table_function= function;
+  return table;
 }
 
 

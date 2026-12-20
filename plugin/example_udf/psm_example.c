@@ -73,6 +73,10 @@ static int test_half(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_visits(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_command(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_value(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_series(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_fail_after(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_endless(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_text_rows(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -91,7 +95,11 @@ static const struct
   {"param_types", test_param_types},
   {"half", test_half},
   {"command", test_command},
-  {"value", test_value}
+  {"value", test_value},
+  {"series", test_series},
+  {"fail_after", test_fail_after},
+  {"endless", test_endless},
+  {"text_rows", test_text_rows}
 };
 
 
@@ -800,6 +808,97 @@ static int test_value(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
   return data ? cb->store_string(context, -1, (const char *) data, length,
                                  NULL) :
                 cb->store_null(context, -1);
+}
+
+
+/* Routines for RETURNS TABLE. They do not describe the columns */
+
+static int send_number(MYSQL_PSM_CONTEXT context, long long nr)
+{
+  return context->cb->row_prepare(context) ||
+         context->cb->store_integer(context, -1, nr, 0) ||
+         context->cb->row_send(context);
+}
+
+
+/* The numbers from the first parameter to the second one */
+static int test_series(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                       MYSQL_PSM_CONTEXT context)
+{
+  long long nr= context->cb->val_integer(context, 0);
+  long long to= context->cb->val_integer(context, 1);
+
+  if (context->cb->val_null(context, 0) || context->cb->val_null(context, 1))
+    return context->cb->row_send_eof(context);  /* an empty table */
+  for (; nr <= to; nr++)
+  {
+    if (send_number(context, nr))
+      return -1;
+  }
+  return context->cb->row_send_eof(context);
+}
+
+
+/* Some rows and then a failure */
+static int test_fail_after(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                           MYSQL_PSM_CONTEXT context)
+{
+  long long nr, rows= context->cb->val_integer(context, 0);
+  for (nr= 1; nr <= rows; nr++)
+  {
+    if (send_number(context, nr))
+      return -1;
+  }
+  return -1;
+}
+
+
+/* Rows until somebody stops it */
+static int test_endless(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                        MYSQL_PSM_CONTEXT context)
+{
+  while (!send_number(context, 1))
+#ifdef _WIN32
+    Sleep(1);
+#else
+    usleep(1000);
+#endif
+  return -1;
+}
+
+
+/*
+  One row for each parameter after the first one: its number, its text, and
+  the length of the text. The first parameter says how many of these columns,
+  up to 4 as the last one is repeated.
+*/
+static int test_text_rows(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                          MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  long long columns= cb->val_integer(context, 0);
+  unsigned int i;
+
+  for (i= 1; i < context->arg_count; i++)
+  {
+    const struct charset_info_st *cs;
+    const char *str;
+    size_t length= 0;
+
+    if (cb->row_prepare(context) ||
+        (columns > 0 && cb->store_integer(context, -1, i, 0)))
+      return -1;
+    str= cb->val_string(context, i, &length, &cs);
+    if (columns > 1 &&
+        (str ? cb->store_string(context, -1, str, length, cs) :
+               cb->store_null(context, -1)))
+      return -1;
+    if ((columns > 2 && cb->store_integer(context, -1, length, 0)) ||
+        (columns > 3 && cb->store_integer(context, -1, length, 0)) ||
+        cb->row_send(context))
+      return -1;
+  }
+  return cb->row_send_eof(context);
 }
 
 
