@@ -29,6 +29,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <my_global.h>
 #include <my_sys.h>
+#include <my_atomic.h>
 #include <m_string.h>
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
@@ -48,7 +49,15 @@ static MYSQL_THDVAR_ULONG(call_count,
   "Count of executions",
   NULL, NULL, 0L, 0L, ~0L, 0);
 
+struct st_session
+{
+  long long visits;
+};
+
+static MYSQL_THDVAR_OPAQUE(session, struct st_session);
+
 static long number_of_finds= 0; /* for SHOW STATUS, see below */
+static int32 open_sessions= 0;
 
 
 static int test_func_1(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -63,6 +72,7 @@ static int test_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_numbers(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_misuse(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_param_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_visits(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -168,6 +178,38 @@ static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
 {
   free(handle);
   return 0;
+}
+
+
+/* Deep_Session has one routine more */
+static int session_psm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
+                            const char *name, size_t name_length)
+{
+  if (name_length != 6 || strncasecmp(name, "visits", 6))
+    return simple_psm_find(thd, handle, name, name_length);
+  if (!(*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
+    return -1;
+  (*handle)->dispatch= test_visits;
+  return 0;
+}
+
+
+static int session_psm_execute(MYSQL_PSM_ROUTINE handle,
+                               MYSQL_PSM_CONTEXT context)
+{
+  return handle->dispatch(handle, context);
+}
+
+
+static void session_psm_close(MYSQL_THD thd)
+{
+  struct st_session *session= THDVAR(thd, session);
+  if (session)
+  {
+    THDVAR(thd, session)= NULL;
+    free(session);
+    my_atomic_add32(&open_sessions, -1);
+  }
 }
 
 
@@ -518,6 +560,22 @@ static int test_param_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 }
 
 
+/* Count the calls in this session */
+static int test_visits(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                       MYSQL_PSM_CONTEXT context)
+{
+  struct st_session *session= THDVAR(context->thd, session);
+  if (!session)
+  {
+    if (!(session= (struct st_session *) calloc(1, sizeof(*session))))
+      return -1;
+    THDVAR(context->thd, session)= session;
+    my_atomic_add32(&open_sessions, 1);
+  }
+  return context->cb->store_integer(context, -1, ++session->visits, 0);
+}
+
+
 /*
   Plugin type-specific descriptor
 */
@@ -527,7 +585,21 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version           */
   simple_psm_find,                  /* function resolution function */
   simple_psm_release,               /* function release function   */
-  simple_psm_execute                /* execute function */
+  simple_psm_execute,               /* execute function */
+  NULL                              /* close session function */
+};
+
+/*
+  The same language for a plugin which keeps something for each session
+*/
+
+static struct st_mysql_psmlanguage session_psm_descriptor=
+{
+  MariaDB_PSM_INTERFACE_VERSION,    /* interface version           */
+  session_psm_find,                 /* function resolution function */
+  simple_psm_release,               /* function release function   */
+  session_psm_execute,              /* execute function */
+  session_psm_close                 /* close session function */
 };
 
 /*
@@ -537,6 +609,12 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
 static struct st_mysql_show_var simple_status[]=
 {
   {"find_count", (char *)&number_of_finds,         SHOW_LONG},
+  {0,0,0}
+};
+
+static struct st_mysql_show_var session_status[]=
+{
+  {"open", (char *)&open_sessions,                 SHOW_INT},
   {0,0,0}
 };
 
@@ -552,6 +630,11 @@ static MYSQL_SYSVAR_STR(response, ultimate_answer,
 static struct st_mysql_sys_var* system_variables[]= {
   MYSQL_SYSVAR(call_count),
   MYSQL_SYSVAR(response),
+  NULL
+};
+
+static struct st_mysql_sys_var* session_variables[]= {
+  MYSQL_SYSVAR(session),
   NULL
 };
 
@@ -573,6 +656,21 @@ maria_declare_plugin(psm_example)
   simple_status,              /* status variables                */
   system_variables,           /* system variables                */
   "0.1",                      /* version as a string             */
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
+},
+{
+  MariaDB_PSM_PLUGIN,
+  &session_psm_descriptor,
+  "Deep_Session",
+  "MySQL AB",
+  "PSM Language Demo with data for each session",
+  PLUGIN_LICENSE_GPL,
+  simple_psm_plugin_init,
+  simple_psm_plugin_deinit,
+  0x0001,
+  session_status,
+  session_variables,
+  "0.1",
   MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 }
 maria_declare_plugin_end;

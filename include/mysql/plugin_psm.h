@@ -174,6 +174,12 @@ public:
 
   KILL does not stop a running execute(). If it can take long, it should check
   thd_killed() now and then and return non-zero.
+
+  close_session() is called at the end of each session which has called a
+  routine of this plugin, and before the session is used for another user. It
+  is the place to free what the plugin keeps for a session. Until then the
+  plugin can not be unloaded. The session can be killed already. It may be
+  NULL.
 */
 
 struct st_mysql_psmlanguage
@@ -182,7 +188,7 @@ struct st_mysql_psmlanguage
   int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
   int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
-  
+  void (*close_session)(MYSQL_THD);
 };
 
 #endif

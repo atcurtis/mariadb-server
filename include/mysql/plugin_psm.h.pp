@@ -785,4 +785,5 @@ struct st_mysql_psmlanguage
   int (*find)(THD*, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
   int (*release)(THD*, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+  void (*close_session)(THD*);
 };

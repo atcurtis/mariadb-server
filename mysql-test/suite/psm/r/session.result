@@ -1,0 +1,95 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+#
+# A language plugin is told when a session ends
+#
+CREATE FUNCTION visits() RETURNS INT LANGUAGE Deep_Session NO SQL
+EXTERNAL NAME 'visits';
+CREATE FUNCTION answer() RETURNS TEXT LANGUAGE Deep_Session NO SQL
+EXTERNAL NAME 'answer';
+SELECT visits();
+visits()
+1
+SELECT visits();
+visits()
+2
+# Each session has its own value
+connect  con1,localhost,root;
+SELECT visits();
+visits()
+1
+SELECT visits();
+visits()
+2
+SELECT visits();
+visits()
+3
+SHOW STATUS LIKE 'deep_session_open';
+Variable_name	Value
+Deep_session_open	2
+# It ends with the session
+disconnect con1;
+connection default;
+SHOW STATUS LIKE 'deep_session_open';
+Variable_name	Value
+Deep_session_open	1
+SELECT visits();
+visits()
+3
+# The next user of a connection does not get it
+change_user root,,test;
+SHOW STATUS LIKE 'deep_session_open';
+Variable_name	Value
+Deep_session_open	0
+SELECT visits();
+visits()
+1
+SHOW STATUS LIKE 'deep_session_open';
+Variable_name	Value
+Deep_session_open	0
+SELECT visits();
+visits()
+1
+# A killed session
+connect  con1,localhost,root;
+SELECT visits();
+visits()
+1
+connection default;
+KILL ID;
+SHOW STATUS LIKE 'deep_session_open';
+Variable_name	Value
+Deep_session_open	1
+connection con1;
+SELECT 1;
+Got one of the listed errors
+disconnect con1;
+# The plugin stays until the last session which used it has ended
+connect  con1,localhost,root;
+SELECT answer();
+answer()
+Forty-Two
+connection default;
+change_user root,,test;
+UNINSTALL PLUGIN Deep_Session;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+SELECT PLUGIN_STATUS FROM information_schema.PLUGINS
+WHERE PLUGIN_NAME= 'Deep_Session';
+PLUGIN_STATUS
+DELETED
+SELECT visits();
+ERROR HY000: Plugin 'Deep_Session' is not loaded
+disconnect con1;
+# Nothing is left behind for the next time
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+SELECT visits();
+visits()
+1
+DROP FUNCTION visits;
+DROP FUNCTION answer;
+UNINSTALL PLUGIN Deep_Session;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+UNINSTALL PLUGIN Deep_Thought;
+change_user root,,test;

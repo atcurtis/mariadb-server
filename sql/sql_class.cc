@@ -50,6 +50,7 @@
 #include "sp_head.h"
 #include "sp_rcontext.h"
 #include "sp_cache.h"
+#include "sp_external.h"
 #include "sql_show.h"                           // append_identifier
 #include "sql_db.h"                             // get_default_db_collation
 #include "transaction.h"
@@ -1773,6 +1774,7 @@ void THD::cleanup(void)
   else
     free_root(&user_vars_memroot, MYF(0));
   sp_caches_clear();
+  psm_close_sessions(this);
   statement_rcontext_reinit();
   auto_inc_intervals_forced.empty();
   auto_inc_intervals_in_cur_stmt_for_binlog.empty();

@@ -3087,6 +3087,8 @@ struct wait_for_commit
 };
 
 
+struct Psm_session;
+
 class Sp_caches
 {
 protected:
@@ -4659,6 +4661,8 @@ public:
   void update_all_stats();
   void update_stats(void);
   void change_user(void);
+  /* The language plugins which this session has used, see sp_external.h */
+  Psm_session *psm_sessions= nullptr;
   void cleanup(void);
   void cleanup_after_query();
   void free_connection();

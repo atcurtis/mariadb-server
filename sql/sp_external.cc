@@ -53,18 +53,32 @@ bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics)
 }
 
 
+/*
+  A language which was uninstalled can still be loaded, because a session uses
+  it. It gets no new calls.
+*/
+
+static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
+{
+  plugin_ref plugin= my_plugin_lock_by_name(thd, name, MariaDB_PSM_PLUGIN);
+  if (plugin && plugin_state(plugin) != PLUGIN_IS_READY)
+  {
+    plugin_unlock(thd, plugin);
+    plugin= NULL;
+  }
+  if (!plugin)
+    my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), name->str);
+  return plugin;
+}
+
+
 bool check_external_routine_create(THD *thd, const st_sp_chistics &chistics)
 {
   if (!chistics.is_external())
     return false;
   if (check_external_routine_access(thd, chistics))
     return true;
-  if (!my_plugin_lock_by_name(thd, &chistics.language, MariaDB_PSM_PLUGIN))
-  {
-    my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), chistics.language.str);
-    return true;
-  }
-  return false;
+  return !lock_language(thd, &chistics.language);
 }
 
 
@@ -513,6 +527,60 @@ bool Psm_context::finish(bool error)
   for the next one. So UNINSTALL PLUGIN works as soon as no routine is running.
 */
 
+/*
+  A language plugin which has to know when the session ends. Its lock keeps
+  the plugin loaded until then.
+*/
+
+struct Psm_session
+{
+  Psm_session *next;
+  plugin_ref plugin;
+};
+
+
+static bool psm_open_session(THD *thd, plugin_ref plugin)
+{
+  Psm_session *session;
+  DBUG_ENTER("psm_open_session");
+
+  for (session= thd->psm_sessions; session; session= session->next)
+  {
+    if (plugin_decl(session->plugin) == plugin_decl(plugin))
+      DBUG_RETURN(false);
+  }
+
+  if (!(session= (Psm_session *) my_malloc(PSI_INSTRUMENT_ME, sizeof(*session),
+                                           MYF(MY_WME | MY_THREAD_SPECIFIC))))
+    DBUG_RETURN(true);
+  if (!(session->plugin= plugin_lock(NULL, plugin)))
+  {
+    my_free(session);
+    DBUG_RETURN(true);
+  }
+  session->next= thd->psm_sessions;
+  thd->psm_sessions= session;
+  DBUG_RETURN(false);
+}
+
+
+/* Called when the session ends, or is reset for another user */
+
+void psm_close_sessions(THD *thd)
+{
+  DBUG_ENTER("psm_close_sessions");
+  while (Psm_session *session= thd->psm_sessions)
+  {
+    thd->psm_sessions= session->next;
+    ((const st_mysql_psmlanguage *)
+     plugin_decl(session->plugin)->info)->close_session(thd);
+    plugin_unlock(NULL, session->plugin);
+    my_free(session);
+  }
+  DBUG_VOID_RETURN;
+}
+
+
 int sp_instr_external::execute(THD *thd, uint *nextp)
 {
   plugin_ref plugin;
@@ -528,11 +596,8 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
   */
   thd->set_query_id(next_query_id());
 
-  if (!(plugin= my_plugin_lock_by_name(NULL, &m_language, MariaDB_PSM_PLUGIN)))
-  {
-    my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), m_language.str);
+  if (!(plugin= lock_language(NULL, &m_language)))
     DBUG_RETURN(-1);
-  }
   const st_mysql_psmlanguage *language=
     (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
 
@@ -540,7 +605,9 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
     select_send result(thd);
     Psm_context context(thd, this, &result);
 
-    if (!context.init())
+    if (language->close_session && psm_open_session(thd, plugin))
+      my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), m_language.str);
+    else if (!context.init())
     {
       if (language->find(thd, &routine, m_name.str, m_name.length))
         res= context.finish(true);

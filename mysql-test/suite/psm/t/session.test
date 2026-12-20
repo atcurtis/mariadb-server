@@ -1,0 +1,83 @@
+--source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
+
+--echo #
+--echo # A language plugin is told when a session ends
+--echo #
+
+CREATE FUNCTION visits() RETURNS INT LANGUAGE Deep_Session NO SQL
+  EXTERNAL NAME 'visits';
+CREATE FUNCTION answer() RETURNS TEXT LANGUAGE Deep_Session NO SQL
+  EXTERNAL NAME 'answer';
+SELECT visits();
+SELECT visits();
+
+--echo # Each session has its own value
+connect (con1,localhost,root);
+SELECT visits();
+SELECT visits();
+SELECT visits();
+SHOW STATUS LIKE 'deep_session_open';
+
+--echo # It ends with the session
+disconnect con1;
+connection default;
+let $wait_condition= SELECT variable_value = 1
+  FROM information_schema.global_status
+  WHERE variable_name = 'deep_session_open';
+--source include/wait_condition.inc
+SHOW STATUS LIKE 'deep_session_open';
+SELECT visits();
+
+--echo # The next user of a connection does not get it
+change_user root,,test;
+SHOW STATUS LIKE 'deep_session_open';
+SELECT visits();
+reset_connection;
+SHOW STATUS LIKE 'deep_session_open';
+SELECT visits();
+
+--echo # A killed session
+connect (con1,localhost,root);
+let $id= `SELECT connection_id()`;
+SELECT visits();
+connection default;
+--replace_result $id ID
+eval KILL $id;
+--source include/wait_condition.inc
+SHOW STATUS LIKE 'deep_session_open';
+connection con1;
+--error 1927,2006,2013,5014
+SELECT 1;
+disconnect con1;
+
+--echo # The plugin stays until the last session which used it has ended
+connect (con1,localhost,root);
+SELECT answer();
+connection default;
+change_user root,,test;
+UNINSTALL PLUGIN Deep_Session;
+SELECT PLUGIN_STATUS FROM information_schema.PLUGINS
+  WHERE PLUGIN_NAME= 'Deep_Session';
+--error ER_PLUGIN_IS_NOT_LOADED
+SELECT visits();
+disconnect con1;
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.PLUGINS
+  WHERE PLUGIN_NAME= 'Deep_Session';
+--source include/wait_condition.inc
+
+--echo # Nothing is left behind for the next time
+--let $install= INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO'
+--replace_regex /\.dll/.so/
+eval $install;
+SELECT visits();
+
+DROP FUNCTION visits;
+DROP FUNCTION answer;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;
+change_user root,,test;
+--source include/wait_condition.inc
+--source include/wait_until_count_sessions.inc
