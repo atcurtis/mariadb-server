@@ -1,0 +1,41 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# A routine is looked up once for each statement
+#
+CREATE FUNCTION half() RETURNS TEXT
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+CREATE FUNCTION also_half() RETURNS TEXT
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+CREATE FUNCTION echo_(a INT) RETURNS TEXT
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'echo';
+CREATE FUNCTION bad() RETURNS TEXT
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'no such routine';
+CREATE PROCEDURE many()
+BEGIN
+DECLARE i INT DEFAULT 0;
+DECLARE a TEXT;
+WHILE i < 100 DO
+SET a= half(), i= i + 1;
+END WHILE;
+END|
+SELECT half() FROM seq_1_to_1000;
+# find() was called: 1
+SELECT half(), also_half(), echo_(seq) FROM seq_1_to_1000;
+# find() was called: 2
+CALL many();
+# find() was called: 1
+EXECUTE IMMEDIATE 'SELECT half() FROM seq_1_to_10';
+# find() was called: 1
+SELECT 1;
+# find() was called: 0
+SELECT half();
+# find() was called: 1
+SELECT bad() FROM seq_1_to_10;
+# find() was called: 1
+# Nothing keeps the plugin after the statement
+DROP FUNCTION half;
+DROP FUNCTION also_half;
+DROP FUNCTION echo_;
+DROP FUNCTION bad;
+DROP PROCEDURE many;
+UNINSTALL PLUGIN Deep_Thought;

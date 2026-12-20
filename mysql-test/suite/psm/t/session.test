@@ -11,6 +11,8 @@ CREATE FUNCTION visits() RETURNS INT LANGUAGE Deep_Session NO SQL
   EXTERNAL NAME 'visits';
 CREATE FUNCTION answer() RETURNS TEXT LANGUAGE Deep_Session NO SQL
   EXTERNAL NAME 'answer';
+# The routines count their calls, and the ps2 protocol runs a SELECT twice
+--disable_ps2_protocol
 SELECT visits();
 SELECT visits();
 
@@ -81,3 +83,4 @@ UNINSTALL PLUGIN Deep_Thought;
 change_user root,,test;
 --source include/wait_condition.inc
 --source include/wait_until_count_sessions.inc
+--enable_ps2_protocol

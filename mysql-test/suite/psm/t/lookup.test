@@ -1,0 +1,79 @@
+--source suite/psm/include/have_deep_thought.inc
+--source include/have_sequence.inc
+
+--echo #
+--echo # A routine is looked up once for each statement
+--echo #
+
+CREATE FUNCTION half() RETURNS TEXT
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+CREATE FUNCTION also_half() RETURNS TEXT
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+CREATE FUNCTION echo_(a INT) RETURNS TEXT
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'echo';
+CREATE FUNCTION bad() RETURNS TEXT
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'no such routine';
+DELIMITER |;
+CREATE PROCEDURE many()
+BEGIN
+  DECLARE i INT DEFAULT 0;
+  DECLARE a TEXT;
+  WHILE i < 100 DO
+    SET a= half(), i= i + 1;
+  END WHILE;
+END|
+DELIMITER ;|
+
+let $count= SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
+  WHERE VARIABLE_NAME = 'Deep_Thought_find_count';
+
+--disable_ps2_protocol
+--disable_result_log
+let $n= 7;
+while ($n)
+{
+  if ($n == 7)
+  {
+    let $q= SELECT half() FROM seq_1_to_1000;
+  }
+  if ($n == 6)
+  {
+    let $q= SELECT half(), also_half(), echo_(seq) FROM seq_1_to_1000;
+  }
+  if ($n == 5)
+  {
+    let $q= CALL many();
+  }
+  if ($n == 4)
+  {
+    let $q= EXECUTE IMMEDIATE 'SELECT half() FROM seq_1_to_10';
+  }
+  if ($n == 3)
+  {
+    let $q= SELECT 1;
+  }
+  if ($n == 2)
+  {
+    let $q= SELECT half();
+  }
+  if ($n == 1)
+  {
+    let $q= SELECT bad() FROM seq_1_to_10;
+  }
+  let $before= `$count`;
+  --error 0,ER_ERROR_WHEN_EXECUTING_COMMAND
+  eval $q;
+  let $finds= `SELECT ($count) - $before`;
+  --echo # find() was called: $finds
+  dec $n;
+}
+--enable_result_log
+--enable_ps2_protocol
+
+--echo # Nothing keeps the plugin after the statement
+DROP FUNCTION half;
+DROP FUNCTION also_half;
+DROP FUNCTION echo_;
+DROP FUNCTION bad;
+DROP PROCEDURE many;
+UNINSTALL PLUGIN Deep_Thought;

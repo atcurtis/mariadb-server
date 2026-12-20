@@ -120,6 +120,7 @@ public:
 }; // class sp_instr_external : public sp_instr
 
 
+void psm_release_routines(THD *thd);
 void psm_close_sessions(THD *thd);
 
 bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);

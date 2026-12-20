@@ -72,6 +72,7 @@ static int test_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_numbers(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_misuse(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_param_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_half(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_visits(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
@@ -91,7 +92,8 @@ static const struct
   {"types", test_types},
   {"numbers", test_numbers},
   {"misuse", test_misuse},
-  {"param_types", test_param_types}
+  {"param_types", test_param_types},
+  {"half", test_half}
 };
 
 
@@ -557,6 +559,16 @@ static int test_param_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
       return -1;
   }
   return cb->row_send_eof(context);
+}
+
+
+/* A number as printf() writes it, which depends on the locale of the thread */
+static int test_half(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context)
+{
+  char buffer[16];
+  int length= snprintf(buffer, sizeof(buffer), "%.1f", 0.5);
+  return context->cb->store_string(context, -1, buffer, length, NULL);
 }
 
 

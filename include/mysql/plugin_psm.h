@@ -170,6 +170,10 @@ public:
 
   find() looks up the text of EXTERNAL NAME, which is in utf8mb4 and not zero
   terminated.
+  A routine is looked up at its first call in a statement and released when the
+  statement of the client ends. In between it can be executed many times, for
+  each row for example, also by different SQL routines with the same EXTERNAL
+  NAME, and while another execute() of it is running.
   Each successful find() is followed by one release(). Functions return 0 for
   success.
 

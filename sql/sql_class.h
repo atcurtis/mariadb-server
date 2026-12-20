@@ -3088,6 +3088,7 @@ struct wait_for_commit
 
 
 struct Psm_session;
+struct Psm_routine;
 
 class Sp_caches
 {
@@ -4663,6 +4664,8 @@ public:
   void change_user(void);
   /* The language plugins which this session has used, see sp_external.h */
   Psm_session *psm_sessions= nullptr;
+  /* Routines in other languages which the statement has called */
+  Psm_routine *psm_routines= nullptr;
   void cleanup(void);
   void cleanup_after_query();
   void free_connection();

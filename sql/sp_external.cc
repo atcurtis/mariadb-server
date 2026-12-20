@@ -524,11 +524,6 @@ bool Psm_context::finish(bool error)
 
 
 /*
-  The plugin is looked up for each call and is free to keep what it has loaded
-  for the next one. So UNINSTALL PLUGIN works as soon as no routine is running.
-*/
-
-/*
   A language plugin which has to know when the session ends. Its lock keeps
   the plugin loaded until then.
 */
@@ -565,11 +560,106 @@ static bool psm_open_session(THD *thd, plugin_ref plugin)
 }
 
 
+/*
+  A routine which the statement has called. It is looked up at the first call
+  and released at the end of the statement, so UNINSTALL PLUGIN works as soon
+  as no statement uses the language. This is not a part of the instruction,
+  because a sp_head can be freed before the statement ends.
+*/
+
+struct Psm_routine
+{
+  Psm_routine *next;
+  plugin_ref plugin;
+  MYSQL_PSM_ROUTINE handle;
+  LEX_CSTRING language, name;
+
+  const st_mysql_psmlanguage *descriptor() const
+  { return (const st_mysql_psmlanguage *) plugin_decl(plugin)->info; }
+};
+
+
+static bool same_text(const LEX_CSTRING &a, const LEX_CSTRING &b)
+{
+  return a.length == b.length && !memcmp(a.str, b.str, a.length);
+}
+
+
+/* Returns NULL after an error, which is not always set */
+
+static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
+                                     const LEX_CSTRING &name)
+{
+  Psm_routine *routine;
+  char *language_copy, *name_copy;
+  DBUG_ENTER("psm_find_routine");
+
+  for (routine= thd->psm_routines; routine; routine= routine->next)
+  {
+    if (same_text(routine->name, name) &&
+        same_text(routine->language, language))
+      DBUG_RETURN(routine);
+  }
+
+  if (!my_multi_malloc(PSI_INSTRUMENT_ME, MYF(MY_WME | MY_THREAD_SPECIFIC),
+                       &routine, sizeof(*routine),
+                       &language_copy, language.length + 1,
+                       &name_copy, name.length + 1, NullS))
+    DBUG_RETURN(NULL);
+  memcpy(language_copy, language.str, language.length);
+  language_copy[language.length]= 0;
+  memcpy(name_copy, name.str, name.length);
+  name_copy[name.length]= 0;
+  routine->language= { language_copy, language.length };
+  routine->name= { name_copy, name.length };
+  routine->handle= NULL;
+
+  if (!(routine->plugin= lock_language(NULL, &language)))
+    goto err;
+  if (routine->descriptor()->close_session &&
+      psm_open_session(thd, routine->plugin))
+  {
+    my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), language.str);
+    goto err_unlock;
+  }
+  if (routine->descriptor()->find(thd, &routine->handle, name.str,
+                                  name.length))
+    goto err_unlock;
+
+  routine->next= thd->psm_routines;
+  thd->psm_routines= routine;
+  DBUG_RETURN(routine);
+
+err_unlock:
+  plugin_unlock(NULL, routine->plugin);
+err:
+  my_free(routine);
+  DBUG_RETURN(NULL);
+}
+
+
+/* Called at the end of a statement of the client */
+
+void psm_release_routines(THD *thd)
+{
+  DBUG_ENTER("psm_release_routines");
+  while (Psm_routine *routine= thd->psm_routines)
+  {
+    thd->psm_routines= routine->next;
+    routine->descriptor()->release(thd, routine->handle);
+    plugin_unlock(NULL, routine->plugin);
+    my_free(routine);
+  }
+  DBUG_VOID_RETURN;
+}
+
+
 /* Called when the session ends, or is reset for another user */
 
 void psm_close_sessions(THD *thd)
 {
   DBUG_ENTER("psm_close_sessions");
+  psm_release_routines(thd);
   while (Psm_session *session= thd->psm_sessions)
   {
     thd->psm_sessions= session->next;
@@ -584,8 +674,6 @@ void psm_close_sessions(THD *thd)
 
 int sp_instr_external::execute(THD *thd, uint *nextp)
 {
-  plugin_ref plugin;
-  MYSQL_PSM_ROUTINE routine= NULL;
   bool res= true;
   DBUG_ENTER("sp_instr_external::execute");
 
@@ -597,29 +685,16 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
   */
   thd->set_query_id(next_query_id());
 
-  if (!(plugin= lock_language(NULL, &m_language)))
-    DBUG_RETURN(-1);
-  const st_mysql_psmlanguage *language=
-    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  select_send result(thd);
+  Psm_context context(thd, this, &result);
 
+  if (!context.init())
   {
-    select_send result(thd);
-    Psm_context context(thd, this, &result);
-
-    if (language->close_session && psm_open_session(thd, plugin))
-      my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), m_language.str);
-    else if (!context.init())
-    {
-      if (language->find(thd, &routine, m_name.str, m_name.length))
-        res= context.finish(true);
-      else
-      {
-        res= context.finish(language->execute(routine, &context) != 0);
-        language->release(thd, routine);
-      }
-    }
+    Psm_routine *routine= psm_find_routine(thd, m_language, m_name);
+    res= context.finish(!routine ||
+                        routine->descriptor()->execute(routine->handle,
+                                                       &context));
   }
-  plugin_unlock(NULL, plugin);
 
   DBUG_RETURN(res ? -1 : 0);
 }

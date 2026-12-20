@@ -2551,6 +2551,8 @@ void THD::cleanup_after_query()
       (not just in the end of a stored routine individual statement).
     */
     statement_rcontext_reinit();
+    if (psm_routines)
+      psm_release_routines(this);
   }
 
   /*
