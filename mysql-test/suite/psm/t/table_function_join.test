@@ -1,0 +1,211 @@
+--source include/have_sequence.inc
+--source suite/psm/include/have_deep_thought.inc
+SET NAMES utf8mb4;
+# The runs are counted
+--disable_ps2_protocol
+
+CREATE FUNCTION test.series(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.texts(c INT, x TEXT, y TEXT)
+  RETURNS TABLE(i INT, t TEXT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'text_rows';
+CREATE TABLE t10 (a INT PRIMARY KEY, b VARCHAR(10)) ENGINE=MyISAM;
+INSERT INTO t10 SELECT seq, CONCAT('b', seq) FROM seq_1_to_10;
+ANALYZE TABLE t10;
+
+# How often the last statement ran a routine
+--let $runs= SELECT @@deep_thought_call_count - @runs AS runs
+
+--echo #
+--echo # Constant arguments: one run
+--echo #
+SET @runs= @@deep_thought_call_count;
+SELECT a, n FROM t10, TABLE(series(3, 5)) AS s WHERE a = n ORDER BY a;
+eval $runs;
+SET @runs= @@deep_thought_call_count;
+SELECT STRAIGHT_JOIN COUNT(*), SUM(a * n) FROM t10, TABLE(series(1, 4)) AS s;
+eval $runs;
+--echo # ... also without a join buffer
+SET @old_level= @@join_cache_level, join_cache_level= 0;
+SET @runs= @@deep_thought_call_count;
+SELECT STRAIGHT_JOIN COUNT(*), SUM(a * n) FROM t10, TABLE(series(1, 4)) AS s;
+eval $runs;
+SET join_cache_level= @old_level;
+SET @runs= @@deep_thought_call_count;
+SELECT COUNT(*) FROM t10 WHERE a IN (SELECT n FROM TABLE(series(1, 4)) AS s);
+eval $runs;
+SET @runs= @@deep_thought_call_count;
+SELECT a, (SELECT MAX(n) FROM TABLE(series(1, 4)) AS s) AS m FROM t10
+  WHERE a < 4 ORDER BY a;
+eval $runs;
+
+--echo #
+--echo # Arguments from another table: a run for each row
+--echo #
+SET @runs= @@deep_thought_call_count;
+SELECT a, n FROM t10, TABLE(series(a, a + 1)) AS s WHERE a <= 3 ORDER BY a, n;
+eval $runs;
+SET @runs= @@deep_thought_call_count;
+SELECT COUNT(*), SUM(n) FROM t10, TABLE(series(1, a)) AS s;
+eval $runs;
+--echo # The order of the tables in the query does not matter for the optimizer
+EXPLAIN SELECT * FROM t10 AS x JOIN TABLE(series(x.a, 9)) AS s JOIN t10 AS y
+  ON y.a = s.n;
+SELECT x.a, n, y.b FROM t10 AS x JOIN TABLE(series(x.a, 9)) AS s JOIN t10 AS y
+  ON y.a = s.n WHERE x.a > 7 ORDER BY x.a, n;
+--echo # A chain
+SELECT a, s.n AS n1, t.n AS n2
+  FROM t10, TABLE(series(1, a)) AS s, TABLE(series(s.n, 2)) AS t
+  WHERE a < 3 ORDER BY a, n1, n2;
+--echo # Constant tables
+SET @runs= @@deep_thought_call_count;
+SELECT b, n FROM t10, TABLE(series(a, 10)) AS s WHERE a = 9 ORDER BY n;
+eval $runs;
+--error ER_BAD_FIELD_ERROR
+SELECT * FROM TABLE(series(1, a)) AS s, t10;
+--error ER_BAD_FIELD_ERROR
+SELECT * FROM t10 RIGHT JOIN TABLE(series(1, a)) AS s ON 1;
+--error ER_BAD_FIELD_ERROR
+SELECT * FROM TABLE(series(1, s.n)) AS s;
+
+--echo #
+--echo # RAND(): a run for each scan
+--echo #
+SET @runs= @@deep_thought_call_count;
+SET @old_level= @@join_cache_level, join_cache_level= 0;
+SELECT STRAIGHT_JOIN COUNT(*)
+  FROM t10, TABLE(series(1 + 0 * RAND(), 4)) AS s;
+eval $runs;
+SET join_cache_level= @old_level;
+
+--echo #
+--echo # Outer joins
+--echo #
+SELECT a, n FROM t10 LEFT JOIN TABLE(series(3, 5)) AS s ON a = n
+  WHERE a < 5 ORDER BY a;
+SELECT a, n FROM t10 LEFT JOIN TABLE(series(a, 2)) AS s ON 1 WHERE a < 5
+  ORDER BY a, n;
+SELECT a, n FROM t10 LEFT JOIN TABLE(series(2, 1)) AS s ON 1 WHERE a < 3
+  ORDER BY a;
+SELECT a, n FROM t10 RIGHT JOIN TABLE(series(9, 12)) AS s ON a = n ORDER BY n;
+SELECT s.n, t.n FROM TABLE(series(1, 3)) AS s
+  LEFT JOIN TABLE(series(2, 4)) AS t ON s.n = t.n ORDER BY s.n;
+
+--echo #
+--echo # Subqueries
+--echo #
+SET @runs= @@deep_thought_call_count;
+SELECT a, (SELECT SUM(n) FROM TABLE(series(1, t10.a)) AS s) AS total FROM t10
+  ORDER BY a;
+eval $runs;
+SELECT a FROM t10 WHERE EXISTS
+  (SELECT 1 FROM TABLE(series(8, t10.a)) AS s) ORDER BY a;
+SELECT a FROM t10 WHERE a IN (SELECT n * 2 FROM TABLE(series(1, t10.a)) AS s)
+  ORDER BY a;
+SELECT a FROM t10 WHERE a NOT IN (SELECT n FROM TABLE(series(2, 9)) AS s)
+  ORDER BY a;
+SELECT * FROM (SELECT n, n * n AS sq FROM TABLE(series(1, 5)) AS s) AS d
+  WHERE sq > 10 ORDER BY n;
+# Each way to make a semi-join
+let $n= 4;
+while ($n)
+{
+  let $switch= `SELECT ELT($n, 'materialization=off,firstmatch=off,loosescan=off',
+    'materialization=off', 'firstmatch=off', 'semijoin=off')`;
+  eval SET optimizer_switch= '$switch';
+  SELECT a, b FROM t10 WHERE a IN
+    (SELECT s.n FROM t10 AS i, TABLE(series(i.a, i.a + 1)) AS s WHERE i.a < 4)
+    ORDER BY a;
+  SET optimizer_switch= DEFAULT;
+  dec $n;
+}
+
+--echo #
+--echo # UNION, WITH, grouping, windows
+--echo #
+SELECT n FROM TABLE(series(1, 2)) AS s UNION ALL
+  SELECT n FROM TABLE(series(2, 3)) AS s ORDER BY n;
+SELECT n FROM TABLE(series(1, 3)) AS s INTERSECT
+  SELECT n FROM TABLE(series(2, 4)) AS s ORDER BY n;
+SET @runs= @@deep_thought_call_count;
+WITH c AS (SELECT n FROM TABLE(series(1, 3)) AS s)
+  SELECT x.n, y.n FROM c AS x, c AS y WHERE x.n < y.n ORDER BY x.n, y.n;
+eval $runs;
+WITH RECURSIVE r AS (SELECT 1 AS d, 1 AS v
+  UNION ALL
+  SELECT d + 1, s.n FROM r, TABLE(series(v, v + 1)) AS s WHERE d < 3)
+  SELECT d, v FROM r ORDER BY d, v;
+SELECT n % 3 AS g, COUNT(*), GROUP_CONCAT(n ORDER BY n) FROM
+  TABLE(series(1, 10)) AS s GROUP BY g ORDER BY g;
+SELECT n % 3 AS g, COUNT(*) FROM TABLE(series(1, 10)) AS s
+  GROUP BY g WITH ROLLUP;
+SELECT DISTINCT n DIV 4 FROM TABLE(series(1, 10)) AS s ORDER BY 1;
+SELECT n, SUM(n) OVER (ORDER BY n) AS running FROM TABLE(series(1, 5)) AS s
+  ORDER BY n;
+
+--echo #
+--echo # Sorting rows which have a BLOB, so they are read by their position
+--echo #
+SELECT i, LENGTH(t), LEFT(t, 1) FROM
+  TABLE(texts(2, REPEAT('a', 5000), REPEAT('b', 6000))) AS s ORDER BY i DESC;
+SELECT a, i, t FROM t10, TABLE(texts(2, b, CONCAT(b, '+'))) AS s WHERE a < 4
+  ORDER BY a DESC, i DESC;
+SELECT a, i, t FROM TABLE(texts(2, '1', '2')) AS s, t10 WHERE a = t
+  ORDER BY i DESC;
+
+--echo #
+--echo # EXPLAIN and ANALYZE
+--echo #
+SET @runs= @@deep_thought_call_count;
+EXPLAIN SELECT * FROM t10, TABLE(series(a, 10)) AS s;
+EXPLAIN EXTENDED SELECT * FROM t10, TABLE(series(a, 10)) AS s;
+--source include/explain-no-costs.inc
+EXPLAIN FORMAT=JSON SELECT n FROM TABLE(series(1, 10)) AS s;
+eval $runs;
+ANALYZE SELECT n FROM TABLE(series(1, 10)) AS s;
+
+--echo # Also not for a subquery which looks cheap
+SET @runs= @@deep_thought_call_count;
+EXPLAIN SELECT * FROM t10 WHERE a = (SELECT MAX(n) FROM TABLE(series(1, 2)) AS s);
+EXPLAIN SELECT * FROM t10 WHERE a = (SELECT MAX(n) FROM
+  (SELECT n FROM TABLE(series(1, 2)) AS s LIMIT 5) AS d);
+EXPLAIN SELECT * FROM t10 WHERE a = (SELECT 1 UNION SELECT n FROM TABLE(series(1, 1)) AS s);
+eval $runs;
+SELECT a FROM t10 WHERE a = (SELECT MAX(n) FROM TABLE(series(1, 2)) AS s);
+
+--echo #
+--echo # A row has the same position after the routine has run again, because
+--echo # DuplicateWeedout compares them
+--echo #
+CREATE TABLE t2 (k INT, b INT, KEY (k)) ENGINE=MyISAM;
+INSERT INTO t2 VALUES (1,1), (1,1), (2,1), (2,1), (3,2), (3,2), (3,3);
+INSERT INTO t2 SELECT 100 + seq, seq FROM seq_1_to_500;
+ANALYZE TABLE t2;
+let $query= SELECT a, n FROM t10, TABLE(series(1, a)) AS s
+  WHERE a < 4 AND n IN (SELECT t2.b FROM t2 WHERE t2.k = a) ORDER BY a, n;
+eval EXPLAIN $query;
+eval $query;
+SET tmp_memory_table_size= 0;
+eval $query;
+SET tmp_memory_table_size= DEFAULT;
+SET @old_switch= @@optimizer_switch, optimizer_switch= 'semijoin=off';
+eval $query;
+SET optimizer_switch= @old_switch;
+DROP TABLE t2;
+
+--echo #
+--echo # LIMIT ROWS EXAMINED counts the rows which the query reads, not the rows
+--echo # which the routine sends
+--echo #
+SELECT n FROM TABLE(series(1, 1000)) AS s LIMIT ROWS EXAMINED 3;
+SELECT COUNT(*) < 100 AS partial FROM t10, TABLE(series(a, 1000)) AS s
+  LIMIT ROWS EXAMINED 30;
+SELECT a FROM t10 WHERE a = (SELECT MAX(n) FROM TABLE(series(1, 50)) AS s)
+  LIMIT ROWS EXAMINED 5;
+SELECT a FROM t10 WHERE a < (SELECT MAX(n) FROM TABLE(series(a, 50)) AS s)
+  LIMIT ROWS EXAMINED 5;
+
+DROP TABLE t10;
+DROP FUNCTION test.series;
+DROP FUNCTION test.texts;
+UNINSTALL PLUGIN Deep_Thought;
