@@ -38,6 +38,27 @@ INSERT INTO t1 VALUES (test.det(7));
 --enable_ps2_protocol
 --source include/show_binlog_events.inc
 
+--echo # Table functions
+CREATE FUNCTION test.tab(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.tab_det(a INT, b INT) RETURNS TABLE(n INT)
+  DETERMINISTIC NO SQL LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+SET binlog_format= STATEMENT;
+--disable_ps2_protocol
+INSERT INTO t1 SELECT n FROM TABLE(test.tab(1, 2)) AS s;
+--echo # No warning
+INSERT INTO t1 SELECT n FROM TABLE(test.tab_det(1, 2)) AS s;
+SELECT * FROM TABLE(test.tab(1, 2)) AS s;
+SET binlog_format= MIXED;
+RESET MASTER;
+INSERT INTO t1 SELECT n FROM TABLE(test.tab(3, 4)) AS s;
+INSERT INTO t1 SELECT n FROM TABLE(test.tab_det(5, 6)) AS s;
+SELECT * FROM TABLE(test.tab(1, 2)) AS s;
+--enable_ps2_protocol
+--source include/show_binlog_events.inc
+DROP FUNCTION test.tab;
+DROP FUNCTION test.tab_det;
+
 --echo # Creating a routine is logged completely
 RESET MASTER;
 CREATE PROCEDURE test.p1() COMMENT 'x' DYNAMIC RESULT SETS 3

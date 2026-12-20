@@ -1,0 +1,78 @@
+--source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
+
+CREATE USER reader@localhost, caller@localhost;
+CREATE FUNCTION test.series(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.series_i(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+  SQL SECURITY INVOKER LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.no_table() RETURNS INT RETURN 1;
+CREATE SQL SECURITY DEFINER VIEW v_definer AS
+  SELECT * FROM TABLE(test.series(1, 2)) AS s;
+CREATE SQL SECURITY INVOKER VIEW v_invoker AS
+  SELECT * FROM TABLE(test.series(1, 2)) AS s;
+CREATE DEFINER=reader@localhost SQL SECURITY DEFINER VIEW v_reader AS
+  SELECT * FROM TABLE(test.series(1, 2)) AS s;
+GRANT SELECT, SHOW VIEW ON test.* TO reader@localhost, caller@localhost;
+GRANT EXECUTE ON FUNCTION test.series TO caller@localhost;
+GRANT EXECUTE ON FUNCTION test.series_i TO caller@localhost;
+
+--connect (reader,localhost,reader,,)
+--echo # No right to execute the function
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT * FROM TABLE(test.series(1, 2)) AS s;
+--error ER_PROCACCESS_DENIED_ERROR
+EXPLAIN SELECT * FROM TABLE(test.series(1, 2)) AS s;
+--error ER_PROCACCESS_DENIED_ERROR
+PREPARE s1 FROM 'SELECT * FROM TABLE(test.series(1, 2)) AS s';
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT 1 FROM DUAL WHERE 1 IN (SELECT n FROM TABLE(test.series(1, 2)) AS s);
+--echo # It is not told that it does not exist, or that it is another function
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT * FROM TABLE(test.no_table()) AS s;
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT * FROM TABLE(test.nowhere(1, 2)) AS s;
+--echo # ... nor the names of its columns
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT 1 FROM TABLE(test.series(1, 2)) AS s JOIN TABLE(test.series(1, 2)) AS z
+  USING (nothing);
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT 1 FROM TABLE(test.series(1, 2)) AS s JOIN TABLE(test.series(1, 2)) AS z
+  USING (n);
+SELECT * FROM test.v_definer;
+--error ER_VIEW_INVALID
+SELECT * FROM test.v_invoker;
+--error ER_VIEW_INVALID
+SELECT * FROM test.v_reader;
+
+--connect (caller,localhost,caller,,)
+SELECT * FROM TABLE(test.series(1, 2)) AS s;
+SELECT * FROM TABLE(test.series_i(1, 2)) AS s;
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT * FROM TABLE(test.nowhere(1, 2)) AS s;
+SELECT * FROM test.v_definer;
+SELECT * FROM test.v_invoker;
+--echo # The definer of the view has no right
+--error ER_VIEW_INVALID
+SELECT * FROM test.v_reader;
+PREPARE s1 FROM 'SELECT * FROM TABLE(test.series(1, 2)) AS s';
+EXECUTE s1;
+
+--connection default
+REVOKE EXECUTE ON FUNCTION test.series FROM caller@localhost;
+--connection caller
+--error ER_PROCACCESS_DENIED_ERROR
+EXECUTE s1;
+--error ER_VIEW_INVALID
+SELECT * FROM test.v_invoker;
+
+--disconnect reader
+--disconnect caller
+--connection default
+DROP VIEW v_definer, v_invoker, v_reader;
+DROP FUNCTION test.series;
+DROP FUNCTION test.series_i;
+DROP FUNCTION test.no_table;
+DROP USER reader@localhost, caller@localhost;
+UNINSTALL PLUGIN Deep_Thought;
+--source include/wait_until_count_sessions.inc

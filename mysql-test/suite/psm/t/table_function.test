@@ -1,5 +1,5 @@
---source suite/psm/include/have_deep_thought.inc
 --source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
 SET NAMES utf8mb4;
 
 --echo #

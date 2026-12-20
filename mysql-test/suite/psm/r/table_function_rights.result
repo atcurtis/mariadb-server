@@ -1,0 +1,89 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE USER reader@localhost, caller@localhost;
+CREATE FUNCTION test.series(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.series_i(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+SQL SECURITY INVOKER LANGUAGE Deep_Thought EXTERNAL NAME 'series';
+CREATE FUNCTION test.no_table() RETURNS INT RETURN 1;
+CREATE SQL SECURITY DEFINER VIEW v_definer AS
+SELECT * FROM TABLE(test.series(1, 2)) AS s;
+CREATE SQL SECURITY INVOKER VIEW v_invoker AS
+SELECT * FROM TABLE(test.series(1, 2)) AS s;
+CREATE DEFINER=reader@localhost SQL SECURITY DEFINER VIEW v_reader AS
+SELECT * FROM TABLE(test.series(1, 2)) AS s;
+GRANT SELECT, SHOW VIEW ON test.* TO reader@localhost, caller@localhost;
+GRANT EXECUTE ON FUNCTION test.series TO caller@localhost;
+GRANT EXECUTE ON FUNCTION test.series_i TO caller@localhost;
+connect  reader,localhost,reader,,;
+# No right to execute the function
+SELECT * FROM TABLE(test.series(1, 2)) AS s;
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.series'
+EXPLAIN SELECT * FROM TABLE(test.series(1, 2)) AS s;
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.series'
+PREPARE s1 FROM 'SELECT * FROM TABLE(test.series(1, 2)) AS s';
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.series'
+SELECT 1 FROM DUAL WHERE 1 IN (SELECT n FROM TABLE(test.series(1, 2)) AS s);
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.series'
+# It is not told that it does not exist, or that it is another function
+SELECT * FROM TABLE(test.no_table()) AS s;
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.no_table'
+SELECT * FROM TABLE(test.nowhere(1, 2)) AS s;
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.nowhere'
+# ... nor the names of its columns
+SELECT 1 FROM TABLE(test.series(1, 2)) AS s JOIN TABLE(test.series(1, 2)) AS z
+USING (nothing);
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.series'
+SELECT 1 FROM TABLE(test.series(1, 2)) AS s JOIN TABLE(test.series(1, 2)) AS z
+USING (n);
+ERROR 42000: execute command denied to user 'reader'@'localhost' for routine 'test.series'
+SELECT * FROM test.v_definer;
+n
+1
+2
+SELECT * FROM test.v_invoker;
+ERROR HY000: View 'test.v_invoker' references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them
+SELECT * FROM test.v_reader;
+ERROR HY000: View 'test.v_reader' references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them
+connect  caller,localhost,caller,,;
+SELECT * FROM TABLE(test.series(1, 2)) AS s;
+n
+1
+2
+SELECT * FROM TABLE(test.series_i(1, 2)) AS s;
+n
+1
+2
+SELECT * FROM TABLE(test.nowhere(1, 2)) AS s;
+ERROR 42000: execute command denied to user 'caller'@'localhost' for routine 'test.nowhere'
+SELECT * FROM test.v_definer;
+n
+1
+2
+SELECT * FROM test.v_invoker;
+n
+1
+2
+# The definer of the view has no right
+SELECT * FROM test.v_reader;
+ERROR HY000: View 'test.v_reader' references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them
+PREPARE s1 FROM 'SELECT * FROM TABLE(test.series(1, 2)) AS s';
+EXECUTE s1;
+n
+1
+2
+connection default;
+REVOKE EXECUTE ON FUNCTION test.series FROM caller@localhost;
+connection caller;
+EXECUTE s1;
+ERROR 42000: execute command denied to user 'caller'@'localhost' for routine 'test.series'
+SELECT * FROM test.v_invoker;
+ERROR HY000: View 'test.v_invoker' references invalid table(s) or column(s) or function(s) or definer/invoker of view lack rights to use them
+disconnect reader;
+disconnect caller;
+connection default;
+DROP VIEW v_definer, v_invoker, v_reader;
+DROP FUNCTION test.series;
+DROP FUNCTION test.series_i;
+DROP FUNCTION test.no_table;
+DROP USER reader@localhost, caller@localhost;
+UNINSTALL PLUGIN Deep_Thought;
