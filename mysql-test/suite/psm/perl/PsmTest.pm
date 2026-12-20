@@ -80,6 +80,126 @@ sub meet
   return 'nobody came';
 }
 
+# What could hurt the server
+sub exit_now         { exit 3; }
+sub exit_in_eval     { eval { exit 3 }; return 'still here'; }
+sub forks
+{
+  my $pid= fork;
+  die "fork: $!\n" if !defined $pid;
+  return 'the child' if !$pid;
+  waitpid $pid, 0;
+  return 'the parent';
+}
+sub child_exits
+{
+  my $pid= fork;
+  die "fork: $!\n" if !defined $pid;
+  exit 7 if !$pid;
+  waitpid $pid, 0;
+  return 'status ' . ($? >> 8);
+}
+sub endless          { my $i= 0; $i++ while 1; }
+sub endless_eval     { my $i= 0; while (1) { eval { $i++ while 1 }; } }
+sub program_name     { $0= 'x' x 5000; return length $0; }
+sub signals
+{
+  my @ignored;
+  for my $set (0, 1)
+  {
+    $SIG{TERM}= $SIG{HUP}= 'IGNORE' if $set;
+    open my $fh, '<', '/proc/self/status' or return 'same';
+    push @ignored, grep { /^Sig(Ign|Cgt)/ } <$fh>;
+  }
+  return "@ignored[0,1]" eq "@ignored[2,3]" ? 'same' : "@ignored";
+}
+sub environment      { $ENV{PSM_TEST}= 'set'; return `echo "<\$PSM_TEST>"`; }
+
+our $at_end;
+sub exit_at_end      { $at_end= bless [], 'PsmTest::ExitAtEnd'; return 1; }
+sub PsmTest::ExitAtEnd::DESTROY { exit 5; }
+
+# Errors which are objects
+sub error_dies       { die bless {}, 'PsmTest::ErrorDies'; }
+sub error_exits      { die bless {}, 'PsmTest::ErrorExits'; }
+sub error_false      { die bless {}, 'PsmTest::ErrorFalse'; }
+sub error_undef      { die bless {}, 'PsmTest::ErrorUndef'; }
+{
+  package PsmTest::ErrorDies;
+  use overload '""' => sub { die "no text\n" }, 'bool' => sub { die "no bool\n" };
+  package PsmTest::ErrorExits;
+  use overload '""' => sub { exit 4 }, 'bool' => sub { exit 4 };
+  package PsmTest::ErrorFalse;
+  use overload '""' => sub { 'the false error' }, 'bool' => sub { 0 };
+  package PsmTest::ErrorUndef;
+  use overload '""' => sub { undef }, 'bool' => sub { 1 };
+}
+
+# Each level needs the stack of the thread
+sub deep_destroy
+{
+  my ($n)= @_;
+  my $list;
+  $list= bless { next => $list }, 'PsmTest::Node' for 1..$n;
+  undef $list;
+  return 'all gone';
+}
+sub PsmTest::Node::DESTROY { my $self= shift; delete $self->{next}; }
+sub deep_text
+{
+  my ($n)= @_;
+  my $nested= 'x';
+  $nested= bless [$nested], 'PsmTest::Nested' for 1..$n;
+  return length "$nested";
+}
+{
+  package PsmTest::Nested;
+  use overload '""' => sub { my $inner= $_[0][0]; return "<$inner>" };
+}
+
+# With another thread of Perl's
+sub thread_sum
+{
+  require threads;
+  my $thread= threads->create(sub { my $sum= 0; $sum+= $_ for 1..100000; $sum });
+  return $thread->join;
+}
+sub thread_exits
+{
+  require threads;
+  threads->create(sub { exit 3 })->join;
+  return 'still here';
+}
+sub thread_is_slow
+{
+  require threads;
+  threads->create(\&run_for, 1)->join;
+  return 'still here';
+}
+sub thread_detached
+{
+  require threads;
+  threads->create(\&run_for, 1)->detach;
+  return 'detached';
+}
+sub run_for          { my $end= time + 1 + $_[0]; 1 while time < $end; }
+
+# The block of sort() is a loop of its own for each comparison
+sub long_sort
+{
+  my @sorted= sort { my ($x, $y)= ($a, $b); $x <=> $y }
+              map { $_ * 7919 % 1000003 } 1..1000000;
+  return scalar @sorted;
+}
+
+our $never;
+sub endless_at_end   { $never= bless [], 'PsmTest::EndlessAtEnd'; return 1; }
+sub PsmTest::EndlessAtEnd::DESTROY { 1 while 1; }
+
+our $forks;
+sub fork_at_end      { $forks= bless [$$], 'PsmTest::ForkAtEnd'; return 1; }
+sub PsmTest::ForkAtEnd::DESTROY { my $pid= fork; waitpid $pid, 0 if $pid; }
+
 package PsmTest::Thing;
 use overload '""' => sub { return "<$_[0]{name}>" }, fallback => 1;
 sub new { my ($class, $name)= @_; return bless { name => $name }, $class; }

@@ -1,0 +1,104 @@
+--source include/have_psmperl_plugin.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # More which must not hurt the server
+--echo #
+
+CREATE FUNCTION f_error_dies() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_dies';
+CREATE FUNCTION f_error_exits() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_exits';
+CREATE FUNCTION f_error_false() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_false';
+CREATE FUNCTION f_error_undef() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_undef';
+CREATE FUNCTION f_deep_destroy(a INT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::deep_destroy';
+CREATE FUNCTION f_deep_text(a INT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::deep_text';
+CREATE FUNCTION f_thread_sum() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_sum';
+CREATE FUNCTION f_thread_exits() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_exits';
+CREATE FUNCTION f_thread_is_slow() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_is_slow';
+CREATE FUNCTION f_fork_at_end() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::fork_at_end';
+CREATE FUNCTION f_same(a TEXT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+CREATE FUNCTION f_visits() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+CREATE FUNCTION f_slow() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmSlow::state';
+CREATE PROCEDURE p_error_false()
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_false';
+
+--echo # Errors which are objects
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_error_dies();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_error_exits();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_error_false();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL p_error_false();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_error_undef();
+SELECT f_same('fine');
+
+--echo # Deep recursion
+SELECT f_deep_text(10);
+SELECT f_deep_destroy(100000);
+--replace_regex /deep.*/deep/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_deep_text(100000);
+SELECT f_same('fine');
+
+--perl
+  # One warning for the list, not one for each object
+  open my $log, '<', "$ENV{MYSQLTEST_VARDIR}/log/mysqld.1.err" or die $!;
+  my $count= grep { /recursion is too deep/ } <$log>;
+  print $count < 10 ? "few warnings\n" : "$count warnings\n";
+EOF
+
+--echo # Threads
+SELECT f_thread_sum();
+SELECT f_thread_exits();
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time= 0.2 FOR SELECT f_thread_is_slow();
+SELECT f_same('fine');
+
+--echo # A module must not stay half loaded, so Perl starts again
+--disable_ps2_protocol
+SELECT f_visits();
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time= 0.2 FOR SELECT f_slow();
+SELECT f_slow();
+SELECT f_visits();
+--enable_ps2_protocol
+
+--echo # A destructor at the end of the session
+--disable_ps2_protocol
+connect (con1,localhost,root);
+SELECT f_fork_at_end();
+disconnect con1;
+connection default;
+--source include/wait_until_count_sessions.inc
+--enable_ps2_protocol
+SELECT f_same('fine');
+
+DROP FUNCTION f_error_dies;
+DROP FUNCTION f_error_exits;
+DROP FUNCTION f_error_false;
+DROP FUNCTION f_error_undef;
+DROP FUNCTION f_deep_destroy;
+DROP FUNCTION f_deep_text;
+DROP FUNCTION f_thread_sum;
+DROP FUNCTION f_thread_exits;
+DROP FUNCTION f_thread_is_slow;
+DROP FUNCTION f_fork_at_end;
+DROP FUNCTION f_same;
+DROP FUNCTION f_visits;
+DROP FUNCTION f_slow;
+DROP PROCEDURE p_error_false;

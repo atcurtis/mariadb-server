@@ -1,0 +1,117 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_deep_thought.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # What a Perl routine does must not hurt the server
+--echo #
+
+CREATE FUNCTION f_exit_now() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::exit_now';
+CREATE FUNCTION f_exit_in_eval() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::exit_in_eval';
+CREATE FUNCTION f_forks() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::forks';
+CREATE FUNCTION f_child_exits() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::child_exits';
+CREATE FUNCTION f_endless() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::endless';
+CREATE FUNCTION f_endless_eval() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::endless_eval';
+CREATE FUNCTION f_program_name() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::program_name';
+CREATE FUNCTION f_signals() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::signals';
+CREATE FUNCTION f_environment() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::environment';
+CREATE FUNCTION f_exit_at_end() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::exit_at_end';
+CREATE FUNCTION f_same(a TEXT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+CREATE FUNCTION f_load() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmEndless::f';
+CREATE FUNCTION half() RETURNS TEXT
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+
+--echo # The locale of the thread is the same before and after Perl
+SELECT half();
+SELECT f_same(0.5);
+SELECT half();
+
+--echo # exit ends the routine, not the server
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_exit_now();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_exit_in_eval();
+SELECT f_same('fine');
+
+--echo # A child process does not go on as a second server
+SELECT f_forks();
+SELECT f_child_exits();
+
+--echo # Signals, the environment and the name belong to the server
+SELECT f_signals();
+SELECT f_environment();
+SELECT f_program_name();
+
+--echo # Time limit
+let $names= endless,endless_eval,load;
+while ($names)
+{
+  let $name= `SELECT SUBSTRING_INDEX('$names', ',', 1)`;
+  let $names= `SELECT SUBSTRING('$names', LENGTH('$name') + 2)`;
+  --error ER_STATEMENT_TIMEOUT
+  eval SET STATEMENT max_statement_time= 0.2 FOR SELECT f_$name();
+}
+SELECT f_same('fine');
+
+--echo # KILL QUERY
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+send SELECT f_endless_eval();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%endless%';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+SELECT f_same('fine');
+
+--echo # KILL CONNECTION
+send SELECT f_endless_eval();
+connection default;
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL $id;
+connection con1;
+--error ER_CONNECTION_KILLED,2006,2013,ER_QUERY_INTERRUPTED
+reap;
+disconnect con1;
+connection default;
+--source include/wait_until_count_sessions.inc
+
+--echo # exit in a destructor, when the session ends
+connect (con1,localhost,root);
+SELECT f_exit_at_end();
+disconnect con1;
+connection default;
+--source include/wait_until_count_sessions.inc
+SELECT f_same('fine');
+
+DROP FUNCTION f_exit_now;
+DROP FUNCTION f_exit_in_eval;
+DROP FUNCTION f_forks;
+DROP FUNCTION f_child_exits;
+DROP FUNCTION f_endless;
+DROP FUNCTION f_endless_eval;
+DROP FUNCTION f_program_name;
+DROP FUNCTION f_signals;
+DROP FUNCTION f_environment;
+DROP FUNCTION f_exit_at_end;
+DROP FUNCTION f_same;
+DROP FUNCTION f_load;
+DROP FUNCTION half;
+UNINSTALL PLUGIN Deep_Thought;

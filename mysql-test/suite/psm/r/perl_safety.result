@@ -1,0 +1,118 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# What a Perl routine does must not hurt the server
+#
+CREATE FUNCTION f_exit_now() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::exit_now';
+CREATE FUNCTION f_exit_in_eval() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::exit_in_eval';
+CREATE FUNCTION f_forks() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::forks';
+CREATE FUNCTION f_child_exits() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::child_exits';
+CREATE FUNCTION f_endless() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::endless';
+CREATE FUNCTION f_endless_eval() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::endless_eval';
+CREATE FUNCTION f_program_name() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::program_name';
+CREATE FUNCTION f_signals() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::signals';
+CREATE FUNCTION f_environment() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::environment';
+CREATE FUNCTION f_exit_at_end() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::exit_at_end';
+CREATE FUNCTION f_same(a TEXT) RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+CREATE FUNCTION f_load() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmEndless::f';
+CREATE FUNCTION half() RETURNS TEXT
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+# The locale of the thread is the same before and after Perl
+SELECT half();
+half()
+0,5
+SELECT f_same(0.5);
+f_same(0.5)
+0.5
+SELECT half();
+half()
+0,5
+# exit ends the routine, not the server
+SELECT f_exit_now();
+ERROR HY000: Perl: the routine has called exit
+SELECT f_exit_in_eval();
+ERROR HY000: Perl: the routine has called exit
+SELECT f_same('fine');
+f_same('fine')
+fine
+# A child process does not go on as a second server
+SELECT f_forks();
+f_forks()
+the parent
+SELECT f_child_exits();
+f_child_exits()
+status 7
+# Signals, the environment and the name belong to the server
+SELECT f_signals();
+f_signals()
+same
+SELECT f_environment();
+f_environment()
+<>
+
+SELECT f_program_name();
+f_program_name()
+5000
+# Time limit
+SET STATEMENT max_statement_time= 0.2 FOR SELECT f_endless();
+ERROR 70100: Query was interrupted: execution time limit 0.2 sec exceeded
+SET STATEMENT max_statement_time= 0.2 FOR SELECT f_endless_eval();
+ERROR 70100: Query was interrupted: execution time limit 0.2 sec exceeded
+SET STATEMENT max_statement_time= 0.2 FOR SELECT f_load();
+ERROR 70100: Query was interrupted: execution time limit 0.2 sec exceeded
+SELECT f_same('fine');
+f_same('fine')
+fine
+# KILL QUERY
+connect  con1,localhost,root;
+SELECT f_endless_eval();
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT f_same('fine');
+f_same('fine')
+fine
+# KILL CONNECTION
+SELECT f_endless_eval();
+connection default;
+KILL ID;
+connection con1;
+Got one of the listed errors
+disconnect con1;
+connection default;
+# exit in a destructor, when the session ends
+connect  con1,localhost,root;
+SELECT f_exit_at_end();
+f_exit_at_end()
+1
+disconnect con1;
+connection default;
+SELECT f_same('fine');
+f_same('fine')
+fine
+DROP FUNCTION f_exit_now;
+DROP FUNCTION f_exit_in_eval;
+DROP FUNCTION f_forks;
+DROP FUNCTION f_child_exits;
+DROP FUNCTION f_endless;
+DROP FUNCTION f_endless_eval;
+DROP FUNCTION f_program_name;
+DROP FUNCTION f_signals;
+DROP FUNCTION f_environment;
+DROP FUNCTION f_exit_at_end;
+DROP FUNCTION f_same;
+DROP FUNCTION f_load;
+DROP FUNCTION half;
+UNINSTALL PLUGIN Deep_Thought;

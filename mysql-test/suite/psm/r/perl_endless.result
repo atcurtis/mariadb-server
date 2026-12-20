@@ -1,0 +1,41 @@
+#
+# Perl code which does not come to an end by itself
+#
+CREATE FUNCTION f_thread_detached() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_detached';
+CREATE FUNCTION f_long_sort() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::long_sort';
+CREATE FUNCTION f_endless_at_end() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::endless_at_end';
+CREATE FUNCTION f_same(a TEXT) RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+# A thread which is still running when the session ends
+connect  con1,localhost,root;
+SELECT f_thread_detached();
+f_thread_detached()
+detached
+disconnect con1;
+connection default;
+SELECT f_same('fine');
+f_same('fine')
+fine
+# A long sort
+SET STATEMENT max_statement_time= 0.1 FOR SELECT f_long_sort();
+ERROR 70100: Query was interrupted: execution time limit 0.1 sec exceeded
+SELECT f_same('fine');
+f_same('fine')
+fine
+# A destructor which never ends, at the end of the session
+connect  con1,localhost,root;
+SELECT f_endless_at_end();
+f_endless_at_end()
+1
+disconnect con1;
+connection default;
+SELECT f_same('fine');
+f_same('fine')
+fine
+DROP FUNCTION f_thread_detached;
+DROP FUNCTION f_long_sort;
+DROP FUNCTION f_endless_at_end;
+DROP FUNCTION f_same;

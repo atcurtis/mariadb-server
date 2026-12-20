@@ -76,6 +76,14 @@ struct st_perl_thread
   SV *exec_routine;
   MYSQL_PSM_CONTEXT context;    /* of the call which is running, or NULL */
   bool failed;                  /* a callback did, the session has its error */
+  bool guarded;                 /* inside of run_guarded() */
+  bool killed;
+  bool too_deep;                /* this was reported for the running routine */
+  bool spoiled;                 /* a module can be half loaded */
+  unsigned int routines;        /* found and not yet released */
+  unsigned int operations;
+  time_t deadline;              /* of a cleanup, else 0 */
+  char error[MYSQL_ERRMSG_SIZE];
 };
 
 struct st_mysql_psmroutine
@@ -183,6 +191,163 @@ public:
 };
 
 
+/*
+  What is left of the stack of this thread. A thread of the server has much
+  less than a program, and Perl does not look: destructors, overloaded
+  operators and the like can nest without a limit.
+*/
+
+#define STACK_MARGIN (64 * 1024)
+
+static bool stack_is_low()
+{
+#ifdef __linux__
+  static __thread char *stack_end;
+  if (!stack_end)
+  {
+    pthread_attr_t attr;
+    void *start;
+    size_t size;
+    if (pthread_getattr_np(pthread_self(), &attr))
+      return false;
+    if (!pthread_attr_getstack(&attr, &start, &size))
+      stack_end= (char *) start;
+    pthread_attr_destroy(&attr);
+  }
+  return (char *) __builtin_frame_address(0) < stack_end + STACK_MARGIN;
+#else
+  return false;
+#endif
+}
+
+
+static time_t seconds_now()
+{
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return now.tv_sec;
+}
+
+
+/*
+  Perl's loop over the operations, with a look now and then if the session was
+  killed. It leaves like exit() does, because a routine can catch die(). The
+  loops can be nested, and the inner ones very short.
+*/
+
+#define OPERATIONS_PER_CHECK 1024
+
+static int run_operations(pTHX)
+{
+  dMY_CXT;
+  st_perl_thread *thread= MY_CXT.thread;
+  OP *op= PL_op;
+
+  /* A thread which the routine has started, see CLONE below */
+  if (!thread || thread->interp != aTHX)
+    return Perl_runops_standard(aTHX);
+
+  if (thread->guarded && stack_is_low())
+  {
+    /* Perl warns if this is in a destructor. Not for each object of a list. */
+    if (thread->too_deep)
+      PL_curcop= &PL_compiling;
+    thread->too_deep= true;
+    croak("The recursion is too deep for the stack of the server");
+  }
+
+  while ((PL_op= op= op->op_ppaddr(aTHX)))
+  {
+    if (!(++thread->operations % OPERATIONS_PER_CHECK) && thread->guarded)
+    {
+      if (thread->deadline)
+      {
+        if (seconds_now() > thread->deadline)
+          my_exit(1);
+      }
+      else if (thd_kill_level(thread->thd) != THD_IS_NOT_KILLED)
+      {
+        thread->killed= true;
+        my_exit(1);
+      }
+    }
+  }
+  PERL_ASYNC_CHECK();
+  TAINT_NOT;
+  return 0;
+}
+
+
+/*
+  Everything which can run the code of a routine must be in here, also when a
+  value is freed, because that can call a destructor. Then exit() ends the
+  routine and not the server. Returns non-zero after that, and Perl has left
+  all its scopes already.
+
+  A cleanup also runs in a session which was killed, so it has a time limit
+  instead.
+*/
+
+#define CLEANUP_SECONDS 5
+
+template <typename Code>
+static int run_guarded(pTHX_ st_perl_thread *thread, bool cleanup, Code code)
+{
+  pid_t pid= getpid();
+  bool outer_guarded= thread->guarded;
+  time_t outer_deadline= thread->deadline;
+  int ret;
+  dJMPENV;
+
+  thread->guarded= true;
+  thread->deadline= cleanup ? seconds_now() + CLEANUP_SECONDS : 0;
+  JMPENV_PUSH(ret);
+  if (!ret)
+    code();
+  JMPENV_POP;
+  thread->guarded= outer_guarded;
+  thread->deadline= outer_deadline;
+
+  /* A child process must not go on as a copy of the server */
+  if (getpid() != pid)
+    _exit(ret ? STATUS_EXIT : 0);
+  return ret;
+}
+
+
+/* Keep the text of $@. It can be an object, which makes its text with Perl */
+
+static void save_error(pTHX_ st_perl_thread *thread)
+{
+  SV *error= sv_2mortal(newSVsv(ERRSV));
+  const char *text;
+  STRLEN length;
+
+  if (SvROK(error))
+  {
+    dSP;
+    PUSHMARK(SP);
+    XPUSHs(error);
+    PUTBACK;
+    call_pv("MySQLUDF::error_text", G_SCALAR | G_EVAL);
+    SPAGAIN;
+    error= POPs;
+    PUTBACK;
+    if (SvROK(error))
+      return;
+  }
+  text= SvPVutf8(error, length);
+  if (length >= sizeof(thread->error))
+  {
+    length= sizeof(thread->error) - 1;
+    while (length && UTF8_IS_CONTINUATION(text[length]))
+      length--;
+  }
+  memcpy(thread->error, text, length);
+  thread->error[length]= 0;
+}
+
+
 /* Text becomes a string of characters, and binary data a string of bytes */
 
 SV *MySQLCallback::val_string(pTHX_ int idx)
@@ -266,49 +431,99 @@ static void report_error(const char *errmsg)
 }
 
 
-/* Report $@, unless the session has an error already */
+/* Report the saved error, unless the session has one already */
 
-static void report_perl_error(pTHX_ st_perl_thread *thread)
+static void report_perl_error(st_perl_thread *thread, int exited= 0)
 {
-  if (!thread->failed)
-    report_error(SvTRUE(ERRSV) ? SvPVutf8_nolen(ERRSV) : "unknown error");
+  /* The server reports a KILL itself */
+  if (thread->failed || thread->killed)
+    return;
+  if (exited)
+    report_error("the routine has called exit");
+  else
+    report_error(thread->error[0] ? thread->error : "unknown error");
+}
+
+
+static void forget_error(st_perl_thread *thread)
+{
+  thread->failed= thread->killed= thread->too_deep= false;
+  thread->error[0]= 0;
+}
+
+
+static void stop_perl(st_perl_thread *thread)
+{
+  if (thread->interp)
+  {
+    Enter_perl enter(thread);
+    thread->guarded= true;
+    thread->deadline= seconds_now() + CLEANUP_SECONDS;
+    perl_udf_shutdown(thread->interp);
+    thread->interp= NULL;
+  }
+  /* This one has belonged to the interpreter */
+  thread->locale= 0;
+  thread->guarded= thread->spoiled= false;
+  thread->deadline= 0;
+}
+
+
+static bool start_perl(st_perl_thread *thread)
+{
+  forget_error(thread);
+  {
+    Enter_perl enter(thread);
+    if (!(thread->interp= perl_udf_startup()))
+      report_error("failed to initialize Perl interpreter");
+    else if (perl_thread_init(thread))
+    {
+      dTHXa(thread->interp);
+      save_error(aTHX_ thread);
+      report_perl_error(thread);
+    }
+    else
+      return false;
+  }
+  stop_perl(thread);
+  return true;
+}
+
+
+/*
+  When exit() or a KILL ends a routine while a module is loaded, Perl takes
+  the module for loaded, but the rest of it has never run. So the session gets
+  a new interpreter, as soon as nothing of the old one is in use.
+*/
+
+static bool perl_is_spoiled(st_perl_thread *thread)
+{
+  if (thread->spoiled)
+    report_error("a module was not loaded completely, "
+                 "Perl starts again with the next statement");
+  return thread->spoiled;
 }
 
 
 static st_perl_thread* acquire_perl(MYSQL_THD thd)
 {
-  st_perl_thread *thread;
-  
-  if (!(thread= THDVAR(thd, thread)))
+  st_perl_thread *thread= THDVAR(thd, thread);
+
+  if (!thread)
   {
     if (!(thread= (st_perl_thread *) calloc(1, sizeof(st_perl_thread))))
     {
       report_error("out of memory");
       return 0;
     }
-
-    {
-      Enter_perl enter(thread);
-      if (!(thread->interp= perl_udf_startup()))
-        report_error("failed to initialize Perl interpreter");
-      else if (perl_thread_init(thread))
-      {
-        dTHXa(thread->interp);
-        report_perl_error(aTHX_ thread);
-        perl_udf_shutdown(thread->interp);
-        thread->interp= NULL;
-      }
-    }
-    if (!thread->interp)
-    {
-      free(thread);
-      return 0;
-    }
-
     thread->thd= thd;
     THDVAR(thd, thread)= thread;
   }
-  
+
+  if (thread->spoiled && !thread->routines && !thread->context)
+    stop_perl(thread);
+  if (perl_is_spoiled(thread) || (!thread->interp && start_perl(thread)))
+    return 0;
   return thread;
 }
 
@@ -319,10 +534,7 @@ static void perl_udf_close_session(MYSQL_THD thd)
   if (thread)
   {
     THDVAR(thd, thread)= 0;
-    {
-      Enter_perl enter(thread);
-      perl_udf_shutdown(thread->interp);
-    }
+    stop_perl(thread);
     free(thread);
   }
 }
@@ -332,38 +544,40 @@ static int udf_find_routine(st_perl_thread *thread,
                             MYSQL_PSM_ROUTINE handle,
                             const char *name, size_t name_length)
 {
-  int count, error= 0;
+  int exited;
   dTHXa(thread->interp);
   Enter_perl enter(thread);
-  dSP;
 
-  ENTER;SAVETMPS;
-  PUSHMARK(SP);
-
-  XPUSHs(newSVpvn_flags(name, name_length, SVs_TEMP | SVf_UTF8));
   handle->routine= Nullsv;
-
-  PUTBACK;
-  count= call_sv(thread->find_routine, G_EVAL | G_SCALAR);
-  SPAGAIN;
-
-  if (count == 1)
+  exited= run_guarded(aTHX_ thread, false, [&]()
   {
-    handle->routine= SvREFCNT_inc(POPs);
-  }
+    SV *result;
+    dSP;
 
-  PUTBACK;
+    ENTER;SAVETMPS;
+    PUSHMARK(SP);
+    XPUSHs(newSVpvn_flags(name, name_length, SVs_TEMP | SVf_UTF8));
+    PUTBACK;
 
-  if (SvTRUE(ERRSV) || !handle->routine || !SvOK(handle->routine))
-  {
-    report_perl_error(aTHX_ thread);
-    SvREFCNT_dec(handle->routine);
-    handle->routine= Nullsv;
-    error= ESRCH;
-  }
-  FREETMPS;LEAVE;
+    call_sv(thread->find_routine, G_EVAL | G_SCALAR);
 
-  return error;
+    SPAGAIN;
+    result= POPs;
+    PUTBACK;
+    /* Not $@, because an error can be an object which says it is false */
+    if (SvROK(result))
+      handle->routine= SvREFCNT_inc(result);
+    else
+      save_error(aTHX_ thread);
+    FREETMPS;LEAVE;
+  });
+
+  if (exited)
+    thread->spoiled= true;
+  if (!exited && handle->routine)
+    return 0;
+  report_perl_error(thread, exited);
+  return ESRCH;
 }
 
 
@@ -376,7 +590,7 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   if (!thread)
     return ENOMEM;
 
-  thread->failed= false;
+  forget_error(thread);
   if (!(*phandle= (MYSQL_PSM_ROUTINE) malloc(sizeof(**phandle) + name_length)))
   {
     report_error("out of memory");
@@ -392,6 +606,8 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
     free(*phandle);
     *phandle= NULL;
   }
+  else
+    thread->routines++;
 
   return error;
 }
@@ -403,8 +619,9 @@ static int perl_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
   {
     Enter_perl enter(thread);
     dTHXa(thread->interp);
-    SvREFCNT_dec(handle->routine);
+    run_guarded(aTHX_ thread, true, [&]() { SvREFCNT_dec(handle->routine); });
   }
+  thread->routines--;
   free(handle);
   return 0;
 }
@@ -413,18 +630,24 @@ static int perl_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context)
 {
-  int error= 0;
   st_perl_thread *thread= THDVAR(context->thd, thread);
   MYSQL_PSM_CONTEXT outer_context= thread->context;
+  bool done= false;
+  int exited;
+
+  if (perl_is_spoiled(thread))
+    return EINVAL;
+
   dTHXa(thread->interp);
   Enter_perl enter(thread);
+  const auto modules= HvUSEDKEYS(GvHVn(PL_incgv));
 
   thread->context= context;
-  thread->failed= false;
+  forget_error(thread);
 
+  exited= run_guarded(aTHX_ thread, false, [&]()
   {
-    SV *sv_context;
-
+    SV *sv_context, *result;
     dSP;
 
     ENTER;SAVETMPS;
@@ -435,20 +658,26 @@ static int perl_udf_execute(MYSQL_PSM_ROUTINE handle,
 
     XPUSHs(sv_context);
     XPUSHs(handle->routine);
-
     PUTBACK;
-    call_sv(thread->exec_routine, G_EVAL | G_SCALAR | G_DISCARD);
 
-    if (SvTRUE(ERRSV))
-    {
-      report_perl_error(aTHX_ thread);
-      error= EINVAL;
-    }
+    call_sv(thread->exec_routine, G_EVAL | G_SCALAR);
+
+    SPAGAIN;
+    result= POPs;
+    PUTBACK;
+    /* It returns 1. Not $@, an error can be an object which says it is false */
+    if (!(done= SvOK(result)))
+      save_error(aTHX_ thread);
     FREETMPS;LEAVE;
-  }
+  });
 
+  if (exited && HvUSEDKEYS(GvHVn(PL_incgv)) != modules)
+    thread->spoiled= true;
   thread->context= outer_context;
-  return error;  
+  if (!exited && done)
+    return 0;
+  report_perl_error(thread, exited);
+  return EINVAL;
 }
 
 
@@ -543,6 +772,7 @@ static int perl_thread_init(st_perl_thread *thread)
     dMY_CXT;
     MY_CXT.thread= thread;
   }
+  PL_runops= run_operations;
   error= 0;
 
 err:
@@ -620,6 +850,21 @@ maria_declare_plugin_end;
 MODULE = MySQLUDF	PACKAGE = MySQLUDF
 
 PROTOTYPES: DISABLE
+
+#
+# Perl calls this in the new interpreter when a routine starts a thread. The
+# thread does not belong to the session and can live longer.
+#
+void
+CLONE( ... )
+    CODE:
+	{
+	  MY_CXT_CLONE;
+	  PERL_UNUSED_VAR(items);
+	  MY_CXT.thread= NULL;
+	  PL_runops= Perl_runops_standard;
+	  sv_setiv(get_sv("MySQLUDF::child_thread", GV_ADD), 1);
+	}
 
 int
 MySQLCallback::get_arg_count( )

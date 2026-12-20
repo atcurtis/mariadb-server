@@ -51,6 +51,19 @@ our $VERSION = '0.01';
 require XSLoader;
 XSLoader::load('MySQLUDF', $VERSION);
 
+# exit() in a thread which a routine has started ends only this thread
+our $child_thread;
+BEGIN
+{
+  no warnings 'once';
+  *CORE::GLOBAL::exit= sub (;$)
+  {
+    my $status= @_ ? $_[0] : 0;
+    'threads'->exit($status) if $child_thread;
+    CORE::exit($status);
+  };
+}
+
 our %Cache;
 our %Stat;
 
@@ -406,6 +419,15 @@ sub exec_udf_routine
   }
   
   return 1;
+}
+
+
+# The text of an error which is an object
+sub error_text
+{
+  my ($error)= @_;
+  my $text= eval { "$error" };
+  return defined $text && length $text ? $text : 'an error without a text';
 }
 
 

@@ -1,0 +1,47 @@
+--source include/have_psmperl_plugin.inc
+# Perl itself loses memory in these cases
+--source include/not_asan.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # Perl code which does not come to an end by itself
+--echo #
+
+CREATE FUNCTION f_thread_detached() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_detached';
+CREATE FUNCTION f_long_sort() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::long_sort';
+CREATE FUNCTION f_endless_at_end() RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::endless_at_end';
+CREATE FUNCTION f_same(a TEXT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+
+--echo # A thread which is still running when the session ends
+connect (con1,localhost,root);
+SELECT f_thread_detached();
+disconnect con1;
+connection default;
+--source include/wait_until_count_sessions.inc
+# The thread has to end before the server does
+--sleep 2.5
+SELECT f_same('fine');
+
+--echo # A long sort
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time= 0.1 FOR SELECT f_long_sort();
+SELECT f_same('fine');
+
+--echo # A destructor which never ends, at the end of the session
+--disable_ps2_protocol
+connect (con1,localhost,root);
+SELECT f_endless_at_end();
+disconnect con1;
+connection default;
+--source include/wait_until_count_sessions.inc
+--enable_ps2_protocol
+SELECT f_same('fine');
+
+DROP FUNCTION f_thread_detached;
+DROP FUNCTION f_long_sort;
+DROP FUNCTION f_endless_at_end;
+DROP FUNCTION f_same;

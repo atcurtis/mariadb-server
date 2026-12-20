@@ -1,0 +1,5 @@
+!include include/default_my.cnf
+
+# A locale with a decimal comma
+[ENV]
+LC_ALL=en_DK.UTF-8

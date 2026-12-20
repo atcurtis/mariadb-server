@@ -1,0 +1,106 @@
+#
+# More which must not hurt the server
+#
+CREATE FUNCTION f_error_dies() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_dies';
+CREATE FUNCTION f_error_exits() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_exits';
+CREATE FUNCTION f_error_false() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_false';
+CREATE FUNCTION f_error_undef() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_undef';
+CREATE FUNCTION f_deep_destroy(a INT) RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::deep_destroy';
+CREATE FUNCTION f_deep_text(a INT) RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::deep_text';
+CREATE FUNCTION f_thread_sum() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_sum';
+CREATE FUNCTION f_thread_exits() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_exits';
+CREATE FUNCTION f_thread_is_slow() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::thread_is_slow';
+CREATE FUNCTION f_fork_at_end() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::fork_at_end';
+CREATE FUNCTION f_same(a TEXT) RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+CREATE FUNCTION f_visits() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+CREATE FUNCTION f_slow() RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmSlow::state';
+CREATE PROCEDURE p_error_false()
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::error_false';
+# Errors which are objects
+SELECT f_error_dies();
+ERROR HY000: Perl: an error without a text
+SELECT f_error_exits();
+ERROR HY000: Perl: the routine has called exit
+SELECT f_error_false();
+ERROR HY000: Perl: the false error
+CALL p_error_false();
+ERROR HY000: Perl: the false error
+SELECT f_error_undef();
+ERROR HY000: Perl: an error without a text
+SELECT f_same('fine');
+f_same('fine')
+fine
+# Deep recursion
+SELECT f_deep_text(10);
+f_deep_text(10)
+21
+SELECT f_deep_destroy(100000);
+f_deep_destroy(100000)
+all gone
+SELECT f_deep;
+ERROR HY000: Perl: The recursion is too deep
+SELECT f_same('fine');
+f_same('fine')
+fine
+few warnings
+# Threads
+SELECT f_thread_sum();
+f_thread_sum()
+5000050000
+SELECT f_thread_exits();
+f_thread_exits()
+still here
+SET STATEMENT max_statement_time= 0.2 FOR SELECT f_thread_is_slow();
+ERROR 70100: Query was interrupted: execution time limit 0.2 sec exceeded
+SELECT f_same('fine');
+f_same('fine')
+fine
+# A module must not stay half loaded, so Perl starts again
+SELECT f_visits();
+f_visits()
+1
+SET STATEMENT max_statement_time= 0.2 FOR SELECT f_slow();
+ERROR 70100: Query was interrupted: execution time limit 0.2 sec exceeded
+SELECT f_slow();
+f_slow()
+ready
+SELECT f_visits();
+f_visits()
+1
+# A destructor at the end of the session
+connect  con1,localhost,root;
+SELECT f_fork_at_end();
+f_fork_at_end()
+1
+disconnect con1;
+connection default;
+SELECT f_same('fine');
+f_same('fine')
+fine
+DROP FUNCTION f_error_dies;
+DROP FUNCTION f_error_exits;
+DROP FUNCTION f_error_false;
+DROP FUNCTION f_error_undef;
+DROP FUNCTION f_deep_destroy;
+DROP FUNCTION f_deep_text;
+DROP FUNCTION f_thread_sum;
+DROP FUNCTION f_thread_exits;
+DROP FUNCTION f_thread_is_slow;
+DROP FUNCTION f_fork_at_end;
+DROP FUNCTION f_same;
+DROP FUNCTION f_visits;
+DROP FUNCTION f_slow;
+DROP PROCEDURE p_error_false;

@@ -43,10 +43,30 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 void perl_udf_shutdown(PerlInterpreter *interp)
 {
+  int ret;
+  pid_t pid= getpid();
   dTHXa(interp);
+  dJMPENV;
+
   PL_perl_destruct_level= 1;
-  perl_destruct(interp);
-  perl_free(interp);
+  /* A destructor can call exit(). Rather lose some memory then. */
+  JMPENV_PUSH(ret);
+  if (!ret)
+    perl_destruct(interp);
+  JMPENV_POP;
+  /* A child process of a destructor must not go on as a copy of the server */
+  if (getpid() != pid)
+    _exit(0);
+  /*
+    Perl frees nothing while a thread of the routine is running. It has one
+    flag for the whole process to remember that, which would stop the cleanup
+    of all other interpreters too.
+  */
+  if (!ret && !PL_defstash)
+  {
+    PL_veto_cleanup= FALSE;
+    perl_free(interp);
+  }
 }
 
 
