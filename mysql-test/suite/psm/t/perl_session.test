@@ -49,7 +49,17 @@ CREATE PROCEDURE loads() DYNAMIC RESULT SETS 1
 CALL loads();
 SELECT DATABASE();
 
+--echo #
+--echo # Without NAME: as the routine was created, not as it is called
+--echo #
+CREATE FUNCTION `PsmTest::same`(a TEXT) RETURNS TEXT LANGUAGE Perl EXTERNAL;
+SELECT `psmtest::SAME`('called');
+connect (con1,localhost,root);
+SELECT `PSMTEST::same`('again');
+disconnect con1;
+connection default;
 
+DROP FUNCTION `PsmTest::same`;
 DROP PROCEDURE loads;
 DROP PROCEDURE good1;
 DROP PROCEDURE bad1;

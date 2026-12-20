@@ -2821,6 +2821,9 @@ private:
   /** LALR(2) resolution, value of the look ahead token.*/
   LEX_YYSTYPE lookahead_yylval;
 
+  /** EXTERNAL was seen, so PARAMETER STYLE SQL can follow */
+  bool m_found_external;
+
   bool get_text(Lex_string_with_metadata_st *to,
                 uint sep, int pre_skip, int post_skip);
 
@@ -4010,7 +4013,7 @@ public:
                                      const Sp_handler *sph,
                                      enum_sp_aggregate_type agg_type);
   bool sp_body_finalize_routine(THD *);
-  bool sp_body_external(THD *, const LEX_CSTRING &text);
+  bool sp_body_external(THD *, const LEX_CSTRING *text, uint flags);
   bool sp_body_finalize_trigger(THD *);
   bool sp_body_finalize_event(THD *);
   bool sp_body_finalize_function(THD *);

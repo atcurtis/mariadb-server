@@ -747,6 +747,7 @@ Sp_handler::db_find_routine(THD *thd, const Database_qualified_name *name,
   bool trans_commited= 0;
   sql_mode_t sql_mode;
   Stored_program_creation_ctx *creation_ctx;
+  Database_qualified_name created_name(*name);
   StringBuffer<MAX_FIELD_WIDTH> sql_path_str;
   AUTHID definer;
   DBUG_ENTER("db_find_routine");
@@ -799,6 +800,18 @@ Sp_handler::db_find_routine(THD *thd, const Database_qualified_name *name,
     goto done;
   }
 
+  /*
+    EXTERNAL without NAME means the name as it was written by CREATE. For the
+    server it is the same name, but not for the language.
+  */
+  if (chistics.is_external() &&
+      table->field[MYSQL_PROC_FIELD_NAME]->val_str_nopad(thd->mem_root,
+                                                         &created_name.m_name))
+  {
+    ret= SP_GET_FIELD_FAILED;
+    goto done;
+  }
+
   // Get additional information
   modified= table->field[MYSQL_PROC_FIELD_MODIFIED]->val_int();
   created= table->field[MYSQL_PROC_FIELD_CREATED]->val_int();
@@ -813,9 +826,9 @@ Sp_handler::db_find_routine(THD *thd, const Database_qualified_name *name,
   thd->commit_whole_transaction_and_close_tables();
   new_trans.restore_old_transaction();
 
-  ret= db_load_routine(thd, name, sphp, sql_mode, sql_path, params, returns,
-                       body, chistics, definer, created, modified, NULL,
-                       creation_ctx);
+  ret= db_load_routine(thd, &created_name, sphp, sql_mode, sql_path, params,
+                       returns, body, chistics, definer, created, modified,
+                       NULL, creation_ctx);
  done:
   /* 
     Restore the time zone flag as the timezone usage in proc table
@@ -1783,6 +1796,21 @@ Sp_handler::sp_update_routine(THD *thd, const Database_qualified_name *name,
   /* Grab an exclusive MDL lock. */
   if (lock_object_name(thd, mdl_type, name->m_db, name->m_name))
     DBUG_RETURN(SP_OPEN_TABLE_FAILED);
+
+  if (chistics->daccess != SP_DEFAULT_ACCESS && chistics->daccess != SP_NO_SQL)
+  {
+    /* An error to load the routine is not an error for ALTER */
+    Dummy_error_handler error_handler;
+    sp_head *sp= NULL;
+    thd->push_internal_handler(&error_handler);
+    ret= db_find_routine(thd, name, &sp);
+    thd->pop_internal_handler();
+    bool wrong= ret == SP_OK && sp &&
+                check_external_routine_flags(sp, chistics->daccess);
+    sp_head::destroy(sp);
+    if (wrong)
+      DBUG_RETURN(SP_INTERNAL_ERROR);
+  }
 
   if (!(table= open_proc_table_for_update(thd)))
     DBUG_RETURN(SP_OPEN_TABLE_FAILED);

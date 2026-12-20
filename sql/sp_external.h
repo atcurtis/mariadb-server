@@ -79,6 +79,8 @@ bool psm_is_killed(const THD *thd);
 bool psm_check_data_access(THD *thd, uint command_flags);
 
 bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
-bool check_external_routine_create(THD *thd, const st_sp_chistics &chistics);
+bool check_external_routine_create(THD *thd, const sp_head *sp);
+bool check_external_routine_flags(const sp_head *sp,
+                                  enum_sp_data_access daccess);
 
 #endif /* _SP_PSM_H_ */

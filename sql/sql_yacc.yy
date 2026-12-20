@@ -389,7 +389,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %ifdef MARIADB
 %expect 70
 %else
-%expect 71
+%expect 72
 %endif
 
 /*
@@ -426,6 +426,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  <kwd>  COLON_ORACLE_SYM       /* INTERNAL */
 %token  <kwd>  PARAM_MARKER           /* INTERNAL */
 %token  <NONE> DYNAMIC_RESULT_SETS_SYM /* INTERNAL */
+%token  <NONE> PARAMETER_STYLE_SQL_SYM /* INTERNAL */
 %token  <NONE> FOR_SYSTEM_TIME_SYM    /* INTERNAL */
 %token  <NONE> LEFT_PAREN_ALT         /* INTERNAL */
 %token  <NONE> LEFT_PAREN_WITH        /* INTERNAL */
@@ -1950,6 +1951,7 @@ rule:
 
 %type <num> sp_decl_idents sp_decl_idents_init_vars
 %type <num> sp_handler_type sp_hcond_list
+%type <num> opt_sp_external_flags
 %type <spcondvalue> sp_cond sp_hcond sqlstate signal_value opt_signal_value
 %type <spname> sp_name
 %type <spvar> sp_param_name sp_param_name_and_mode sp_param
@@ -3366,13 +3368,38 @@ sp_c_chistic:
           { Lex->sp_chistics.result_sets= (uint) MY_MIN($2, UINT_MAX32); }
         ;
 
-/* The body of a routine in a language which is provided by a plugin */
+/*
+  The body of a routine in a language which is provided by a plugin.
+  In Oracle mode NAME after EXTERNAL could also be the name of the routine,
+  which can follow the body. That is a shift/reduce conflict, and the shift
+  is right.
+*/
 sp_external_body:
-          EXTERNAL_SYM NAME_SYM TEXT_STRING
+          EXTERNAL_SYM opt_sp_external_parameter_style opt_sp_external_flags
           {
-            if (unlikely(Lex->sp_body_external(thd, $3)))
+            if (unlikely(Lex->sp_body_external(thd, NULL, $3)))
               MYSQL_YYABORT;
           }
+        | EXTERNAL_SYM NAME_SYM TEXT_STRING
+          opt_sp_external_parameter_style opt_sp_external_flags
+          {
+            if (unlikely(Lex->sp_body_external(thd, &$3, $5)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+opt_sp_external_parameter_style:
+          _empty
+        | PARAMETER_STYLE_SQL_SYM
+        ;
+
+/* What the routine does by other means than SQL */
+opt_sp_external_flags:
+          _empty            { $$= 0; }
+        | WITH COMMIT_SYM OR_SYM ROLLBACK_SYM
+          { $$= sp_head::HAS_COMMIT_OR_ROLLBACK; }
+        | WITH FLUSH_SYM    { $$= sp_head::HAS_SQLCOM_FLUSH; }
+        | WITH RESET_SYM    { $$= sp_head::HAS_SQLCOM_RESET; }
         ;
 
 sp_suid:

@@ -840,6 +840,7 @@ Lex_input_stream::reset(char *buffer, size_t length)
 {
   yylineno= 1;
   lookahead_token= -1;
+  m_found_external= false;
   lookahead_yylval= NULL;
   m_ptr= buffer;
   m_tok_start= NULL;
@@ -2023,6 +2024,33 @@ int Lex_input_stream::lex_token(YYSTYPE *yylval, THD *thd)
         add_digest_token(token, yylval);
       }
       return DYNAMIC_RESULT_SETS_SYM;
+    }
+    break;
+  }
+  case EXTERNAL_SYM:
+    m_found_external= true;
+    break;
+  case IDENT:
+  {
+    /*
+      PARAMETER STYLE SQL of an external routine. In Oracle mode a single word
+      after the body is the name of the routine.
+    */
+    if (!m_found_external || yylval->ident_cli.length != 9 ||
+        strncasecmp(yylval->ident_cli.str, "PARAMETER", 9))
+      break;
+    CHARSET_INFO *cs= thd->charset();
+    const char *end= get_end_of_query();
+    const char *ptr= skip_space_and_word(cs, get_ptr(), end,
+                                         {STRING_WITH_LEN("STYLE")});
+    if (ptr && skip_space_and_word(cs, ptr, end, {STRING_WITH_LEN("SQL")}))
+    {
+      for (uint i= 0; i < 2; i++)
+      {
+        token= lex_one_token(yylval, thd);
+        add_digest_token(token, yylval);
+      }
+      return PARAMETER_STYLE_SQL_SYM;
     }
     break;
   }
@@ -8333,15 +8361,22 @@ bool LEX::sp_body_finalize_routine(THD *thd)
   its plugin.
 */
 
-bool LEX::sp_body_external(THD *thd, const LEX_CSTRING &text)
+/*
+  @param text   EXTERNAL NAME as it was written, NULL: the name of the routine
+  @param flags  sp_head::HAS_xxx for the clause WITH
+*/
+
+bool LEX::sp_body_external(THD *thd, const LEX_CSTRING *text, uint flags)
 {
   const st_sp_chistics &chistics= sphead->chistics();
   sp_instr *instr;
   LEX_CSTRING name;
 
   /* Not system_charset_info, which would replace 4 byte characters with '?' */
-  if (thd->convert_string(&name, &my_charset_utf8mb4_general_ci,
-                          text.str, text.length, thd->charset()))
+  if (!text)
+    name= sphead->m_name;
+  else if (thd->convert_string(&name, &my_charset_utf8mb4_general_ci,
+                               text->str, text->length, thd->charset()))
     return true;
 
   if (!chistics.is_external())
@@ -8366,7 +8401,7 @@ bool LEX::sp_body_external(THD *thd, const LEX_CSTRING &text)
   }
   else if (chistics.result_sets)
     sphead->m_flags|= sp_head::MULTI_RESULTS;
-  sphead->m_flags|= sp_head::HAS_EXTERNAL_BODY;
+  sphead->m_flags|= sp_head::HAS_EXTERNAL_BODY | flags;
 
   instr= new (thd->mem_root) sp_instr_external(sphead->instructions(), spcont,
                                                name, chistics.language,

@@ -79,11 +79,43 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 }
 
 
-bool check_external_routine_create(THD *thd, const st_sp_chistics &chistics)
+/*
+  WITH COMMIT OR ROLLBACK, WITH FLUSH and WITH RESET say what a routine does
+  by other means than SQL, so it must be NO SQL. This is not checked when a
+  stored routine is loaded.
+*/
+
+bool check_external_routine_flags(const sp_head *sp,
+                                  enum_sp_data_access daccess)
 {
+  const char *clause;
+
+  if (!sp->chistics().is_external() || daccess == SP_NO_SQL)
+    return false;
+  if (sp->m_flags & sp_head::HAS_COMMIT_OR_ROLLBACK)
+    clause= "WITH COMMIT OR ROLLBACK";
+  else if (sp->m_flags & sp_head::HAS_SQLCOM_FLUSH)
+    clause= "WITH FLUSH";
+  else if (sp->m_flags & sp_head::HAS_SQLCOM_RESET)
+    clause= "WITH RESET";
+  else
+    return false;
+  my_error(ER_WRONG_USAGE, MYF(0), clause,
+           daccess == SP_READS_SQL_DATA ? "READS SQL DATA" :
+           daccess == SP_MODIFIES_SQL_DATA ? "MODIFIES SQL DATA" :
+           "CONTAINS SQL");
+  return true;
+}
+
+
+bool check_external_routine_create(THD *thd, const sp_head *sp)
+{
+  const st_sp_chistics &chistics= sp->chistics();
+
   if (!chistics.is_external())
     return false;
-  if (check_external_routine_access(thd, chistics))
+  if (check_external_routine_access(thd, chistics) ||
+      check_external_routine_flags(sp, chistics.daccess))
     return true;
   return !lock_language(thd, &chistics.language);
 }

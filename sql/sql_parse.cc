@@ -3112,7 +3112,7 @@ mysql_create_routine(THD *thd, LEX *lex)
                    NULL, NULL, 0, 0))
     return true;
 
-  if (check_external_routine_create(thd, lex->sphead->chistics()))
+  if (check_external_routine_create(thd, lex->sphead))
     return true;
 
   /* Checking the drop permissions if CREATE OR REPLACE is used */

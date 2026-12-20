@@ -1,0 +1,151 @@
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # EXTERNAL without NAME: the name of the routine
+--echo #
+CREATE PROCEDURE compute() DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL;
+CALL compute();
+--error ER_WRONG_USAGE
+CREATE PROCEDURE p1() EXTERNAL;
+CREATE PROCEDURE p1() LANGUAGE Deep_Thought EXTERNAL;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL p1();
+DROP PROCEDURE p1;
+
+--echo #
+--echo # PARAMETER STYLE SQL is what there is
+--echo #
+CREATE FUNCTION f1(a INT) RETURNS TEXT LANGUAGE Deep_Thought
+  EXTERNAL NAME 'answer' PARAMETER STYLE SQL;
+CREATE FUNCTION answer(a INT) RETURNS TEXT LANGUAGE Deep_Thought
+  external parameter style sql;
+SELECT f1(1), answer(1);
+--error ER_PARSE_ERROR
+CREATE PROCEDURE p1() LANGUAGE Deep_Thought EXTERNAL PARAMETER STYLE GENERAL;
+--error ER_PARSE_ERROR
+CREATE PROCEDURE p1() LANGUAGE Deep_Thought EXTERNAL PARAMETER MODE SQL;
+--error ER_PARSE_ERROR
+CREATE PROCEDURE p1() LANGUAGE Deep_Thought EXTERNAL PARAMETERS STYLE SQL;
+
+--echo #
+--echo # What a routine does by other means than SQL
+--echo #
+CREATE PROCEDURE commits() NO SQL LANGUAGE Deep_Thought
+  EXTERNAL NAME 'no_result' WITH COMMIT OR ROLLBACK;
+CREATE PROCEDURE flushes() NO SQL LANGUAGE Deep_Thought
+  EXTERNAL NAME 'no_result' PARAMETER STYLE SQL WITH FLUSH;
+CREATE PROCEDURE no_result() NO SQL LANGUAGE Deep_Thought
+  EXTERNAL WITH RESET;
+CREATE PROCEDURE plain() NO SQL LANGUAGE Deep_Thought
+  EXTERNAL NAME 'no_result';
+CALL commits();
+CALL flushes();
+CALL no_result();
+
+--echo # A function or trigger can not call them
+CREATE TABLE t1 (a INT);
+let $n= 1;
+while ($n <= 4)
+{
+  let $p= `SELECT ELT($n, 'plain', 'commits', 'flushes', 'no_result')`;
+  --delimiter $$
+  eval CREATE FUNCTION f2() RETURNS INT BEGIN CALL $p(); RETURN 1; END$$
+  eval CREATE TRIGGER tr1 BEFORE INSERT ON t1 FOR EACH ROW CALL $p()$$
+  --delimiter ;
+  --error 0,ER_COMMIT_NOT_ALLOWED_IN_SF_OR_TRG,ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG
+  SELECT f2();
+  --error 0,ER_COMMIT_NOT_ALLOWED_IN_SF_OR_TRG,ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG
+  eval INSERT INTO t1 VALUES ($n);
+  DROP FUNCTION f2;
+  DROP TRIGGER tr1;
+  inc $n;
+}
+SELECT * FROM t1;
+DROP TABLE t1;
+--error ER_COMMIT_NOT_ALLOWED_IN_SF_OR_TRG
+CREATE FUNCTION f2() RETURNS INT NO SQL LANGUAGE Deep_Thought
+  EXTERNAL NAME 'answer' WITH COMMIT OR ROLLBACK;
+--error ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG
+CREATE FUNCTION f2() RETURNS INT NO SQL LANGUAGE Deep_Thought
+  EXTERNAL NAME 'answer' WITH FLUSH;
+--error ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG
+CREATE FUNCTION f2() RETURNS INT NO SQL LANGUAGE Deep_Thought
+  EXTERNAL NAME 'answer' WITH RESET;
+
+--echo # Only with NO SQL
+--error ER_WRONG_USAGE
+CREATE PROCEDURE p1() LANGUAGE Deep_Thought
+  EXTERNAL NAME 'no_result' WITH COMMIT OR ROLLBACK;
+--error ER_WRONG_USAGE
+CREATE PROCEDURE p1() READS SQL DATA LANGUAGE Deep_Thought
+  EXTERNAL NAME 'no_result' WITH FLUSH;
+--error ER_WRONG_USAGE
+CREATE PROCEDURE p1() MODIFIES SQL DATA LANGUAGE Deep_Thought
+  EXTERNAL NAME 'no_result' WITH RESET;
+--error ER_WRONG_USAGE
+ALTER PROCEDURE flushes READS SQL DATA;
+ALTER PROCEDURE flushes NO SQL COMMENT 'changed';
+ALTER PROCEDURE plain READS SQL DATA;
+--error ER_PARSE_ERROR
+CREATE PROCEDURE p1() NO SQL LANGUAGE Deep_Thought EXTERNAL WITH COMMIT;
+--error ER_PARSE_ERROR
+CREATE PROCEDURE p1() NO SQL LANGUAGE Deep_Thought EXTERNAL WITH FLUSH WITH RESET;
+
+--echo #
+--echo # SHOW CREATE and a dump keep it
+--echo #
+let $file= $MYSQLTEST_VARDIR/tmp/psm_old_syntax.sql;
+SHOW CREATE PROCEDURE compute;
+SHOW CREATE PROCEDURE flushes;
+SHOW CREATE FUNCTION answer;
+--disable_ps2_protocol
+CREATE TABLE test.before_dump AS
+  SELECT name, type, body FROM mysql.proc WHERE db = 'test';
+--exec $MYSQL_DUMP --routines --no-data --ignore-table=test.before_dump test > $file
+DROP PROCEDURE commits;
+DROP PROCEDURE flushes;
+DROP PROCEDURE no_result;
+DROP PROCEDURE plain;
+DROP PROCEDURE compute;
+DROP FUNCTION f1;
+DROP FUNCTION answer;
+--exec $MYSQL test < $file
+--remove_file $file
+SELECT p.type, p.name, p.body = b.body AS same, p.sql_data_access
+  FROM mysql.proc p JOIN test.before_dump b USING (name, type)
+  WHERE p.db = 'test' ORDER BY p.type, p.name;
+--enable_ps2_protocol
+DROP TABLE test.before_dump;
+CALL compute();
+SELECT answer(1);
+
+--echo #
+--echo # sql_mode=ORACLE, where a name can follow the body
+--echo #
+SET @old_mode= @@sql_mode;
+SET sql_mode= 'ORACLE';
+CREATE OR REPLACE PROCEDURE compute DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought EXTERNAL;
+CALL compute;
+CREATE OR REPLACE PROCEDURE no_result NO SQL
+  LANGUAGE Deep_Thought EXTERNAL PARAMETER STYLE SQL WITH COMMIT OR ROLLBACK
+  no_result;
+SHOW CREATE PROCEDURE no_result;
+CALL no_result;
+SET sql_mode= @old_mode;
+
+--echo # The words are not reserved
+CREATE TABLE t1 (parameter INT, style INT, external INT, name INT);
+INSERT INTO t1 VALUES (1, 2, 3, 4);
+SELECT parameter, style, external name FROM t1 style;
+DROP TABLE t1;
+
+DROP PROCEDURE commits;
+DROP PROCEDURE flushes;
+DROP PROCEDURE no_result;
+DROP PROCEDURE plain;
+DROP PROCEDURE compute;
+DROP FUNCTION f1;
+DROP FUNCTION answer;
+--disable_query_log
+UNINSTALL PLUGIN Deep_Thought;
