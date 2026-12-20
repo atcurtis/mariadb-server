@@ -16,6 +16,7 @@
 
 #include <my_global.h>
 #include <my_pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -51,6 +52,11 @@ static void *start_thread(void *arg)
     options[i].optionString= const_cast<char*>(start->options[i].c_str());
     options[i].extraInfo= NULL;
   }
+  /* Its threads inherit this: the signals are for those of the server */
+  sigset_t all;
+  sigfillset(&all);
+  pthread_sigmask(SIG_SETMASK, &all, NULL);
+
   vm_args.version= JNI_VERSION_1_8;
   vm_args.options= options.data();
   vm_args.nOptions= (jint) options.size();
@@ -121,6 +127,8 @@ bool Native_jvm::start(const char *library, const char *options_file,
     return false;
   m_jvm= NULL;
 
+  /* It warns of the replaced methods of java.lang.Shutdown */
+  start.options.push_back("-Xlog:jni+resolve=error");
   if (read_options(options_file, &start.options))
   {
     snprintf(message, message_size, "can not read java_config_file '%s'",

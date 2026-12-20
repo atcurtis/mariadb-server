@@ -17,6 +17,7 @@
 #include <my_global.h>
 #include <m_ctype.h>
 #include <string>
+#include "java_call.h"
 #include "jnicallback.h"
 
 static inline Java_call *get_call(jlong that)

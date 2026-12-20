@@ -12,8 +12,8 @@ $ENV{PSMPERL_PLUGIN_DIR} = join ':', grep { -d }
 # The Java language, with its jars where they were built or installed
 $ENV{PSMJAVA_PLUGIN} = $ENV{PSM_JAVA_SO} || '';
 $ENV{PSMJAVA_PLUGIN_OPT} = '--plugin-maturity=experimental';
-($ENV{PSMJAVA_PLUGIN_DIR}) = grep { -d }
-  "$::bindir/plugin/java_udf", "$::plugindir/java";
+($ENV{PSMJAVA_PLUGIN_DIR}) = grep { -e "$_/jvm_options_test.cnf" }
+  "$::bindir/plugin/java_udf", "$::glob_mysql_test_dir/suite/psm/java";
 
 sub skip_combinations {
   my %skip;

@@ -1,2 +1,3 @@
 -Djava.awt.headless=true
--Djava.class.path=@CMAKE_CURRENT_BINARY_DIR@/java_udf.jar:@CMAKE_CURRENT_BINARY_DIR@/java_udf_example.jar
+-Djava.class.path=@PSMJAVA_JAR_DIR@/java_udf.jar:@PSMJAVA_TEST_JAR_DIR@/java_udf_example.jar:@PSMJAVA_TEST_JAR_DIR@/java_udf_test.jar
+-Xmx64m

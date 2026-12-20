@@ -22,6 +22,7 @@
 #include <mysql/plugin_psm.h>
 #include <string>
 #include "native_jvm.h"
+#include "java_call.h"
 #include "jnicallback.h"
 
 #define UDF "com/mysql/udf/"
@@ -47,30 +48,34 @@ static struct
   jmethodID new_callback;
   jclass invoker;
   jmethodID new_invoker, init, reset, exec, fini;
-  jmethodID to_string;
+  jclass exception;
+  jmethodID describe, to_string;
 } java;
 
 
-/* Text of an exception, or of a missing one */
+/* Text of the exception which was thrown, and it is gone */
 
 static std::string get_exception(JNIEnv *env)
 {
   jthrowable exception= env->ExceptionOccurred();
-  std::string message("unknown error");
+  std::string message;
 
-  if (!exception)
-    return message;
-  env->ExceptionClear();
-  if (java.to_string)
+  if (exception)
   {
-    jstring text= (jstring) env->CallObjectMethod(exception, java.to_string);
+    jstring text= NULL;
+    env->ExceptionClear();
+    if (java.describe)
+      text= (jstring) env->CallStaticObjectMethod(java.exception,
+                                                  java.describe, exception);
+    else if (java.to_string)
+      text= (jstring) env->CallObjectMethod(exception, java.to_string);
     if (env->ExceptionCheck())
       env->ExceptionClear();
-    else if (text)
-      get_utf8_text(env, text, &message);
-    env->DeleteLocalRef(text);
+    else if (text && get_utf8_text(env, text, &message))
+      env->ExceptionClear();
   }
-  env->DeleteLocalRef(exception);
+  if (message.empty())
+    message= "unknown error";
   return message;
 }
 
@@ -101,6 +106,10 @@ static bool find_java_part(JNIEnv *env)
     !(object= env->FindClass("java/lang/Object")) ||
     !(java.to_string= env->GetMethodID(object, "toString",
                                        "()Ljava/lang/String;")) ||
+    !(java.exception= find_class(env, UDF "UDFException")) ||
+    !(java.describe= env->GetStaticMethodID(java.exception, "describe",
+                                            "(Ljava/lang/Throwable;)"
+                                            "Ljava/lang/String;")) ||
     !(java.callback= find_class(env, UDF "NativeUDFCallback")) ||
     !(java.new_callback= env->GetMethodID(java.callback, "<init>", "(J)V")) ||
     register_callbacks(env, java.callback) ||
@@ -118,6 +127,7 @@ static bool find_java_part(JNIEnv *env)
                                   "L" UDF "FunctionDescriptor;")) ||
     !(new_module= env->GetMethodID(module, "<init>", "()V")) ||
     !(local= env->NewObject(module, new_module)) ||
+    init_java_calls(env, jvm) ||
     !(java.module= env->NewGlobalRef(local));
 }
 
@@ -172,11 +182,10 @@ static int java_udf_init(void *arg __attribute__((unused)))
 }
 
 
-static int java_udf_release(MYSQL_THD thd __attribute__((unused)),
-                            MYSQL_PSM_ROUTINE handle)
+static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
-  Java_thread thread(jvm);
-  if (JNIEnv *env= thread.env())
+  Java_call call(jvm, thd, NULL, true);
+  if (JNIEnv *env= call.env())
   {
     if (handle->invoker)
     {
@@ -191,14 +200,13 @@ static int java_udf_release(MYSQL_THD thd __attribute__((unused)),
 }
 
 
-static int java_udf_find(MYSQL_THD thd __attribute__((unused)),
-                         MYSQL_PSM_ROUTINE *handle, const char *name,
-                         size_t name_length)
+static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
+                         const char *name, size_t name_length)
 {
-  Java_thread thread(jvm);
-  JNIEnv *env= thread.env();
+  Java_call call(jvm, thd, NULL);
+  JNIEnv *env= call.env();
   jstring text;
-  jobject descriptor;
+  jobject descriptor= NULL;
 
   if (!env)
   {
@@ -206,11 +214,15 @@ static int java_udf_find(MYSQL_THD thd __attribute__((unused)),
     return -1;
   }
   /* The name is in utf8mb4, whose functions a plugin can not use */
-  if (!(text= new_java_string_utf8(env, name, name_length)) ||
-      !(descriptor= env->CallObjectMethod(java.module, java.find, text)) ||
+  if ((text= new_java_string_utf8(env, name, name_length)))
+    descriptor= env->CallObjectMethod(java.module, java.find, text);
+  if (env->ExceptionCheck() || !descriptor ||
       !(descriptor= env->NewGlobalRef(descriptor)))
   {
-    report_error(get_exception(env).c_str());
+    /* The text comes from the routine, so it must be possible to stop that */
+    std::string message= get_exception(env);
+    if (!call.end())
+      report_error(message.c_str());
     return -1;
   }
   *handle= new st_mysql_psmroutine;
@@ -233,7 +245,7 @@ static bool call_routine(JNIEnv *env, MYSQL_PSM_ROUTINE handle,
   {
     jobject invoker= env->NewObject(java.invoker, java.new_invoker,
                                     handle->descriptor, callback);
-    if (!invoker || !(handle->invoker= env->NewGlobalRef(invoker)))
+    if (env->ExceptionCheck() || !invoker || !(handle->invoker= env->NewGlobalRef(invoker)))
       return true;
     env->CallVoidMethod(invoker, java.init);
   }
@@ -248,24 +260,27 @@ static bool call_routine(JNIEnv *env, MYSQL_PSM_ROUTINE handle,
 static int java_udf_execute(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context)
 {
-  Java_call call= { context, false };
-
   if (!context->no_sql)
   {
     report_error("the routine must be declared NO SQL");
     return 1;
   }
 
-  Java_thread thread(jvm);
-  JNIEnv *env= thread.env();
+  Java_call call(jvm, context->thd, context);
+  JNIEnv *env= call.env();
   if (!env)
   {
     report_error("can not attach the thread");
     return 1;
   }
   bool error= call_routine(env, handle, &call);
+  std::string message;
+  /* The text comes from the routine, so it must be possible to stop that */
   if (error && !call.failed)
-    report_error(get_exception(env).c_str());
+    message= get_exception(env);
+  /* The server reports it if the session was killed */
+  if (!call.end() && error && !call.failed)
+    report_error(message.c_str());
   env->ExceptionClear();
   return error || call.failed;
 }

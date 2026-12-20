@@ -1,0 +1,173 @@
+--source include/have_psmjava_plugin.inc
+--source include/not_embedded.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # A routine in Java can not harm the server
+--echo #
+let $routines= same exit halt fail failChecked failError deep memory loop loopCatches sleep locked start startFails hook spin;
+let $n= 1;
+let $name= `SELECT SUBSTRING_INDEX('$routines', ' ', 1)`;
+--disable_query_log
+while ($n <= 16)
+{
+  let $name= `SELECT SUBSTRING_INDEX(SUBSTRING_INDEX('$routines', ' ', $n), ' ', -1)`;
+  eval CREATE FUNCTION j_$name(a INT) RETURNS INT NO SQL
+    LANGUAGE Java EXTERNAL NAME 'PsmTest.$name';
+  inc $n;
+}
+--enable_query_log
+CREATE FUNCTION j_failHangs(a INT) RETURNS INT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.failHangs';
+CREATE FUNCTION j_exitInTry(a INT) RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.exitInTry';
+CREATE FUNCTION j_deepCaught(a INT) RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.deepCaught';
+
+--echo # exit
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_exit(3);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_halt(3);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_exit(0);
+SELECT j_exitInTry(3);
+SELECT j_same(1);
+SELECT j_hook(1);
+
+--echo # Exceptions
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_fail(1);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_failChecked(2);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_failError(3);
+SELECT j_same(1);
+
+--echo # The context class loader
+CREATE FUNCTION j_loader() RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest$Loader.get';
+SELECT j_loader();
+DROP FUNCTION j_loader;
+
+--echo # Too little stack or memory
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_deep(1);
+SELECT j_deepCaught(1);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_memory(1);
+SELECT j_same(1);
+
+--echo # Called when the server has used much of the stack already
+SET max_sp_recursion_depth= 255;
+DELIMITER |;
+CREATE PROCEDURE deeper(n INT)
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+  SET @a= j_same(n);
+  IF n < 16 OR n MOD 16 = 0 THEN
+    SET @b= j_deepCaught(n);
+  END IF;
+  CALL deeper(n + 1);
+END|
+DELIMITER ;|
+--disable_result_log
+--error 0,ER_STACK_OVERRUN_NEED_MORE
+CALL deeper(1);
+--enable_result_log
+SET max_sp_recursion_depth= DEFAULT;
+DROP PROCEDURE deeper;
+SELECT j_same(1);
+
+--echo # A thread which is started
+SELECT j_startFails(1);
+
+--echo #
+--echo # KILL
+--echo #
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+let $n= 1;
+while ($n <= 5)
+{
+  let $call= `SELECT ELT($n, 'j_loop(1)', 'j_loopCatches(2)', 'j_sleep(100)', 'j_locked(1)', 'j_failHangs(1)')`;
+  send_eval SELECT $call;
+  connection default;
+  let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+    WHERE id = $id AND info = 'SELECT $call';
+  --source include/wait_condition.inc
+  --sleep 0.3
+  --disable_query_log
+  eval KILL QUERY $id;
+  --enable_query_log
+  connection con1;
+  --error ER_QUERY_INTERRUPTED
+  reap;
+  SELECT j_same(1);
+  inc $n;
+}
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time= 0.5 FOR SELECT j_loop(1);
+SELECT j_same(1);
+--echo # The whole connection
+send SELECT j_loop(2);
+connection default;
+let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+  WHERE id = $id AND info = 'SELECT j_loop(2)';
+--source include/wait_condition.inc
+--disable_query_log
+eval KILL $id;
+--enable_query_log
+connection con1;
+--error ER_CONNECTION_KILLED,2013,2006
+reap;
+disconnect con1;
+connection default;
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.processlist
+  WHERE id = $id;
+--source include/wait_condition.inc
+--echo # KILL in the moment when the call returns does not reach the next one
+let $n= 20;
+connect (con2,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+--disable_query_log
+--disable_result_log
+while ($n)
+{
+  send SELECT j_spin(100);
+  connection default;
+  --sleep 0.05
+  eval KILL QUERY $id;
+  connection con2;
+  --error 0,ER_QUERY_INTERRUPTED
+  reap;
+  --error 0,ER_QUERY_INTERRUPTED
+  DO 1;
+  SELECT j_same(1);
+  dec $n;
+}
+--enable_result_log
+--enable_query_log
+disconnect con2;
+connection default;
+
+--echo #
+--echo # The server ends while a thread of Java is running
+--echo #
+SELECT j_start(1);
+--source include/restart_mysqld.inc
+SELECT j_same(1);
+
+--disable_query_log
+let $n= 1;
+while ($n <= 16)
+{
+  let $name= `SELECT SUBSTRING_INDEX(SUBSTRING_INDEX('$routines', ' ', $n), ' ', -1)`;
+  eval DROP FUNCTION j_$name;
+  inc $n;
+}
+--enable_query_log
+DROP FUNCTION j_failHangs;
+DROP FUNCTION j_exitInTry;
+DROP FUNCTION j_deepCaught;
+--source include/wait_until_count_sessions.inc

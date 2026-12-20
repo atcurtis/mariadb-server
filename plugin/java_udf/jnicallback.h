@@ -21,15 +21,10 @@
 #include <mysql/plugin_psm.h>
 #include <string>
 
-/* A running routine. Its address is the "that" of NativeUDFCallback */
-
-struct Java_call
-{
-  MYSQL_PSM_CONTEXT context;
-  bool failed;                  // a callback, so the session has the error
-};
-
-/* The native methods of com.mysql.udf.NativeUDFCallback */
+/*
+  The native methods of com.mysql.udf.NativeUDFCallback. Their parameter "that"
+  is the address of the Java_call.
+*/
 bool register_callbacks(JNIEnv *env, jclass callback_class);
 
 /* Returns NULL with an exception for an error */

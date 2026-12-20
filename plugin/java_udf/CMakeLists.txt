@@ -13,11 +13,18 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
 
-FIND_PACKAGE(Java 11 COMPONENTS Development)
+FIND_PACKAGE(Java)
 FIND_PACKAGE(JNI)
 
-IF(NOT Java_Development_FOUND OR NOT JAVA_INCLUDE_PATH OR NOT JAVA_JVM_LIBRARY
-   OR WIN32)
+# Not Java_VERSION, which cmake/FindJava.cmake sets only the first time
+IF(Java_JAVAC_EXECUTABLE AND Java_JAR_EXECUTABLE)
+  EXECUTE_PROCESS(COMMAND ${Java_JAVAC_EXECUTABLE} --release 11 -version
+                  RESULT_VARIABLE PSMJAVA_JAVAC_RESULT
+                  OUTPUT_QUIET ERROR_QUIET)
+ENDIF()
+
+IF(NOT "${PSMJAVA_JAVAC_RESULT}" STREQUAL "0" OR WIN32 OR
+   NOT JAVA_INCLUDE_PATH OR NOT JAVA_JVM_LIBRARY)
   IF(PLUGIN_PSM_JAVA STREQUAL "YES")
     MESSAGE(FATAL_ERROR "psm_java needs a Java development kit, 11 or later")
   ENDIF()
@@ -34,7 +41,7 @@ SET(PSMJAVA_DIR ${INSTALL_PLUGINDIRABS}/java)
 ADD_DEFINITIONS(-DDEFAULT_JVM_OPTIONS_FILE="${PSMJAVA_DIR}/jvm_options.cnf"
                 -DDEFAULT_JAVA_LIBRARY="${JAVA_JVM_LIBRARY}")
 
-MYSQL_ADD_PLUGIN(psm_java java_udf.cc jnicallback.cc native_jvm.cc
+MYSQL_ADD_PLUGIN(psm_java java_udf.cc java_call.cc jnicallback.cc native_jvm.cc
   LINK_LIBRARIES ${CMAKE_DL_LIBS}
   MODULE_ONLY MODULE_OUTPUT_NAME "psm_java" COMPONENT java-psm)
 
@@ -54,10 +61,30 @@ FILE(GLOB PSMJAVA_EXAMPLE_SOURCES org/example/mysql/udf/*.java)
 ADD_JAR(java_udf ${PSMJAVA_UDF_SOURCES})
 ADD_JAR(java_udf_example SOURCES ${PSMJAVA_EXAMPLE_SOURCES}
         INCLUDE_JARS java_udf)
-ADD_DEPENDENCIES(psm_java java_udf java_udf_example)
+FILE(GLOB PSMJAVA_TEST_SOURCES
+     ${CMAKE_SOURCE_DIR}/mysql-test/suite/psm/java/*.java)
+ADD_JAR(java_udf_test SOURCES ${PSMJAVA_TEST_SOURCES}
+        INCLUDE_JARS java_udf)
+ADD_DEPENDENCIES(psm_java java_udf java_udf_example java_udf_test)
 
 CONFIGURE_FILE(jvm_options.cnf.in jvm_options.cnf @ONLY)
+
+# For the tests, where the jars were built and where they are installed
+SET(PSMJAVA_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR})
+SET(PSMJAVA_TEST_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR})
 CONFIGURE_FILE(jvm_options_test.cnf.in jvm_options_test.cnf @ONLY)
+IF(INSTALL_MYSQLTESTDIR)
+  SET(PSMJAVA_JAR_DIR ${PSMJAVA_DIR})
+  SET(PSMJAVA_TEST_JAR_DIR
+      ${CMAKE_INSTALL_PREFIX}/${INSTALL_MYSQLTESTDIR}/suite/psm/java)
+  CONFIGURE_FILE(jvm_options_test.cnf.in
+                 install/jvm_options_test.cnf @ONLY)
+  GET_TARGET_PROPERTY(PSMJAVA_EXAMPLE_JAR java_udf_example JAR_FILE)
+  GET_TARGET_PROPERTY(PSMJAVA_TEST_JAR java_udf_test JAR_FILE)
+  INSTALL(FILES ${PSMJAVA_EXAMPLE_JAR} ${PSMJAVA_TEST_JAR}
+                ${CMAKE_CURRENT_BINARY_DIR}/install/jvm_options_test.cnf
+          DESTINATION ${INSTALL_MYSQLTESTDIR}/suite/psm/java COMPONENT Test)
+ENDIF()
 
 GET_TARGET_PROPERTY(PSMJAVA_JAR java_udf JAR_FILE)
 INSTALL(FILES ${PSMJAVA_JAR} ${CMAKE_CURRENT_BINARY_DIR}/jvm_options.cnf

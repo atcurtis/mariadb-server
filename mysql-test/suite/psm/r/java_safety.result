@@ -1,0 +1,142 @@
+#
+# A routine in Java can not harm the server
+#
+CREATE FUNCTION j_failHangs(a INT) RETURNS INT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest.failHangs';
+CREATE FUNCTION j_exitInTry(a INT) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest.exitInTry';
+CREATE FUNCTION j_deepCaught(a INT) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest.deepCaught';
+# exit
+SELECT j_exit(3);
+ERROR HY000: Java: java.lang.SecurityException: A routine can not end the server
+SELECT j_halt(3);
+ERROR HY000: Java: java.lang.SecurityException: A routine can not end the server
+SELECT j_exit(0);
+ERROR HY000: Java: java.lang.SecurityException: A routine can not end the server
+SELECT j_exitInTry(3);
+j_exitInTry(3)
+caught
+SELECT j_same(1);
+j_same(1)
+1
+SELECT j_hook(1);
+j_hook(1)
+1
+# Exceptions
+SELECT j_fail(1);
+ERROR HY000: Java: java.lang.IllegalStateException: number 1
+SELECT j_failChecked(2);
+ERROR HY000: Java: java.io.IOException: number 2
+SELECT j_failError(3);
+ERROR HY000: Java: java.lang.AssertionError: number 3
+SELECT j_same(1);
+j_same(1)
+1
+# The context class loader
+CREATE FUNCTION j_loader() RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest$Loader.get';
+SELECT j_loader();
+j_loader()
+true true true true
+DROP FUNCTION j_loader;
+# Too little stack or memory
+SELECT j_deep(1);
+ERROR HY000: Java: java.lang.StackOverflowError
+SELECT j_deepCaught(1);
+j_deepCaught(1)
+caught
+SELECT j_memory(1);
+ERROR HY000: Java: java.lang.OutOfMemoryError: Java heap space
+SELECT j_same(1);
+j_same(1)
+1
+# Called when the server has used much of the stack already
+SET max_sp_recursion_depth= 255;
+CREATE PROCEDURE deeper(n INT)
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+SET @a= j_same(n);
+IF n < 16 OR n MOD 16 = 0 THEN
+SET @b= j_deepCaught(n);
+END IF;
+CALL deeper(n + 1);
+END|
+CALL deeper(1);
+SET max_sp_recursion_depth= DEFAULT;
+DROP PROCEDURE deeper;
+SELECT j_same(1);
+j_same(1)
+1
+# A thread which is started
+SELECT j_startFails(1);
+j_startFails(1)
+-1
+#
+# KILL
+#
+connect  con1,localhost,root;
+SELECT j_loop(1);
+connection default;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT j_same(1);
+j_same(1)
+1
+SELECT j_loopCatches(2);
+connection default;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT j_same(1);
+j_same(1)
+1
+SELECT j_sleep(100);
+connection default;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT j_same(1);
+j_same(1)
+1
+SELECT j_locked(1);
+connection default;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT j_same(1);
+j_same(1)
+1
+SELECT j_failHangs(1);
+connection default;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT j_same(1);
+j_same(1)
+1
+SET STATEMENT max_statement_time= 0.5 FOR SELECT j_loop(1);
+ERROR 70100: Query was interrupted: execution time limit 0.5 sec exceeded
+SELECT j_same(1);
+j_same(1)
+1
+# The whole connection
+SELECT j_loop(2);
+connection default;
+connection con1;
+Got one of the listed errors
+disconnect con1;
+connection default;
+# KILL in the moment when the call returns does not reach the next one
+connect  con2,localhost,root;
+disconnect con2;
+connection default;
+#
+# The server ends while a thread of Java is running
+#
+SELECT j_start(1);
+j_start(1)
+1
+# restart
+SELECT j_same(1);
+j_same(1)
+1
+DROP FUNCTION j_failHangs;
+DROP FUNCTION j_exitInTry;
+DROP FUNCTION j_deepCaught;
