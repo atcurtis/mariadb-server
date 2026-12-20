@@ -1,0 +1,4 @@
+--source include/have_psmperl_plugin.inc
+--source include/not_embedded.inc
+--source include/count_sessions.inc
+--source suite/psm/include/perl_parallel.inc

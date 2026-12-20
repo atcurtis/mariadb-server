@@ -61,6 +61,25 @@ sub forge
 our $count= 0;
 sub visits           { return ++$count; }
 
+# Return when so many sessions are in here at the same time. If only one can be
+# in Perl, they never are.
+sub meet
+{
+  my ($file, $me, $all)= @_;
+  my $end= time + 30;
+  open my $fh, '>', "$file.$me" or die "$file.$me: $!\n";
+  close $fh;
+  while (time < $end)
+  {
+    return 'all here' if $all == grep { -e "$file.$_" } 1..$all;
+    last if -e "$file.late";
+    select undef, undef, undef, 0.01;
+  }
+  # The others need not wait too
+  open $fh, '>', "$file.late";
+  return 'nobody came';
+}
+
 package PsmTest::Thing;
 use overload '""' => sub { return "<$_[0]{name}>" }, fallback => 1;
 sub new { my ($class, $name)= @_; return bless { name => $name }, $class; }

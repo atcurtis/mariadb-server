@@ -1,0 +1,64 @@
+#
+# Sessions run Perl at the same time
+#
+CREATE FUNCTION meet(file TEXT, me INT, all_ INT) RETURNS TEXT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::meet';
+CREATE FUNCTION visits() RETURNS INT
+LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::visits';
+# First with new interpreters, then with the same ones again
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+a
+all here
+# Package variables belong to one session
+connection con1;
+SELECT visits();
+visits()
+1
+SELECT visits();
+visits()
+2
+connection con2;
+SELECT visits();
+visits()
+1
+connection con1;
+SELECT visits();
+visits()
+3
+# The next user of the connection gets a new interpreter
+change_user root,,test;
+SELECT visits();
+visits()
+1
+connection default;
+DROP FUNCTION meet;
+DROP FUNCTION visits;
