@@ -115,20 +115,24 @@ public class TestCallback implements UDFCallback {
         this.result = null;
     }
 
-    public void storeResultLong(long value) {
-        this.result = new Long(value);
+    public boolean isArgumentBinary(int argIndex) {
+        return args.get(argIndex) instanceof byte[];
     }
 
-    public void storeResultString(String value) {
-        this.result = value;
+    public byte[] getBytesArgument(int argIndex) {
+        return (byte[]) args.get(argIndex);
     }
 
-    public void storeResultDouble(double value) {
-        this.result = new Double(value);
+    public void setBytesArgument(int argIndex, byte[] value) {
+        args.set(argIndex, value);
     }
 
-    public void storeResultBigDecimal(BigDecimal value) {
-        this.result = value;
+    public void store(int argIndex, Object value) {
+        if (argIndex == RESULT_INDEX) {
+            this.result = value;
+        } else {
+            UDFCallback.super.store(argIndex, value);
+        }
     }
 
     public void storeResultResultSet(java.sql.ResultSet returnValue) {

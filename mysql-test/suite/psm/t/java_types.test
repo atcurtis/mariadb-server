@@ -1,0 +1,216 @@
+--source include/have_psmjava_plugin.inc
+SET NAMES utf8mb4;
+
+--echo #
+--echo # Parameters: SQL type, value, Java type
+--echo #
+--disable_query_log
+CREATE TABLE t1 (n INT AUTO_INCREMENT PRIMARY KEY, s VARCHAR(40), v VARCHAR(80), j VARCHAR(40)) ENGINE=MyISAM;
+INSERT INTO t1 (s, v, j) VALUES
+('BIGINT', '9223372036854775807', 'long'), ('BIGINT', '-9223372036854775808', 'long'),
+('BIGINT', '-1', 'long'), ('BIGINT', 'NULL', 'long'), ('BIGINT', 'NULL', 'java.lang.Long'),
+('BIGINT UNSIGNED', '9223372036854775807', 'long'), ('BIGINT UNSIGNED', '9223372036854775808', 'long'),
+('BIGINT UNSIGNED', '18446744073709551615', 'java.lang.Long'),
+('BIGINT UNSIGNED', '18446744073709551615', 'java.lang.String'),
+('BIGINT UNSIGNED', '18446744073709551615', 'java.math.BigDecimal'),
+('BIGINT UNSIGNED', '18446744073709551615', 'java.lang.Object'),
+('BIGINT UNSIGNED', '1', 'java.lang.Object'),
+('BIGINT', '2147483647', 'int'), ('BIGINT', '2147483648', 'int'), ('BIGINT', '-2147483649', 'int'),
+('INT', 'NULL', 'int'), ('INT', 'NULL', 'java.lang.Integer'), ('INT', '-5', 'java.lang.Integer'),
+('INT', '32767', 'short'), ('INT', '32768', 'short'), ('INT', '-32769', 'java.lang.Short'), ('INT', 'NULL', 'short'),
+('INT', '-128', 'byte'), ('INT', '128', 'byte'), ('INT', '127', 'java.lang.Byte'), ('INT', 'NULL', 'byte'),
+('INT', '0', 'boolean'), ('INT', '2', 'boolean'), ('INT', '1', 'java.lang.Boolean'), ('INT', 'NULL', 'boolean'), ('INT', 'NULL', 'java.lang.Boolean'),
+('INT', '7', 'double'), ('INT', '7', 'java.lang.String'), ('INT', '7', 'java.math.BigDecimal'),
+('TINYINT', '-1', 'java.lang.Object'), ('YEAR', '2026', 'java.lang.Object'), ('BIT(8)', 'b''10000001''', 'java.lang.Object'),
+('BIT(8)', 'b''10000001''', 'int'),
+('BIT(64)', '18446744073709551615', 'long'), ('BIT(64)', '18446744073709551615', 'java.lang.Object'),
+('BIT(64)', '9223372036854775807', 'long'), ('BIT(8)', 'b''10000001''', 'java.math.BigDecimal'),
+('BIT(64)', '18446744073709551615', 'java.math.BigDecimal'),
+('DECIMAL(10,2)', '0.40', 'boolean'), ('DOUBLE', '0.4', 'java.lang.Boolean'), ('DOUBLE', '0', 'boolean'),
+('DOUBLE', '1.7976931348623157e308', 'double'), ('DOUBLE', '0.1', 'java.lang.Double'), ('DOUBLE', 'NULL', 'double'),
+('DOUBLE', '0.1', 'float'), ('DOUBLE', '1e300', 'float'), ('DOUBLE', '1e30', 'long'), ('DOUBLE', '-1e30', 'long'),
+('DOUBLE', '-5.5', 'long'), ('DOUBLE', '0.1', 'java.lang.Object'), ('DOUBLE', '1e300', 'java.math.BigDecimal'),
+('FLOAT', '1.5', 'float'), ('FLOAT', 'NULL', 'java.lang.Float'), ('FLOAT', 'NULL', 'float'), ('FLOAT', '1.5', 'java.lang.Object'),
+('DECIMAL(65,30)', '12345678901234567890123456789012345.123456789012345678901234567890', 'java.math.BigDecimal'),
+('DECIMAL(65,30)', '-0.000000000000000000000000000001', 'java.lang.Object'),
+('DECIMAL(30,0)', '123456789012345678901234567890', 'long'), ('DECIMAL(30,0)', '9223372036854775807', 'long'),
+('DECIMAL(10,2)', 'NULL', 'java.math.BigDecimal'), ('DECIMAL(10,2)', '1.50', 'java.lang.String'), ('DECIMAL(10,2)', '1.50', 'double'),
+('VARCHAR(20)', '''text''', 'java.lang.String'), ('VARCHAR(20)', '''''', 'java.lang.String'), ('VARCHAR(20)', 'NULL', 'java.lang.String'),
+('VARCHAR(20)', '''12''', 'int'), ('VARCHAR(20)', '''x''', 'java.math.BigDecimal'), ('VARCHAR(20)', '''text''', 'java.lang.Object'),
+('VARCHAR(20)', '''text''', 'byte[]'), ('TEXT', '''text''', 'java.lang.Object'), ('ENUM(''a'',''b'')', '''b''', 'java.lang.Object'),
+('VARBINARY(20)', 'x''00FF41''', 'byte[]'), ('VARBINARY(20)', 'x''''', 'byte[]'), ('VARBINARY(20)', 'NULL', 'byte[]'),
+('VARBINARY(20)', 'x''00FF41''', 'java.lang.Object'), ('BLOB', 'x''00FF41''', 'java.lang.Object'), ('BLOB', 'x''41E9''', 'java.lang.String'),
+('DATE', '''2026-12-20''', 'java.lang.String'), ('TIME(6)', '''-838:59:59.999999''', 'java.lang.Object'),
+('DATETIME(3)', '''2026-12-20 10:11:12.123''', 'java.lang.Object'), ('DATETIME', '''0000-00-00''', 'java.lang.Object'),
+('TIMESTAMP', '''2026-12-20 10:11:12''', 'java.lang.String'),
+('UUID', '''123e4567-e89b-12d3-a456-426655440000''', 'java.lang.Object'), ('JSON', '''[1]''', 'java.lang.Object'),
+('POINT', 'POINT(1,1)', 'java.lang.Object'),
+('INT', '1', 'java.util.Date'), ('INT', '1', 'char'), ('INT', 'NULL', 'java.lang.Object');
+let $count= `SELECT COUNT(*) FROM t1`;
+let $n= 1;
+SET sql_mode= '';
+while ($n <= $count)
+{
+  let $s= `SELECT s FROM t1 WHERE n = $n`;
+  let $v= `SELECT v FROM t1 WHERE n = $n`;
+  let $j= `SELECT j FROM t1 WHERE n = $n`;
+  eval CREATE FUNCTION f(a $s) RETURNS TEXT CHARSET utf8mb4 NO SQL
+    LANGUAGE Java EXTERNAL NAME 'PsmTypes.show($j)';
+  let $r= error;
+  --disable_result_log
+  --error 0,ER_ERROR_WHEN_EXECUTING_COMMAND
+  eval SELECT f($v) INTO @r;
+  if ($mysql_errno)
+  {
+    let $r= query_get_value(SHOW ERRORS, Message, 1);
+  }
+  if (!$mysql_errno)
+  {
+    let $r= `SELECT @r`;
+  }
+  --enable_result_log
+  --echo $s $v, $j: $r
+  DROP FUNCTION f;
+  inc $n;
+}
+SET sql_mode= DEFAULT;
+DROP TABLE t1;
+--enable_query_log
+
+--echo #
+--echo # Strings
+--echo #
+CREATE FUNCTION same(a LONGTEXT CHARSET utf8mb4) RETURNS LONGTEXT CHARSET utf8mb4 NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.same';
+CREATE FUNCTION same_latin1(a TEXT CHARSET latin1) RETURNS TEXT CHARSET latin1 NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.same';
+CREATE FUNCTION same_utf16(a TEXT CHARSET utf16) RETURNS TEXT CHARSET utf16 NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.same';
+CREATE FUNCTION same_bytes(a LONGBLOB) RETURNS LONGBLOB NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.sameBytes';
+CREATE FUNCTION code_points(a TEXT CHARSET utf8mb4) RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.codePoints';
+CREATE FUNCTION unpaired() RETURNS TEXT CHARSET utf8mb4 NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.unpaired';
+SELECT same('é€😀'), code_points('aé€😀'), same_latin1('é€'), same_utf16('é€😀'), unpaired();
+SELECT HEX(same(_utf8mb4 x'610062')), code_points(_utf8mb4 x'610062');
+SELECT SUM(same(CHAR(seq USING latin1)) <=> CHAR(seq USING latin1)) AS same, COUNT(*)
+  FROM (WITH RECURSIVE s AS (SELECT 1 AS seq UNION ALL SELECT seq + 1 FROM s WHERE seq < 255) SELECT seq FROM s) AS s;
+SET @all= '';
+SET max_recursive_iterations= 300;
+SELECT GROUP_CONCAT(CHAR(seq) ORDER BY seq SEPARATOR '') INTO @all
+  FROM (WITH RECURSIVE s AS (SELECT 0 AS seq UNION ALL SELECT seq + 1 FROM s WHERE seq < 255) SELECT seq FROM s) AS s;
+SELECT LENGTH(@all), same_bytes(@all) = @all AS same;
+SET @long= REPEAT('0123456789abcdé€', 300000);
+SELECT LENGTH(@long), same(@long) = @long AS same, same_bytes(@long) = @long AS same_bytes;
+DROP FUNCTION same;
+DROP FUNCTION same_latin1;
+DROP FUNCTION same_utf16;
+DROP FUNCTION same_bytes;
+DROP FUNCTION code_points;
+DROP FUNCTION unpaired;
+
+--echo #
+--echo # Results
+--echo #
+--disable_query_log
+CREATE FUNCTION make_text(a TEXT) RETURNS TEXT CHARSET utf8mb4 NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+CREATE FUNCTION make_blob(a TEXT) RETURNS BLOB NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+CREATE FUNCTION make_bigint(a TEXT) RETURNS BIGINT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+CREATE FUNCTION make_unsigned(a TEXT) RETURNS BIGINT UNSIGNED NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+CREATE FUNCTION make_double(a TEXT) RETURNS DOUBLE NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+CREATE FUNCTION make_decimal(a TEXT) RETURNS DECIMAL(40,10) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+CREATE FUNCTION make_datetime(a TEXT) RETURNS DATETIME(6) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+CREATE FUNCTION make_time(a TEXT) RETURNS TIME NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.make';
+--enable_query_log
+--vertical_results
+SELECT make_text('Byte'), make_text('Short'), make_text('Integer'), make_text('Long'), make_text('Boolean'),
+  make_text('Float'), make_text('Double'), make_text('BigDecimal'), make_text('BigDecimal 1E+3'),
+  make_text('BigDecimal 1E-2000000000'), make_text('BigInteger'), make_text('Character'), make_text('StringBuilder'),
+  make_text('java.sql.Date'), make_text('LocalDateTime'), make_text('UUID'), make_text('null');
+SELECT HEX(make_blob('byte[]')), HEX(make_blob('StringBuilder')), HEX(make_blob('Character'));
+SELECT make_bigint('Byte'), make_bigint('Short'), make_bigint('Integer'), make_bigint('Long'), make_bigint('Boolean'),
+  make_bigint('null');
+SELECT make_unsigned('BigInteger'), make_double('Float'), make_double('Double'), make_double('null'),
+  make_decimal('BigDecimal 1E+3'), make_decimal('Integer');
+SELECT make_datetime('java.sql.Date'), make_datetime('java.sql.Timestamp'), make_datetime('LocalDate'),
+  make_datetime('LocalDateTime'), make_datetime('LocalDateTime nanos'), make_time('java.sql.Time'), make_time('LocalTime');
+SELECT make_decimal('BigDecimal');
+--horizontal_results
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT make_bigint('BigInteger');
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT make_double('NaN');
+--error WARN_DATA_TRUNCATED
+SELECT make_bigint('UUID');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT make_text('int[]');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT make_text('String[]');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT make_text('Clob');
+DROP FUNCTION make_text;
+DROP FUNCTION make_blob;
+DROP FUNCTION make_bigint;
+DROP FUNCTION make_unsigned;
+DROP FUNCTION make_double;
+DROP FUNCTION make_decimal;
+DROP FUNCTION make_datetime;
+DROP FUNCTION make_time;
+CREATE FUNCTION f() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.nothing';
+SELECT f();
+DROP FUNCTION f;
+
+--echo #
+--echo # OUT and INOUT
+--echo #
+CREATE PROCEDURE p1(INOUT a BIGINT, INOUT b INT, INOUT c SMALLINT, INOUT d VARBINARY(10), INOUT e TINYINT) NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+CREATE PROCEDURE p2(INOUT a DOUBLE, INOUT b FLOAT, INOUT c DECIMAL(10,2), INOUT d TEXT, INOUT e BOOLEAN) NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(double[], float[], java.math.BigDecimal[], java.lang.String[], boolean[])';
+CREATE PROCEDURE p3(INOUT a BIGINT, INOUT b INT, INOUT c SMALLINT, INOUT d DOUBLE, INOUT e TEXT) NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(java.lang.Long[], java.lang.Integer[], java.lang.Short[], java.lang.Double[], java.lang.Object[])';
+CREATE PROCEDURE p4(OUT a BIGINT, OUT b INT, OUT c SMALLINT, INOUT d VARBINARY(10), INOUT e TINYINT) NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+CREATE PROCEDURE p5(IN a BIGINT, IN b INT, IN c SMALLINT, IN d VARBINARY(10), IN e TINYINT) NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+SET @a= 1, @b= 2, @c= 3, @d= x'00FF', @e= 5;
+CALL p1(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, HEX(@d), @e;
+CREATE PROCEDURE p6(INOUT a INT, INOUT b INT, INOUT c SMALLINT, INOUT d VARBINARY(10), INOUT e TINYINT) NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+SET @a= 2147483647;
+--error ER_WARN_DATA_OUT_OF_RANGE
+CALL p6(@a, @b, @c, @d, @e);
+DROP PROCEDURE p6;
+SET @a= 1.5, @b= 2.5, @c= 3.25, @d= 'text', @e= 1;
+CALL p2(@a, @b, @c, @d, @e);
+--disable_cursor_protocol
+SELECT @a, @b, @c, @d, @e;
+--enable_cursor_protocol
+SET @a= 1, @b= 1, @c= NULL, @d= 1, @e= 'x';
+CALL p3(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, @d, @e;
+CALL p3(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, @d, @e;
+SET @a= 7, @b= 7, @c= 7, @d= 'x', @e= 5;
+CALL p4(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, @d, @e;
+CALL p5(1, 2, 3, 'x', 5);
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+CREATE PROCEDURE p1(INOUT a INT) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.noElement';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL p1(@a);
+DROP PROCEDURE p1;
+--echo # A procedure has no result
+CREATE PROCEDURE p1() NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.nothing';
+CALL p1();
+DROP PROCEDURE p1;
+CREATE PROCEDURE p1() NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.one';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL p1();
+DROP PROCEDURE p1;

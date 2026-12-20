@@ -1,0 +1,222 @@
+SET NAMES utf8mb4;
+#
+# A result set of a procedure
+#
+CREATE PROCEDURE types() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.types';
+CREATE PROCEDURE empty() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.empty';
+CREATE PROCEDURE none() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.none';
+CREATE PROCEDURE no_columns() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.noColumns';
+CREATE PROCEDURE old() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.old';
+CREATE PROCEDURE nrows(n INT) NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.rows';
+CREATE PROCEDURE fail(n INT) NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.fail';
+CREATE PROCEDURE undeclared(n INT) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.rows';
+CREATE PROCEDURE driver(type INT, prec INT, scale INT, is_signed BOOL, v TEXT) NO SQL DYNAMIC RESULT SETS 1
+LANGUAGE Java EXTERNAL NAME 'PsmRows.driver';
+CREATE FUNCTION is_closed() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.isClosed';
+CALL types();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				i	i	8	20	1	Y	32768	0	63
+def				l	l	8	20	20	Y	32768	0	63
+def				d	d	5	0	3	Y	32768	31	63
+def				dec	dec	246	8	8	Y	32768	2	63
+def				b	b	1	4	1	Y	32768	0	63
+def				s	s	253	44	11	Y	0	0	224
+def				bytes	bytes	252	4294967295	2	Y	144	0	63
+def				mixed	mixed	253	16	3	Y	0	0	224
+def				nothing	nothing	253	16	0	Y	0	0	224
+def				ts	ts	12	26	26	Y	128	6	63
+def				date	date	10	10	10	Y	128	0	63
+def				€	€	253	16	4	Y	0	0	224
+i	1
+l	-9223372036854775808
+d	0.5
+dec	1.50
+b	1
+s	text
+bytes	AB
+mixed	1
+nothing	NULL
+ts	2026-12-20 01:02:03.500000
+date	2026-12-20
+€	😀
+i	NULL
+l	NULL
+d	NULL
+dec	NULL
+b	NULL
+s	NULL
+bytes	NULL
+mixed	NULL
+nothing	NULL
+ts	NULL
+date	NULL
+€	NULL
+i	2
+l	3
+d	1.5
+dec	-1234.25
+b	0
+s	longer text
+bytes	
+mixed	two
+nothing	NULL
+ts	2026-12-20 01:02:03.000000
+date	2026-12-21
+€	
+CALL empty();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	252	4294967295	0	Y	16	0	224
+def				b	b	252	4294967295	0	Y	16	0	224
+a	b
+CALL old();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	253	40	5	Y	0	0	224
+a
+old 1
+old 2
+# DECIMAL(20,3)
+CALL driver(3, 20, 3, 1, '12345678901234567.125');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	246	22	21	Y	32768	3	63
+a
+12345678901234567.125
+# A type which the server does not have
+CALL driver(3, 0, -127, 1, '1.5');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	253	120	3	Y	0	0	224
+a
+1.5
+# BIGINT UNSIGNED
+CALL driver(-5, 20, 0, 0, '18446744073709551615');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	8	20	20	Y	32800	0	63
+a
+18446744073709551615
+CALL driver(93, 0, 3, 0, '2026-12-20 01:02:03.456');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	12	23	23	Y	128	3	63
+a
+2026-12-20 01:02:03.456
+CALL driver(-3, 0, 0, 0, 'bytes');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	252	4294967295	5	Y	144	0	63
+a
+bytes
+# OTHER
+CALL driver(1111, 0, 0, 0, 'text');
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				a	a	253	120	4	Y	0	0	224
+a
+text
+CALL none();
+CREATE PROCEDURE p1() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.noTitle';
+CALL p1();
+	b
+1	2
+DROP PROCEDURE p1;
+CREATE PROCEDURE p1() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.array';
+CALL p1();
+a
+ERROR HY000: Java: java.sql.SQLException: A value has a class which is not text: int[]
+DROP PROCEDURE p1;
+CALL no_columns();
+ERROR HY000: Error when executing command Java: row_send_eof() without columns or in a row
+SELECT is_closed() > 0;
+is_closed() > 0
+1
+SET @closed= is_closed();
+CALL nrows(3);
+a	b
+1	row 1
+2	row 2
+3	row 3
+CALL fail(0);
+ERROR HY000: Java: java.sql.SQLException: failed after 0
+CALL fail(5);
+a	b
+1	row 1
+2	row 2
+ERROR HY000: Java: java.sql.SQLException: failed after 2
+SELECT is_closed() - @closed;
+is_closed() - @closed
+3
+CALL undeclared(3);
+ERROR 0A000: PROCEDURE test.undeclared can't return a result set in the given context
+CREATE FUNCTION f() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.types';
+SELECT f();
+ERROR 0A000: Not allowed to return a result set from a function
+DROP FUNCTION f;
+# An SQL routine goes on
+CREATE PROCEDURE p1()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'handler' AS h;
+CALL nrows(1);
+CALL fail(5);
+CALL nrows(2);
+END|
+CALL p1();
+a	b
+1	row 1
+a	b
+1	row 1
+2	row 2
+h
+handler
+a	b
+1	row 1
+2	row 2
+DROP PROCEDURE p1;
+DROP PROCEDURE types;
+DROP PROCEDURE empty;
+DROP PROCEDURE none;
+DROP PROCEDURE no_columns;
+DROP PROCEDURE old;
+DROP PROCEDURE nrows;
+DROP PROCEDURE fail;
+DROP PROCEDURE undeclared;
+DROP PROCEDURE driver;
+#
+# A table function
+#
+CREATE FUNCTION trows(n INT) RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.rows';
+CREATE FUNCTION tnames() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.names';
+CREATE FUNCTION tfail(n INT) RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.fail';
+CREATE FUNCTION trange() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.outOfRange';
+CREATE FUNCTION tnone() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.none';
+CREATE FUNCTION tempty() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.empty';
+CREATE FUNCTION tshort() RETURNS TABLE (a INT) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.names';
+CREATE FUNCTION tendless() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.endless';
+SELECT * FROM TABLE(trows(3)) AS t;
+a	b
+1	row 1
+2	row 2
+3	row 3
+# By name, as the titles are those of the columns
+SELECT * FROM TABLE(tnames()) AS t;
+a	b
+1	text
+2	more
+SELECT COUNT(*), SUM(a), MAX(b) FROM TABLE(trows(100000)) AS t;
+COUNT(*)	SUM(a)	MAX(b)
+100000	5000050000	row 99999
+SELECT * FROM TABLE(tempty()) AS t;
+a	b
+SELECT * FROM TABLE(tnone()) AS t;
+a	b
+SELECT * FROM TABLE(tfail(10)) AS t;
+ERROR HY000: Java: java.sql.SQLException: failed after 5
+SELECT * FROM TABLE(trange()) AS t;
+ERROR 22003: Out of range value for column 'a' at row 0
+SELECT * FROM TABLE(tshort()) AS t;
+ERROR HY000: Error when executing command Java: wrong number of columns for the table
+SET STATEMENT max_statement_time= 1 FOR SELECT COUNT(*) FROM TABLE(tendless()) AS t;
+ERROR 70100: Query was interrupted: execution time limit 1.0 sec exceeded
+DROP FUNCTION trows;
+DROP FUNCTION tnames;
+DROP FUNCTION tfail;
+DROP FUNCTION trange;
+DROP FUNCTION tnone;
+DROP FUNCTION tempty;
+DROP FUNCTION tshort;
+DROP FUNCTION tendless;
+DROP FUNCTION is_closed;

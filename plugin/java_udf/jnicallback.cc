@@ -20,6 +20,8 @@
 #include "java_call.h"
 #include "jnicallback.h"
 
+#define BINARY_CHARSET_NUMBER 63
+
 static inline Java_call *get_call(jlong that)
 { return reinterpret_cast<Java_call*>(that); }
 
@@ -201,6 +203,49 @@ static void JNICALL set_string_argument(JNIEnv *env, jclass, jlong that,
                                                      text.length(), NULL));
 }
 
+static jboolean JNICALL is_function(JNIEnv *env, jclass, jlong that)
+{ return get_call(that)->context->is_function != 0; }
+
+static jboolean JNICALL is_argument_binary(JNIEnv *env, jclass, jlong that,
+                                           jint idx)
+{
+  Java_call *call= get_call(that);
+  const struct charset_info_st *cs;
+  size_t length;
+  return call->context->cb->val_string(call->context, idx, &length, &cs) &&
+         cs->number == BINARY_CHARSET_NUMBER;
+}
+
+static jbyteArray JNICALL get_bytes_argument(JNIEnv *env, jclass, jlong that,
+                                             jint idx)
+{
+  Java_call *call= get_call(that);
+  const struct charset_info_st *cs;
+  size_t length;
+  const char *str= call->context->cb->val_string(call->context, idx, &length,
+                                                 &cs);
+  jbyteArray bytes= str ? env->NewByteArray((jsize) length) : NULL;
+  if (bytes)
+    env->SetByteArrayRegion(bytes, 0, (jsize) length, (const jbyte *) str);
+  return bytes;
+}
+
+static void JNICALL set_bytes_argument(JNIEnv *env, jclass, jlong that,
+                                       jint idx, jbyteArray value)
+{
+  Java_call *call= get_call(that);
+  jsize length= env->GetArrayLength(value);
+  jbyte *bytes= env->GetByteArrayElements(value, NULL);
+  if (!bytes)
+    return;
+  /* As from Perl: for a text each byte is a character of latin1 */
+  int error= call->context->cb->store_string(call->context, idx,
+                                             (const char *) bytes, length,
+                                             call->context->latin1);
+  env->ReleaseByteArrayElements(value, bytes, JNI_ABORT);
+  check(env, call, error);
+}
+
 static jdouble JNICALL get_double_argument(JNIEnv *env, jclass, jlong that,
                                            jint idx)
 {
@@ -259,6 +304,7 @@ static jint JNICALL row_send_eof(JNIEnv *env, jclass, jlong that)
 
 static const JNINativeMethod native_methods[]=
 {
+  NATIVE(is_function, "(J)Z"),
   NATIVE(get_argument_count, "(J)I"),
   NATIVE(get_argument_type, "(JI)I"),
   NATIVE(is_argument_null, "(JI)Z"),
@@ -267,6 +313,9 @@ static const JNINativeMethod native_methods[]=
   NATIVE(set_long_argument, "(JIJ)V"),
   NATIVE(get_string_argument, "(JI)Ljava/lang/String;"),
   NATIVE(set_string_argument, "(JILjava/lang/String;)V"),
+  NATIVE(is_argument_binary, "(JI)Z"),
+  NATIVE(get_bytes_argument, "(JI)[B"),
+  NATIVE(set_bytes_argument, "(JI[B)V"),
   NATIVE(get_double_argument, "(JI)D"),
   NATIVE(set_double_argument, "(JID)V"),
   NATIVE(row_field, "(JLjava/lang/String;III)I"),

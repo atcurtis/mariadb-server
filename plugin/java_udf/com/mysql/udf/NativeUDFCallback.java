@@ -1,14 +1,10 @@
 package com.mysql.udf;
 
 import java.math.BigDecimal;
-import java.sql.ResultSetMetaData;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public class NativeUDFCallback implements UDFCallback {
-
-    private static final int MYSQL_TYPE_STRING = 254;
-
-    private static final int RESULT_INDEX = -1;
 
     private final long that;
 
@@ -74,59 +70,53 @@ public class NativeUDFCallback implements UDFCallback {
         set_double_argument(that, idx, value);
     }
 
+    public boolean isArgumentBinary(int argIndex) {
+        return is_argument_binary(that, argIndex);
+    }
+
+    public byte[] getBytesArgument(int argIndex) {
+        return get_bytes_argument(that, argIndex);
+    }
+
+    public void setBytesArgument(int idx, byte[] value) {
+        set_bytes_argument(that, idx, value);
+    }
+
     public BigDecimal getBigDecimalArgument(int argIndex) {
-        // System.err.println("JAVA: NativeUDFCallback.getBigDecimalArgument");
-        return new BigDecimal(get_big_decimal_argument(that, argIndex));
+        String value = get_string_argument(that, argIndex);
+        try {
+            return new BigDecimal(value.trim());
+        } catch (NumberFormatException e) {
+            throw new UDFException("Parameter " + (argIndex + 1) + " is "
+                    + value + ", which is not a number");
+        }
     }
 
     public void setBigDecimalArgument(int idx, BigDecimal value) {
-        // System.err.println("JAVA: NativeUDFCallback.setBigDecimalArgument");
-        set_big_decimal_argument(that, idx, value.toString());
+        /* Without an exponent, if that does not need a lot of digits */
+        boolean plain = Math.abs((long) value.scale()) <= 100;
+        set_string_argument(that, idx,
+                plain ? value.toPlainString() : value.toString());
     }
 
     public void storeResultNull() {
-        // System.err.println("JAVA: NativeUDFCallback.storeResultNull");
-        set_null_argument(that, RESULT_INDEX);
+        /* A procedure has no result */
+        if (is_function(that)) {
+            set_null_argument(that, RESULT_INDEX);
+        }
     }
 
-    public void storeResultLong(long value) {
-        // System.err.println("JAVA: NativeUDFCallback.storeResultLong");
-        set_long_argument(that, RESULT_INDEX, value);
-    }
-
-    public void storeResultString(String value) {
-        // System.err.println("JAVA: NativeUDFCallback.storeResultString");
-        set_string_argument(that, RESULT_INDEX, value);
-    }
-
-    public void storeResultDouble(double value) {
-        // System.err.println("JAVA: NativeUDFCallback.storeResultDouble");
-        set_double_argument(that, RESULT_INDEX, value);
-    }
-
-    public void storeResultBigDecimal(BigDecimal value) {
-        // System.err.println("JAVA: NativeUDFCallback.storeResultBigDecimal");
-        set_big_decimal_argument(that, RESULT_INDEX, value.toString());
-    }
-
-    public void storeResultResultSet(java.sql.ResultSet rs) {
-        // System.err.println("JAVA: NativeUDFCallback.storeResultResultSet");
+    public void storeResultResultSet(ResultSet rs) {
         try {
-            int colcount;
-            final ResultSetMetaData metaData = rs.getMetaData();
-            colcount = metaData.getColumnCount();
-            for (int i = 1; i <= colcount; i++) {
-                String name = metaData.getColumnLabel(i);
-                int width = metaData.getColumnDisplaySize(i);
-                int mysql_type = MYSQL_TYPE_STRING;
-                int precision = 0;
-
-                row_field(that, name, mysql_type, width, precision);
+            ResultColumn[] columns = ResultColumn.get(rs.getMetaData());
+            for (ResultColumn column : columns) {
+                row_field(that, column.label, column.type, column.width,
+                        column.precision);
             }
             while (rs.next()) {
                 row_prepare(that);
-                for (int i = 1; i <= colcount; i++) {
-                    storeResultString(rs.getString(i));
+                for (int i = 0; i < columns.length; i++) {
+                    store(i, columns[i].getValue(rs, i + 1));
                 }
                 row_send(that);
             }
@@ -134,16 +124,16 @@ public class NativeUDFCallback implements UDFCallback {
         } catch (SQLException e) {
             throw new UDFException(e);
         } finally {
-            if (rs != null) {
-                try {
-                    rs.close();
-                } catch (Exception e) {
-                    // just log this:
-                    e.printStackTrace();
-                }
+            try {
+                rs.close();
+            } catch (Exception e) {
+                // just log this:
+                e.printStackTrace();
             }
         }
     }
+
+    private static native boolean is_function(long that);
 
     private static native int get_argument_count(long that);
 
@@ -167,11 +157,12 @@ public class NativeUDFCallback implements UDFCallback {
     private static native void set_double_argument(long that, int idx,
             double value);
 
-    private static native String get_big_decimal_argument(long that,
-            int argIndex);
+    private static native boolean is_argument_binary(long that, int arg_index);
 
-    private static native void set_big_decimal_argument(long that, int idx,
-            String value);
+    private static native byte[] get_bytes_argument(long that, int arg_index);
+
+    private static native void set_bytes_argument(long that, int idx,
+            byte[] value);
 
     /* The following are for result sets */
 

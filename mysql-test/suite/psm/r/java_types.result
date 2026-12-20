@@ -1,0 +1,284 @@
+SET NAMES utf8mb4;
+#
+# Parameters: SQL type, value, Java type
+#
+BIGINT 9223372036854775807, long: Long 9223372036854775807
+BIGINT -9223372036854775808, long: Long -9223372036854775808
+BIGINT -1, long: Long -1
+BIGINT NULL, long: Java: Parameter 1 is NULL, but long can not be
+BIGINT NULL, java.lang.Long: null
+BIGINT UNSIGNED 9223372036854775807, long: Long 9223372036854775807
+BIGINT UNSIGNED 9223372036854775808, long: Java: Parameter 1 is 9223372036854775808, out of range for long
+BIGINT UNSIGNED 18446744073709551615, java.lang.Long: Java: Parameter 1 is 18446744073709551615, out of range for java.lang.Long
+BIGINT UNSIGNED 18446744073709551615, java.lang.String: String 18446744073709551615
+BIGINT UNSIGNED 18446744073709551615, java.math.BigDecimal: BigDecimal 18446744073709551615
+BIGINT UNSIGNED 18446744073709551615, java.lang.Object: BigDecimal 18446744073709551615
+BIGINT UNSIGNED 1, java.lang.Object: Long 1
+BIGINT 2147483647, int: Integer 2147483647
+BIGINT 2147483648, int: Java: Parameter 1 is 2147483648, out of range for int
+BIGINT -2147483649, int: Java: Parameter 1 is -2147483649, out of range for int
+INT NULL, int: Java: Parameter 1 is NULL, but int can not be
+INT NULL, java.lang.Integer: null
+INT -5, java.lang.Integer: Integer -5
+INT 32767, short: Short 32767
+INT 32768, short: Java: Parameter 1 is 32768, out of range for short
+INT -32769, java.lang.Short: Java: Parameter 1 is -32769, out of range for java.lang.Short
+INT NULL, short: Java: Parameter 1 is NULL, but short can not be
+INT -128, byte: Byte -128
+INT 128, byte: Java: Parameter 1 is 128, out of range for byte
+INT 127, java.lang.Byte: Byte 127
+INT NULL, byte: Java: Parameter 1 is NULL, but byte can not be
+INT 0, boolean: Boolean false
+INT 2, boolean: Boolean true
+INT 1, java.lang.Boolean: Boolean true
+INT NULL, boolean: Java: Parameter 1 is NULL, but boolean can not be
+INT NULL, java.lang.Boolean: null
+INT 7, double: Double 7.0
+INT 7, java.lang.String: String 7
+INT 7, java.math.BigDecimal: BigDecimal 7
+TINYINT -1, java.lang.Object: Long -1
+YEAR 2026, java.lang.Object: Long 2026
+BIT(8) b'10000001', java.lang.Object: Long 129
+BIT(8) b'10000001', int: Integer 129
+BIT(64) 18446744073709551615, long: Java: Parameter 1 is 18446744073709551615, out of range for long
+BIT(64) 18446744073709551615, java.lang.Object: BigDecimal 18446744073709551615
+BIT(64) 9223372036854775807, long: Long 9223372036854775807
+BIT(8) b'10000001', java.math.BigDecimal: BigDecimal 129
+BIT(64) 18446744073709551615, java.math.BigDecimal: BigDecimal 18446744073709551615
+DECIMAL(10,2) 0.40, boolean: Boolean true
+DOUBLE 0.4, java.lang.Boolean: Boolean true
+DOUBLE 0, boolean: Boolean false
+DOUBLE 1.7976931348623157e308, double: Double 1.7976931348623157E308
+DOUBLE 0.1, java.lang.Double: Double 0.1
+DOUBLE NULL, double: Java: Parameter 1 is NULL, but double can not be
+DOUBLE 0.1, float: Float 0.1
+DOUBLE 1e300, float: Java: Parameter 1 is 1e300, out of range for float
+DOUBLE 1e30, long: Java: Parameter 1 is 1e30, out of range for long
+DOUBLE -1e30, long: Java: Parameter 1 is -1e30, out of range for long
+DOUBLE -5.5, long: Long -6
+DOUBLE 0.1, java.lang.Object: Double 0.1
+DOUBLE 1e300, java.math.BigDecimal: BigDecimal 1E+300
+FLOAT 1.5, float: Float 1.5
+FLOAT NULL, java.lang.Float: null
+FLOAT NULL, float: Java: Parameter 1 is NULL, but float can not be
+FLOAT 1.5, java.lang.Object: Double 1.5
+DECIMAL(65,30) 12345678901234567890123456789012345.123456789012345678901234567890, java.math.BigDecimal: BigDecimal 12345678901234567890123456789012345.123456789012345678901234567890
+DECIMAL(65,30) -0.000000000000000000000000000001, java.lang.Object: BigDecimal -1E-30
+DECIMAL(30,0) 123456789012345678901234567890, long: Java: Parameter 1 is 123456789012345678901234567890, out of range for long
+DECIMAL(30,0) 9223372036854775807, long: Long 9223372036854775807
+DECIMAL(10,2) NULL, java.math.BigDecimal: null
+DECIMAL(10,2) 1.50, java.lang.String: String 1.50
+DECIMAL(10,2) 1.50, double: Double 1.5
+VARCHAR(20) 'text', java.lang.String: String text
+VARCHAR(20) '', java.lang.String: String 
+VARCHAR(20) NULL, java.lang.String: null
+VARCHAR(20) '12', int: Integer 12
+VARCHAR(20) 'x', java.math.BigDecimal: Java: Parameter 1 is x, which is not a number
+VARCHAR(20) 'text', java.lang.Object: String text
+VARCHAR(20) 'text', byte[]: byte[] 74657874
+TEXT 'text', java.lang.Object: String text
+ENUM('a','b') 'b', java.lang.Object: String b
+VARBINARY(20) x'00FF41', byte[]: byte[] 00FF41
+VARBINARY(20) x'', byte[]: byte[] 
+VARBINARY(20) NULL, byte[]: null
+VARBINARY(20) x'00FF41', java.lang.Object: byte[] 00FF41
+BLOB x'00FF41', java.lang.Object: byte[] 00FF41
+BLOB x'41E9', java.lang.String: String Aé
+DATE '2026-12-20', java.lang.String: String 2026-12-20
+TIME(6) '-838:59:59.999999', java.lang.Object: String -838:59:59.999999
+DATETIME(3) '2026-12-20 10:11:12.123', java.lang.Object: String 2026-12-20 10:11:12.123
+DATETIME '0000-00-00', java.lang.Object: String 0000-00-00 00:00:00
+TIMESTAMP '2026-12-20 10:11:12', java.lang.String: String 2026-12-20 10:11:12
+UUID '123e4567-e89b-12d3-a456-426655440000', java.lang.Object: String 123e4567-e89b-12d3-a456-426655440000
+JSON '[1]', java.lang.Object: String [1]
+POINT POINT(1,1), java.lang.Object: byte[] 000000000101000000000000000000F03F000000000000F03F
+INT 1, java.util.Date: Java: Parameter 1 has a type which is not supported: java.util.Date
+INT 1, char: Java: Parameter 1 has a type which is not supported: char
+INT NULL, java.lang.Object: null
+#
+# Strings
+#
+CREATE FUNCTION same(a LONGTEXT CHARSET utf8mb4) RETURNS LONGTEXT CHARSET utf8mb4 NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.same';
+CREATE FUNCTION same_latin1(a TEXT CHARSET latin1) RETURNS TEXT CHARSET latin1 NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.same';
+CREATE FUNCTION same_utf16(a TEXT CHARSET utf16) RETURNS TEXT CHARSET utf16 NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.same';
+CREATE FUNCTION same_bytes(a LONGBLOB) RETURNS LONGBLOB NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.sameBytes';
+CREATE FUNCTION code_points(a TEXT CHARSET utf8mb4) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.codePoints';
+CREATE FUNCTION unpaired() RETURNS TEXT CHARSET utf8mb4 NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.unpaired';
+SELECT same('é€😀'), code_points('aé€😀'), same_latin1('é€'), same_utf16('é€😀'), unpaired();
+same('é€?')	code_points('aé€?')	same_latin1('é€')	same_utf16('é€?')	unpaired()
+é€😀	61 e9 20ac 1f600 	é€	é€😀	a?b?
+SELECT HEX(same(_utf8mb4 x'610062')), code_points(_utf8mb4 x'610062');
+HEX(same(_utf8mb4 x'610062'))	code_points(_utf8mb4 x'610062')
+610062	61 0 62 
+SELECT SUM(same(CHAR(seq USING latin1)) <=> CHAR(seq USING latin1)) AS same, COUNT(*)
+FROM (WITH RECURSIVE s AS (SELECT 1 AS seq UNION ALL SELECT seq + 1 FROM s WHERE seq < 255) SELECT seq FROM s) AS s;
+same	COUNT(*)
+255	255
+SET @all= '';
+SET max_recursive_iterations= 300;
+SELECT GROUP_CONCAT(CHAR(seq) ORDER BY seq SEPARATOR '') INTO @all
+FROM (WITH RECURSIVE s AS (SELECT 0 AS seq UNION ALL SELECT seq + 1 FROM s WHERE seq < 255) SELECT seq FROM s) AS s;
+SELECT LENGTH(@all), same_bytes(@all) = @all AS same;
+LENGTH(@all)	same
+256	1
+SET @long= REPEAT('0123456789abcdé€', 300000);
+SELECT LENGTH(@long), same(@long) = @long AS same, same_bytes(@long) = @long AS same_bytes;
+LENGTH(@long)	same	same_bytes
+5700000	1	1
+DROP FUNCTION same;
+DROP FUNCTION same_latin1;
+DROP FUNCTION same_utf16;
+DROP FUNCTION same_bytes;
+DROP FUNCTION code_points;
+DROP FUNCTION unpaired;
+#
+# Results
+#
+SELECT make_text('Byte'), make_text('Short'), make_text('Integer'), make_text('Long'), make_text('Boolean'),
+make_text('Float'), make_text('Double'), make_text('BigDecimal'), make_text('BigDecimal 1E+3'),
+make_text('BigDecimal 1E-2000000000'), make_text('BigInteger'), make_text('Character'), make_text('StringBuilder'),
+make_text('java.sql.Date'), make_text('LocalDateTime'), make_text('UUID'), make_text('null');
+make_text('Byte')	-128
+make_text('Short')	-32768
+make_text('Integer')	-2147483648
+make_text('Long')	-9223372036854775808
+make_text('Boolean')	1
+make_text('Float')	1.5
+make_text('Double')	3.141592653589793
+make_text('BigDecimal')	12345678901234567890.123456789
+make_text('BigDecimal 1E+3')	1000
+make_text('BigDecimal 1E-2000000000')	1E-2000000000
+make_text('BigInteger')	18446744073709551615
+make_text('Character')	€
+make_text('StringBuilder')	text
+make_text('java.sql.Date')	2026-12-20
+make_text('LocalDateTime')	2026-12-20T10:15
+make_text('UUID')	00000000-0000-0001-0000-000000000002
+make_text('null')	NULL
+SELECT HEX(make_blob('byte[]')), HEX(make_blob('StringBuilder')), HEX(make_blob('Character'));
+HEX(make_blob('byte[]'))	0041FF
+HEX(make_blob('StringBuilder'))	74657874
+HEX(make_blob('Character'))	E282AC
+SELECT make_bigint('Byte'), make_bigint('Short'), make_bigint('Integer'), make_bigint('Long'), make_bigint('Boolean'),
+make_bigint('null');
+make_bigint('Byte')	-128
+make_bigint('Short')	-32768
+make_bigint('Integer')	-2147483648
+make_bigint('Long')	-9223372036854775808
+make_bigint('Boolean')	1
+make_bigint('null')	NULL
+SELECT make_unsigned('BigInteger'), make_double('Float'), make_double('Double'), make_double('null'),
+make_decimal('BigDecimal 1E+3'), make_decimal('Integer');
+make_unsigned('BigInteger')	18446744073709551615
+make_double('Float')	1.5
+make_double('Double')	3.141592653589793
+make_double('null')	NULL
+make_decimal('BigDecimal 1E+3')	1000.0000000000
+make_decimal('Integer')	-2147483648.0000000000
+SELECT make_datetime('java.sql.Date'), make_datetime('java.sql.Timestamp'), make_datetime('LocalDate'),
+make_datetime('LocalDateTime'), make_datetime('LocalDateTime nanos'), make_time('java.sql.Time'), make_time('LocalTime');
+make_datetime('java.sql.Date')	2026-12-20 00:00:00.000000
+make_datetime('java.sql.Timestamp')	2026-12-20 23:59:58.123456
+make_datetime('LocalDate')	2026-12-20 00:00:00.000000
+make_datetime('LocalDateTime')	2026-12-20 10:15:00.000000
+make_datetime('LocalDateTime nanos')	2026-12-20 10:15:01.123456
+make_time('java.sql.Time')	23:59:58
+make_time('LocalTime')	10:15:00
+Warnings:
+Level	Note
+Code	1265
+Message	Data truncated for column 'make_datetime('LocalDateTime nanos')' at row 0
+SELECT make_decimal('BigDecimal');
+make_decimal('BigDecimal')	12345678901234567890.1234567890
+SELECT make_bigint('BigInteger');
+ERROR 22003: Out of range value for column 'make_bigint('BigInteger')' at row 0
+SELECT make_double('NaN');
+ERROR 22003: Out of range value for column 'make_double('NaN')' at row 0
+SELECT make_bigint('UUID');
+ERROR 01000: Data truncated for column 'make_bigint('UUID')' at row 0
+SELECT make_text('int[]');
+ERROR HY000: Java: A value has a class which is not supported: int[]
+SELECT make_text('String[]');
+ERROR HY000: Java: A value has a class which is not supported: java.lang.String[]
+SELECT make_text('Clob');
+ERROR HY000: Java: A Blob or Clob is only supported in a result set
+DROP FUNCTION make_text;
+DROP FUNCTION make_blob;
+DROP FUNCTION make_bigint;
+DROP FUNCTION make_unsigned;
+DROP FUNCTION make_double;
+DROP FUNCTION make_decimal;
+DROP FUNCTION make_datetime;
+DROP FUNCTION make_time;
+CREATE FUNCTION f() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.nothing';
+SELECT f();
+f()
+NULL
+DROP FUNCTION f;
+#
+# OUT and INOUT
+#
+CREATE PROCEDURE p1(INOUT a BIGINT, INOUT b INT, INOUT c SMALLINT, INOUT d VARBINARY(10), INOUT e TINYINT) NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+CREATE PROCEDURE p2(INOUT a DOUBLE, INOUT b FLOAT, INOUT c DECIMAL(10,2), INOUT d TEXT, INOUT e BOOLEAN) NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(double[], float[], java.math.BigDecimal[], java.lang.String[], boolean[])';
+CREATE PROCEDURE p3(INOUT a BIGINT, INOUT b INT, INOUT c SMALLINT, INOUT d DOUBLE, INOUT e TEXT) NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(java.lang.Long[], java.lang.Integer[], java.lang.Short[], java.lang.Double[], java.lang.Object[])';
+CREATE PROCEDURE p4(OUT a BIGINT, OUT b INT, OUT c SMALLINT, INOUT d VARBINARY(10), INOUT e TINYINT) NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+CREATE PROCEDURE p5(IN a BIGINT, IN b INT, IN c SMALLINT, IN d VARBINARY(10), IN e TINYINT) NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+SET @a= 1, @b= 2, @c= 3, @d= x'00FF', @e= 5;
+CALL p1(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, HEX(@d), @e;
+@a	@b	@c	HEX(@d)	@e
+2	3	4	01FF	6
+CREATE PROCEDURE p6(INOUT a INT, INOUT b INT, INOUT c SMALLINT, INOUT d VARBINARY(10), INOUT e TINYINT) NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTypes.inc(long[], int[], short[], byte[][], java.lang.Byte[])';
+SET @a= 2147483647;
+CALL p6(@a, @b, @c, @d, @e);
+ERROR 22003: Out of range value for column 'a' at row 0
+DROP PROCEDURE p6;
+SET @a= 1.5, @b= 2.5, @c= 3.25, @d= 'text', @e= 1;
+CALL p2(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, @d, @e;
+@a	@b	@c	@d	@e
+2	3	3.26	text!	0
+SET @a= 1, @b= 1, @c= NULL, @d= 1, @e= 'x';
+CALL p3(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, @d, @e;
+@a	@b	@c	@d	@e
+NULL	NULL	3	NULL	NULL
+CALL p3(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, @d, @e;
+@a	@b	@c	@d	@e
+1	2	NULL	4.5	was null
+SET @a= 7, @b= 7, @c= 7, @d= 'x', @e= 5;
+CALL p4(@a, @b, @c, @d, @e);
+SELECT @a, @b, @c, @d, @e;
+@a	@b	@c	@d	@e
+1	1	1	y	6
+CALL p5(1, 2, 3, 'x', 5);
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+CREATE PROCEDURE p1(INOUT a INT) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.noElement';
+CALL p1(@a);
+ERROR HY000: Java: Parameter 1 has a type which is not supported: int[]
+DROP PROCEDURE p1;
+# A procedure has no result
+CREATE PROCEDURE p1() NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.nothing';
+CALL p1();
+DROP PROCEDURE p1;
+CREATE PROCEDURE p1() NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTypes.one';
+CALL p1();
+ERROR HY000: Error when executing command Java: there is no result
+DROP PROCEDURE p1;

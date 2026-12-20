@@ -1,0 +1,118 @@
+--source include/have_psmjava_plugin.inc
+SET NAMES utf8mb4;
+
+--echo #
+--echo # A result set of a procedure
+--echo #
+CREATE PROCEDURE types() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.types';
+CREATE PROCEDURE empty() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.empty';
+CREATE PROCEDURE none() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.none';
+CREATE PROCEDURE no_columns() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.noColumns';
+CREATE PROCEDURE old() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.old';
+CREATE PROCEDURE nrows(n INT) NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.rows';
+CREATE PROCEDURE fail(n INT) NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.fail';
+CREATE PROCEDURE undeclared(n INT) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.rows';
+CREATE PROCEDURE driver(type INT, prec INT, scale INT, is_signed BOOL, v TEXT) NO SQL DYNAMIC RESULT SETS 1
+  LANGUAGE Java EXTERNAL NAME 'PsmRows.driver';
+CREATE FUNCTION is_closed() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.isClosed';
+--disable_ps_protocol
+--enable_metadata
+--vertical_results
+CALL types();
+--horizontal_results
+CALL empty();
+CALL old();
+--echo # DECIMAL(20,3)
+CALL driver(3, 20, 3, 1, '12345678901234567.125');
+--echo # A type which the server does not have
+CALL driver(3, 0, -127, 1, '1.5');
+--echo # BIGINT UNSIGNED
+CALL driver(-5, 20, 0, 0, '18446744073709551615');
+CALL driver(93, 0, 3, 0, '2026-12-20 01:02:03.456');
+CALL driver(-3, 0, 0, 0, 'bytes');
+--echo # OTHER
+CALL driver(1111, 0, 0, 0, 'text');
+--disable_metadata
+--enable_ps_protocol
+CALL none();
+CREATE PROCEDURE p1() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.noTitle';
+CALL p1();
+DROP PROCEDURE p1;
+CREATE PROCEDURE p1() NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Java EXTERNAL NAME 'PsmRows.array';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL p1();
+DROP PROCEDURE p1;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL no_columns();
+--disable_ps2_protocol
+SELECT is_closed() > 0;
+SET @closed= is_closed();
+CALL nrows(3);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL fail(0);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL fail(5);
+SELECT is_closed() - @closed;
+--enable_ps2_protocol
+--error ER_SP_BADSELECT
+CALL undeclared(3);
+CREATE FUNCTION f() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.types';
+--error ER_SP_NO_RETSET
+SELECT f();
+DROP FUNCTION f;
+--echo # An SQL routine goes on
+DELIMITER |;
+CREATE PROCEDURE p1()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'handler' AS h;
+  CALL nrows(1);
+  CALL fail(5);
+  CALL nrows(2);
+END|
+DELIMITER ;|
+CALL p1();
+DROP PROCEDURE p1;
+DROP PROCEDURE types;
+DROP PROCEDURE empty;
+DROP PROCEDURE none;
+DROP PROCEDURE no_columns;
+DROP PROCEDURE old;
+DROP PROCEDURE nrows;
+DROP PROCEDURE fail;
+DROP PROCEDURE undeclared;
+DROP PROCEDURE driver;
+
+--echo #
+--echo # A table function
+--echo #
+CREATE FUNCTION trows(n INT) RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.rows';
+CREATE FUNCTION tnames() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.names';
+CREATE FUNCTION tfail(n INT) RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.fail';
+CREATE FUNCTION trange() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.outOfRange';
+CREATE FUNCTION tnone() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.none';
+CREATE FUNCTION tempty() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.empty';
+CREATE FUNCTION tshort() RETURNS TABLE (a INT) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.names';
+CREATE FUNCTION tendless() RETURNS TABLE (a INT, b VARCHAR(20)) NO SQL LANGUAGE Java EXTERNAL NAME 'PsmRows.endless';
+SELECT * FROM TABLE(trows(3)) AS t;
+--echo # By name, as the titles are those of the columns
+SELECT * FROM TABLE(tnames()) AS t;
+SELECT COUNT(*), SUM(a), MAX(b) FROM TABLE(trows(100000)) AS t;
+SELECT * FROM TABLE(tempty()) AS t;
+SELECT * FROM TABLE(tnone()) AS t;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(tfail(10)) AS t;
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT * FROM TABLE(trange()) AS t;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT * FROM TABLE(tshort()) AS t;
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time= 1 FOR SELECT COUNT(*) FROM TABLE(tendless()) AS t;
+DROP FUNCTION trows;
+DROP FUNCTION tnames;
+DROP FUNCTION tfail;
+DROP FUNCTION trange;
+DROP FUNCTION tnone;
+DROP FUNCTION tempty;
+DROP FUNCTION tshort;
+DROP FUNCTION tendless;
+DROP FUNCTION is_closed;
