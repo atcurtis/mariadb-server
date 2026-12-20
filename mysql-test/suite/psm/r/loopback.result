@@ -274,6 +274,109 @@ ok affected=0 id=0 warnings=0
 SELECT COUNT(*) FROM test.t1;
 COUNT(*)
 3
+# ... temporary tables are its own business
+CREATE TABLE test.t4 (a INT);
+CREATE TEMPORARY TABLE test.tmp1 (a INT);
+CREATE SEQUENCE test.s1;
+CALL test.reads('INSERT INTO test.tmp1 VALUES (1), (2)',
+'UPDATE test.tmp1 SET a= a + 10', 'SELECT * FROM test.tmp1');
+reply
+ok affected=2 id=0 warnings=0
+ok affected=2 id=0 warnings=0
+columns a
+row 11
+row 12
+end
+CALL test.reads('CREATE TEMPORARY TABLE test.tmp2 AS SELECT a FROM test.tmp1',
+'ALTER TABLE test.tmp2 ADD b INT', 'SELECT * FROM test.tmp2');
+reply
+ok affected=2 id=0 warnings=0
+ok affected=2 id=0 warnings=0
+columns a|b
+row 11|NULL
+row 12|NULL
+end
+CALL test.reads('TRUNCATE TABLE test.tmp2', 'DROP TABLE test.tmp2',
+'CREATE TEMPORARY SEQUENCE test.s2');
+reply
+ok affected=0 id=0 warnings=0
+ok affected=0 id=0 warnings=0
+ok affected=0 id=0 warnings=0
+CALL test.reads('SELECT NEXTVAL(test.s2)', 'DROP TEMPORARY SEQUENCE test.s2',
+'SELECT COUNT(*) FROM test.tmp1');
+reply
+columns NEXTVAL(test.s2)
+row 1
+end
+ok affected=0 id=0 warnings=0
+columns COUNT(*)
+row 2
+end
+# ... but not together with others
+CALL test.reads('DROP TABLE test.tmp1, test.t4', 'INSERT INTO test.t4 SELECT * FROM test.tmp1',
+'UPDATE test.tmp1, test.t4 SET test.t4.a= 1');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+CALL test.reads('DELETE test.t4 FROM test.tmp1, test.t4', 'TRUNCATE TABLE test.t4',
+'CREATE TABLE test.t5 LIKE test.tmp1');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+CALL test.reads('INSERT DELAYED INTO test.t4 VALUES (1)', 'ALTER TABLE test.t4 ADD b INT',
+'CREATE USER u5@localhost');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+CALL test.reads('UPDATE test.tmp1, test.t4 SET test.tmp1.a= 1', 'DELETE test.tmp1 FROM test.tmp1 LEFT JOIN test.t4 USING (a) WHERE test.tmp1.a = 11',
+'REPLACE INTO test.tmp1 SELECT NEXTVAL(test.s1)');
+reply
+ok affected=0 id=0 warnings=0
+ok affected=1 id=0 warnings=0
+error 1290 #HY000A routine with READS SQL DATA can not change data
+# ... and not what a SELECT changes
+CREATE FUNCTION test.next1() RETURNS INT MODIFIES SQL DATA RETURN NEXTVAL(test.s1);
+CALL test.reads('SELECT NEXTVAL(test.s1)', 'SELECT SETVAL(test.s1, 50)', 'SELECT test.next1()');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+CALL test.reads('SELECT a FROM test.t4 FOR UPDATE', 'SELECT LASTVAL(test.s1)', 'SELECT COUNT(*) FROM test.t4');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+columns LASTVAL(test.s1)
+row NULL
+end
+columns COUNT(*)
+row 0
+end
+# ... also when the caller has locked the tables
+LOCK TABLES test.t4 WRITE, test.s1 WRITE;
+CALL test.reads('INSERT INTO test.t4 VALUES (1)', 'SELECT NEXTVAL(test.s1)', 'SELECT COUNT(*) FROM test.t4');
+reply
+error 1290 #HY000A routine with READS SQL DATA can not change data
+error 1290 #HY000A routine with READS SQL DATA can not change data
+columns COUNT(*)
+row 0
+end
+INSERT INTO test.t4 VALUES (5);
+UNLOCK TABLES;
+SELECT * FROM test.t4;
+a
+5
+SELECT * FROM test.tmp1;
+a
+12
+SELECT NEXTVAL(test.s1);
+NEXTVAL(test.s1)
+1
+DROP FUNCTION test.next1;
+DROP SEQUENCE test.s1;
+DROP TEMPORARY TABLE test.tmp1;
+DROP TABLE test.t4;
 # ... and what it may not do has not ended the caller's transaction
 CREATE TABLE test.t3 (a INT) ENGINE=InnoDB;
 INSERT INTO test.t3 VALUES (1);

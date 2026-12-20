@@ -69,6 +69,7 @@
 #include "wsrep_trans_observer.h"
 #endif /* WITH_WSREP */
 #include "opt_hints.h"
+#include "sp_external.h"  // psm_check_locks
 
 bool
 No_such_table_error_handler::handle_condition(THD *,
@@ -6108,6 +6109,11 @@ bool lock_tables(THD *thd, TABLE_LIST *tables, uint count, uint flags)
 
   if (!tables && !thd->lex->requires_prelocking())
     DBUG_RETURN(0);
+
+  if (thd->psm_call &&
+      !(flags & (MYSQL_LOCK_IGNORE_GLOBAL_READ_ONLY | MYSQL_LOCK_LOG_TABLE)) &&
+      psm_check_locks(thd, tables))
+    DBUG_RETURN(TRUE);
 
   first_not_own= thd->lex->first_not_own_table();
 

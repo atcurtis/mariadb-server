@@ -76,7 +76,8 @@ void psm_sql_close(THD *thd, MYSQL_PSM_SQL sql);
 
 bool psm_check_command(THD *thd, LEX *lex);
 bool psm_is_killed(const THD *thd);
-bool psm_check_data_access(THD *thd, uint command_flags);
+bool psm_check_data_access(THD *thd, uint command_flags, TABLE_LIST *tables);
+bool psm_check_locks(THD *thd, TABLE_LIST *tables);
 
 bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
 bool check_external_routine_create(THD *thd, const sp_head *sp);

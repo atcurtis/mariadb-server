@@ -1691,16 +1691,82 @@ bool psm_is_killed(const THD *thd)
 }
 
 
-/* This is for all statements below the routine, also in SQL routines */
-
-bool psm_check_data_access(THD *thd, uint command_flags)
+static bool refuse_change()
 {
-  if (!thd->psm_call->is_read_only() ||
-      !(command_flags & (CF_CHANGES_DATA | CF_DISALLOW_IN_RO_TRANS)))
-    return false;
   my_printf_error(ER_OPTION_PREVENTS_STATEMENT,
                   "A routine with READS SQL DATA can not change data", MYF(0));
   return true;
+}
+
+
+/*
+  READS SQL DATA is for all statements below the routine, also in SQL routines.
+  As with --read-only, temporary tables may be changed.
+
+  This is before anything which can commit. What a statement changes besides
+  its own tables, or in a SELECT, is found by psm_check_locks().
+*/
+
+bool psm_check_data_access(THD *thd, uint command_flags, TABLE_LIST *tables)
+{
+  const LEX *lex= thd->lex;
+  bool all= false;                      // Not only those marked as updating
+
+  if (!thd->psm_call->is_read_only() ||
+      !(command_flags & (CF_CHANGES_DATA | CF_DISALLOW_IN_RO_TRANS)))
+    return false;
+
+  switch (lex->sql_command) {
+  case SQLCOM_CREATE_TABLE:
+  case SQLCOM_CREATE_SEQUENCE:
+    return !lex->tmp_table() && refuse_change();
+  case SQLCOM_DROP_TABLE:
+  case SQLCOM_DROP_SEQUENCE:
+    if (lex->tmp_table())
+      return false;
+    /* fall through */
+  case SQLCOM_ALTER_TABLE:
+  case SQLCOM_ALTER_SEQUENCE:
+  case SQLCOM_CREATE_INDEX:
+  case SQLCOM_DROP_INDEX:
+  case SQLCOM_TRUNCATE:
+  case SQLCOM_OPTIMIZE:
+  case SQLCOM_REPAIR:
+    all= true;
+    break;
+  case SQLCOM_INSERT:
+  case SQLCOM_INSERT_SELECT:
+  case SQLCOM_REPLACE:
+  case SQLCOM_REPLACE_SELECT:
+  case SQLCOM_LOAD:
+  case SQLCOM_UPDATE:
+  case SQLCOM_DELETE:
+  case SQLCOM_DELETE_MULTI:
+    break;
+  case SQLCOM_UPDATE_MULTI:
+    return false;                       // Not known yet which it changes
+  default:
+    return refuse_change();
+  }
+
+  for (TABLE_LIST *table= tables; table; table= table->next_global)
+    if ((all || table->updating) && !thd->find_tmp_table_share(table))
+      return refuse_change();
+  return false;
+}
+
+
+/* The tables are open. The caller can have locked them with LOCK TABLES */
+
+bool psm_check_locks(THD *thd, TABLE_LIST *tables)
+{
+  if (!thd->psm_call->is_read_only())
+    return false;
+  for (TABLE_LIST *table= tables; table; table= table->next_global)
+    if (!table->placeholder() && table->lock_type >= TL_FIRST_WRITE &&
+        !table->table->s->tmp_table)
+      return refuse_change();
+  return false;
 }
 
 

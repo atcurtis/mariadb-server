@@ -3583,7 +3583,8 @@ mysql_execute_command(THD *thd, bool is_called_from_prepared_stmt)
 
   /* Before anything which ends the transaction of the caller, also an error */
   if (thd->psm_call &&
-      psm_check_data_access(thd, sql_command_flags[lex->sql_command]))
+      psm_check_data_access(thd, sql_command_flags[lex->sql_command],
+                            all_tables))
     DBUG_RETURN(1);
 
 #ifdef HAVE_REPLICATION
