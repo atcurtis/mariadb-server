@@ -164,6 +164,10 @@ static int java_udf_init(void *arg __attribute__((unused)))
   }
   if (java.module)
     return 0;
+  if (jvm.is_foreign())
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: another plugin has started "
+                    "the virtual machine, so java_config_file is not used",
+                    MYF(ME_WARNING));
 
   Java_thread thread(jvm);
   JNIEnv *env= thread.env();

@@ -27,8 +27,9 @@
 class Native_jvm
 {
   JavaVM *m_jvm;
+  bool m_is_foreign;
 public:
-  Native_jvm() : m_jvm(NULL) { }
+  Native_jvm() : m_jvm(NULL), m_is_foreign(false) { }
 
   /*
     Use the virtual machine which the process has already, or start one with
@@ -38,6 +39,8 @@ public:
   bool start(const char *library, const char *options_file, char *message,
              size_t message_size);
   bool is_running() const { return m_jvm != NULL; }
+  /* It was started by something else, with other options */
+  bool is_foreign() const { return m_is_foreign; }
   JavaVM *vm() const { return m_jvm; }
 };
 
@@ -52,7 +55,7 @@ class Java_thread
 {
   JavaVM *m_jvm;
   JNIEnv *m_env;
-  bool m_attached;
+  bool m_attached, m_has_frame;
 public:
   explicit Java_thread(const Native_jvm &jvm);
   ~Java_thread();

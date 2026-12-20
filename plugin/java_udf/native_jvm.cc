@@ -16,6 +16,7 @@
 
 #include <my_global.h>
 #include <my_pthread.h>
+#include <locale.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -62,7 +63,11 @@ static void *start_thread(void *arg)
   vm_args.nOptions= (jint) options.size();
   vm_args.ignoreUnrecognized= JNI_FALSE;
 
+  /* Java sets the locale of the process to that of the environment */
+  const char *current= setlocale(LC_ALL, NULL);
+  std::string locale(current ? current : "C");
   start->result= start->create(&start->jvm, (void **) &env, &vm_args);
+  setlocale(LC_ALL, locale.c_str());
   if (start->result == JNI_OK)
     start->jvm->DetachCurrentThread();
   return NULL;
@@ -108,7 +113,7 @@ bool Native_jvm::start(const char *library, const char *options_file,
   pthread_t thread;
   void *handle;
 
-  if (!(handle= dlopen(library, RTLD_NOW | RTLD_GLOBAL)))
+  if (!(handle= dlopen(library, RTLD_NOW)))
   {
     snprintf(message, message_size, "%s", dlerror());
     return true;
@@ -124,7 +129,10 @@ bool Native_jvm::start(const char *library, const char *options_file,
   }
 
   if (get_vms(&m_jvm, 1, &count) == JNI_OK && count)
+  {
+    m_is_foreign= true;
     return false;
+  }
   m_jvm= NULL;
 
   /* It warns of the replaced methods of java.lang.Shutdown */
@@ -158,10 +166,22 @@ bool Native_jvm::start(const char *library, const char *options_file,
 
 
 Java_thread::Java_thread(const Native_jvm &jvm)
- :m_jvm(jvm.vm()), m_env(NULL), m_attached(false)
+ :m_jvm(jvm.vm()), m_env(NULL), m_attached(false), m_has_frame(false)
 {
   if (m_jvm->GetEnv((void **) &m_env, JNI_VERSION_1_8) == JNI_OK)
+  {
+    /* The CONNECT engine leaves its thread like this, maybe with an error */
+    m_env->ExceptionClear();
+    /* Only detaching frees local references, so do it here */
+    if (m_env->PushLocalFrame(16) == JNI_OK)
+      m_has_frame= true;
+    else
+    {
+      m_env->ExceptionClear();
+      m_env= NULL;
+    }
     return;
+  }
   m_env= NULL;
   if (m_jvm->AttachCurrentThreadAsDaemon((void **) &m_env, NULL) == JNI_OK)
     m_attached= true;
@@ -172,6 +192,8 @@ Java_thread::Java_thread(const Native_jvm &jvm)
 
 Java_thread::~Java_thread()
 {
+  if (m_has_frame)
+    m_env->PopLocalFrame(NULL);
   if (m_attached)
     m_jvm->DetachCurrentThread();
 }

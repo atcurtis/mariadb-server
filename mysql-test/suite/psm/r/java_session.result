@@ -1,0 +1,93 @@
+#
+# One object for each statement, with init() and destroy()
+#
+CREATE FUNCTION c(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.count';
+CREATE FUNCTION cs() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.countStatic';
+CREATE FUNCTION fail(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.fail';
+CREATE FUNCTION get_log() RETURNS TEXT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.getLog';
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1), (2), (3);
+SELECT c(a) FROM t1;
+c(a)
+1
+2
+3
+SELECT get_log();
+get_log()
+init destroy(3)
+SELECT c(a) AS b, c(a) AS c FROM t1;
+b	c
+1	2
+3	4
+5	6
+SELECT get_log();
+get_log()
+init destroy(6)
+SELECT c(a) FROM t1 WHERE a > 3;
+c(a)
+SELECT get_log();
+get_log()
+
+SELECT fail(a) FROM t1;
+ERROR HY000: Java: java.lang.IllegalStateException: fail
+SELECT get_log();
+get_log()
+init destroy(1)
+PREPARE s FROM 'SELECT c(a) FROM t1';
+EXECUTE s;
+c(a)
+1
+2
+3
+EXECUTE s;
+c(a)
+1
+2
+3
+SELECT get_log();
+get_log()
+init destroy(3) init destroy(3)
+# Two sessions: fields are not shared, but static ones are
+SELECT cs();
+cs()
+1
+connect  con1,localhost,root;
+SELECT cs();
+cs()
+2
+SELECT c(1);
+c(1)
+1
+connection default;
+SELECT cs(), c(1);
+cs()	c(1)
+3	1
+disconnect con1;
+SELECT get_log();
+# Errors in init() and destroy()
+CREATE FUNCTION f1(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife$InitFails.count';
+CREATE FUNCTION f2(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife$DestroyFails.count';
+CREATE FUNCTION f3(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife$DestroyHangs.count';
+SELECT f1(1);
+ERROR HY000: Java: java.lang.IllegalStateException: in init
+SELECT get_log();
+get_log()
+init
+SELECT f2(1);
+f2(1)
+1
+SELECT get_log();
+get_log()
+destroy
+connect  con1,localhost,root;
+SELECT f3(1);
+connection default;
+disconnect con1;
+DROP FUNCTION f1;
+DROP FUNCTION f2;
+DROP FUNCTION f3;
+DROP FUNCTION c;
+DROP FUNCTION cs;
+DROP FUNCTION fail;
+DROP FUNCTION get_log;
+DROP TABLE t1;

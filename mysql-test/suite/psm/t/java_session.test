@@ -1,0 +1,75 @@
+--source include/have_psmjava_plugin.inc
+--source include/not_embedded.inc
+# The routines count their calls, and the ps2 protocol runs a SELECT twice
+--disable_ps2_protocol
+
+--echo #
+--echo # One object for each statement, with init() and destroy()
+--echo #
+CREATE FUNCTION c(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.count';
+CREATE FUNCTION cs() RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.countStatic';
+CREATE FUNCTION fail(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.fail';
+CREATE FUNCTION get_log() RETURNS TEXT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmLife.getLog';
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1), (2), (3);
+SELECT c(a) FROM t1;
+SELECT get_log();
+SELECT c(a) AS b, c(a) AS c FROM t1;
+SELECT get_log();
+SELECT c(a) FROM t1 WHERE a > 3;
+SELECT get_log();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fail(a) FROM t1;
+SELECT get_log();
+PREPARE s FROM 'SELECT c(a) FROM t1';
+EXECUTE s;
+EXECUTE s;
+SELECT get_log();
+
+--echo # Two sessions: fields are not shared, but static ones are
+SELECT cs();
+connect (con1,localhost,root);
+SELECT cs();
+SELECT c(1);
+connection default;
+SELECT cs(), c(1);
+disconnect con1;
+--disable_result_log
+SELECT get_log();
+--enable_result_log
+
+--echo # Errors in init() and destroy()
+let $name= `SELECT CONCAT('PsmLife', CHAR(36), 'InitFails.count')`;
+eval CREATE FUNCTION f1(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME '$name';
+let $name= `SELECT CONCAT('PsmLife', CHAR(36), 'DestroyFails.count')`;
+eval CREATE FUNCTION f2(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME '$name';
+let $name= `SELECT CONCAT('PsmLife', CHAR(36), 'DestroyHangs.count')`;
+eval CREATE FUNCTION f3(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME '$name';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f1(1);
+SELECT get_log();
+SELECT f2(1);
+SELECT get_log();
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+send SELECT f3(1);
+connection default;
+let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+  WHERE id = $id AND info IS NOT NULL;
+--source include/wait_condition.inc
+--sleep 0.3
+--disable_query_log
+eval KILL $id;
+--enable_query_log
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.processlist
+  WHERE id = $id;
+--source include/wait_condition.inc
+disconnect con1;
+DROP FUNCTION f1;
+DROP FUNCTION f2;
+DROP FUNCTION f3;
+DROP FUNCTION c;
+DROP FUNCTION cs;
+DROP FUNCTION fail;
+DROP FUNCTION get_log;
+DROP TABLE t1;

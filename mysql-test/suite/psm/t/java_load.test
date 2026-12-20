@@ -1,0 +1,92 @@
+--source include/not_embedded.inc
+if (!$PSM_JAVA_SO)
+{
+  --skip Needs the psm_java plugin
+}
+
+call mtr.add_suppression("Plugin .Java. registration as a PSM LANGUAGE failed");
+
+--echo #
+--echo # INSTALL and UNINSTALL
+--echo #
+let $good= --loose-java-config-file=$PSMJAVA_PLUGIN_DIR/jvm_options_test.cnf;
+let $plugin= `SELECT CONCAT(TRIM(TRAILING '/' FROM @@plugin_dir), '/', '$PSM_JAVA_SO')`;
+let $dir= $MYSQLTEST_VARDIR/tmp;
+--write_file $dir/no_library.cnf
+-Djava.class.path=/nowhere.jar
+EOF
+--write_file $dir/bad_option.cnf
+-Xno_such_option
+EOF
+let $n= 1;
+while ($n <= 5)
+{
+  let $restart_parameters= `SELECT ELT($n,
+    '--loose-java-library=/nowhere/libjvm.so $good',
+    '--loose-java-library=$plugin $good',
+    '--loose-java-config-file=/nowhere/jvm.cnf',
+    '--loose-java-config-file=$dir/bad_option.cnf',
+    '--loose-java-config-file=$dir/no_library.cnf')`;
+  let $restart_noprint= 2;
+  --source include/restart_mysqld.inc
+  --echo # $n
+  --replace_result $plugin PLUGIN $dir DIR
+  --error ER_CANT_INITIALIZE_UDF
+  eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
+  --echo # And again
+  --replace_result $plugin PLUGIN $dir DIR
+  --error ER_CANT_INITIALIZE_UDF
+  eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
+  SELECT 'alive';
+  inc $n;
+}
+--remove_file $dir/no_library.cnf
+--remove_file $dir/bad_option.cnf
+
+let $restart_parameters= $good;
+--source include/restart_mysqld.inc
+let $n= 3;
+while ($n)
+{
+  eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
+  CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+  SELECT f(1);
+  SELECT VARIABLE_VALUE <> '' AS has_version FROM information_schema.GLOBAL_STATUS
+    WHERE VARIABLE_NAME = 'java_vm_version';
+  UNINSTALL PLUGIN java;
+  --error ER_PLUGIN_IS_NOT_LOADED
+  SELECT f(1);
+  DROP FUNCTION f;
+  dec $n;
+}
+let $restart_parameters=;
+--source include/restart_mysqld.inc
+
+--echo #
+--echo # Java does not change the locale of the server
+--echo #
+--perl
+my ($locale) = grep { /^(en_DK|de_DE|fr_FR|es_ES|it_IT|nl_NL|pt_BR)/ } `locale -a 2>/dev/null`;
+chomp($locale = $locale || 'C');
+open my $f, '>', "$ENV{MYSQLTEST_VARDIR}/tmp/locale.inc" or die;
+print $f "let \$locale= $locale;\n";
+EOF
+--source $dir/locale.inc
+--write_file $dir/locale.in
+SELECT PLUGIN_STATUS, FORMAT_BYTES(1500) INTO OUTFILE 'DIR/locale.txt' FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'Java';
+EOF
+--perl
+my $dir = "$ENV{MYSQLTEST_VARDIR}/tmp";
+open my $in, '<', "$dir/locale.in" or die;
+open my $out, '>', "$dir/locale.sql" or die;
+while (<$in>) { s/DIR/$dir/; print $out $_; }
+EOF
+let $plugin_dir= `SELECT @@plugin_dir`;
+--mkdir $dir/locale_data
+--exec LC_ALL=$locale $MYSQLD_BOOTSTRAP_CMD --datadir=$dir/locale_data --loose-skip-innodb --default-storage-engine=MyISAM --secure-file-priv= --plugin-maturity=unknown --plugin-dir=$plugin_dir --plugin-load-add=java=$PSM_JAVA_SO $good < $dir/locale.sql >> $dir/bootstrap.log 2>&1
+--cat_file $dir/locale.txt
+--rmdir $dir/locale_data
+--remove_file $dir/locale.txt
+--remove_file $dir/locale.in
+--remove_file $dir/locale.sql
+--remove_file $dir/locale.inc

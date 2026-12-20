@@ -1,0 +1,92 @@
+call mtr.add_suppression("Plugin .Java. registration as a PSM LANGUAGE failed");
+#
+# INSTALL and UNINSTALL
+#
+# 1
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: /nowhere/libjvm.so: cannot open shared object file: No such file or directory
+# And again
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: /nowhere/libjvm.so: cannot open shared object file: No such file or directory
+SELECT 'alive';
+alive
+alive
+# 2
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: PLUGIN is not a Java virtual machine
+# And again
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: PLUGIN is not a Java virtual machine
+SELECT 'alive';
+alive
+alive
+# 3
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: can not read java_config_file '/nowhere/jvm.cnf'
+# And again
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: can not read java_config_file '/nowhere/jvm.cnf'
+SELECT 'alive';
+alive
+alive
+# 4
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: the virtual machine did not start with the options in 'DIR/bad_option.cnf', error -1
+# And again
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: the virtual machine did not start with the options in 'DIR/bad_option.cnf', error -1
+SELECT 'alive';
+alive
+alive
+# 5
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: java.lang.NoClassDefFoundError: com/mysql/udf/UDFException
+# And again
+INSTALL PLUGIN java SONAME 'psm_java.so';
+ERROR HY000: Java: java.lang.NoClassDefFoundError: com/mysql/udf/UDFException
+SELECT 'alive';
+alive
+alive
+INSTALL PLUGIN java SONAME 'psm_java.so';
+CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+SELECT f(1);
+f(1)
+1
+SELECT VARIABLE_VALUE <> '' AS has_version FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'java_vm_version';
+has_version
+1
+UNINSTALL PLUGIN java;
+SELECT f(1);
+ERROR HY000: Plugin 'Java' is not loaded
+DROP FUNCTION f;
+INSTALL PLUGIN java SONAME 'psm_java.so';
+CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+SELECT f(1);
+f(1)
+1
+SELECT VARIABLE_VALUE <> '' AS has_version FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'java_vm_version';
+has_version
+1
+UNINSTALL PLUGIN java;
+SELECT f(1);
+ERROR HY000: Plugin 'Java' is not loaded
+DROP FUNCTION f;
+INSTALL PLUGIN java SONAME 'psm_java.so';
+CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+SELECT f(1);
+f(1)
+1
+SELECT VARIABLE_VALUE <> '' AS has_version FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'java_vm_version';
+has_version
+1
+UNINSTALL PLUGIN java;
+SELECT f(1);
+ERROR HY000: Plugin 'Java' is not loaded
+DROP FUNCTION f;
+#
+# Java does not change the locale of the server
+#
+ACTIVE	1.46 KiB
