@@ -58,7 +58,7 @@ static const uchar *get_rec_key(const void *entry_, size_t *length,
 
   @detail
     Besides base tables, the query may have:
-     - Table functions (Currently it's only JSON_TABLE)
+     - Table functions
      - INFORMATION_SCHEMA tables
      - Tables in PERFORMANCE_SCHEMA and mysql database
      - Internal temporary ("work") tables

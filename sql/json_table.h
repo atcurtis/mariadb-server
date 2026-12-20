@@ -18,6 +18,7 @@
 
 
 #include <json_lib.h>
+#include "table_function.h"
 
 class Json_table_column;
 
@@ -183,17 +184,8 @@ public:
 
 
 /*
-  Class represents the table function, the function
-  that returns the table as a result so supposed to appear
-  in the FROM list of the SELECT statement.
-  At the moment there is only one such function JSON_TABLE,
-  so the class named after it, but should be refactored
-  into the hierarchy root if we create more of that functions.
-
-  As the parser finds the table function in the list it
-  creates an instance of Table_function_json_table storing it
-  into the TABLE_LIST::table_function.
-  Then the ha_json_table instance is created based on it in
+  Class represents the JSON_TABLE table function.
+  The ha_json_table instance is created based on it in
   the create_table_for_function().
 
   == Replication: whether JSON_TABLE is deterministic ==
@@ -213,7 +205,7 @@ public:
    is a non-intrusive change we will always be able to make)
 */
 
-class Table_function_json_table : public Sql_alloc
+class Table_function_json_table : public Table_function
 {
 public:
   /*** Basic properties of the original JSON_TABLE(...) ***/
@@ -225,37 +217,27 @@ public:
   /* The list of table column definitions. */
   List<Json_table_column> m_columns;
 
-  /*** Name resolution functions ***/
-  bool setup(THD *thd, TABLE_LIST *sql_table, SELECT_LEX *s_lex);
-
   int walk_items(Item_processor processor,
-                 void *argument, item_walk_flags flags);
+                 void *argument, item_walk_flags flags) override;
 
   /*** Functions for interaction with the Query Optimizer ***/
   void fix_after_pullout(TABLE_LIST *sql_table,
-                         st_select_lex *new_parent, bool merge);
-  void update_used_tables() { m_json->update_used_tables(); }
+                         st_select_lex *new_parent, bool merge) override;
+  void update_used_tables() override { m_json->update_used_tables(); }
 
-  table_map used_tables() const { return m_json->used_tables(); }
-  bool join_cache_allowed() const
-  {
-    /*
-      Can use join cache when we have an outside reference.
-      If there's dependency on any other table or randomness,
-      cannot use it.
-    */
-    return !(used_tables() & ~OUTER_REF_TABLE_BIT);
-  }
-  void get_estimates(ha_rows *out_rows,
-                     double *scan_time, double *startup_cost);
+  table_map used_tables() const override { return m_json->used_tables(); }
 
   int print(THD *thd, TABLE_LIST *sql_table,
-            String *str, enum_query_type query_type);
+            String *str, enum_query_type query_type) override;
+  bool explain_name(String *str) const override
+  { return str->append(STRING_WITH_LEN("json_table")); }
+
+  TABLE *create_table(THD *thd, TABLE_LIST *sql_table,
+                      Open_table_context *ot_ctx) override;
 
   /*** Construction interface to be used from the parser ***/
   Table_function_json_table(Item *json):
-    m_json(json),
-    m_context_setup_done(false)
+    m_json(json)
   {
     cur_parent= &m_nested_path;
     last_sibling_hook= &m_nested_path.m_nested;
@@ -264,20 +246,14 @@ public:
   void start_nested_path(Json_table_nested_path *np);
   void end_nested_path();
   Json_table_nested_path *get_cur_nested_path() { return cur_parent; }
-  void set_name_resolution_context(Name_resolution_context *arg)
-  {
-    m_context= arg;
-  }
 
   /* SQL Parser: current column in JSON_TABLE (...) syntax */
   Json_table_column *m_cur_json_table_column;
 
+protected:
+  bool fix_arguments(THD *thd) override;
+
 private:
-  /* Context to be used for resolving the first argument. */
-  Name_resolution_context *m_context;
-
-  bool m_context_setup_done;
-
   /* Current NESTED PATH level being parsed */
   Json_table_nested_path *cur_parent;
 
@@ -290,8 +266,6 @@ private:
 };
 
 bool push_table_function_arg_context(LEX *lex, MEM_ROOT *alloc);
-
-TABLE *create_table_for_function(THD *thd, TABLE_LIST *sql_table);
 
 table_map add_table_function_dependencies(List<TABLE_LIST> *join_list,
                                           table_map nest_tables, bool *error);

@@ -796,6 +796,8 @@ public:
   // valid with ET_USING_MRR
   StringBuffer<32> mrr_type;
   StringBuffer<32> firstmatch_table_name;
+  // valid with ET_TABLE_FUNCTION
+  StringBuffer<32> table_function_name;
 
   /* 
     Non-zero number means this is a derived table. The number can be used to

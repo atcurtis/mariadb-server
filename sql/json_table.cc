@@ -906,11 +906,12 @@ err_exit:
     - query execution: ha_json_table will produce JSON_TABLE's rows.
 */
 
-TABLE *create_table_for_function(THD *thd, TABLE_LIST *sql_table)
+static TABLE *create_table_for_function(THD *thd, TABLE_LIST *sql_table,
+                                        Table_function_json_table *jt)
 {
   TMP_TABLE_PARAM tp;
   TABLE *table;
-  uint field_count= sql_table->table_function->m_columns.elements+1;
+  uint field_count= jt->m_columns.elements+1;
   
   DBUG_ENTER("create_table_for_function");
 
@@ -921,9 +922,9 @@ TABLE *create_table_for_function(THD *thd, TABLE_LIST *sql_table)
     Create_json_table maker;
 
     if (!(table= maker.start(thd, &tp,
-                             sql_table->table_function, &sql_table->alias)) ||
-        maker.add_json_table_fields(thd, table, sql_table->table_function) ||
-        maker.finalize(thd, table, &tp, sql_table->table_function))
+                             jt, &sql_table->alias)) ||
+        maker.add_json_table_fields(thd, table, jt) ||
+        maker.finalize(thd, table, &tp, jt))
     {
       if (table)
         free_tmp_table(thd, table);
@@ -946,6 +947,13 @@ TABLE *create_table_for_function(THD *thd, TABLE_LIST *sql_table)
   sql_table->table= table;
 
   DBUG_RETURN(table);
+}
+
+
+TABLE *Table_function_json_table::create_table(THD *thd, TABLE_LIST *sql_table,
+                                               Open_table_context *ot_ctx)
+{
+  return create_table_for_function(thd, sql_table, this);
 }
 
 
@@ -1230,11 +1238,8 @@ bool push_table_function_arg_context(LEX *lex, MEM_ROOT *alloc)
     true   Fatal error
 */
 
-bool Table_function_json_table::setup(THD *thd, TABLE_LIST *sql_table,
-                                     SELECT_LEX *s_lex)
+bool Table_function::setup(THD *thd, TABLE_LIST *sql_table, SELECT_LEX *s_lex)
 {
-  thd->where= THD_WHERE::JSON_TABLE_ARGUMENT;
-
   if (!m_context_setup_done)
   {
     m_context_setup_done= true;
@@ -1258,7 +1263,7 @@ bool Table_function_json_table::setup(THD *thd, TABLE_LIST *sql_table,
   // fields in non_agg_field_used:
   const bool saved_non_agg_field_used= s_lex->non_agg_field_used();
 
-  bool res= m_json->fix_fields_if_needed_for_scalar(thd, &m_json);
+  bool res= fix_arguments(thd);
 
   s_lex->is_item_list_lookup= save_is_item_list_lookup;
   s_lex->set_non_agg_field_used(saved_non_agg_field_used);
@@ -1269,15 +1274,23 @@ bool Table_function_json_table::setup(THD *thd, TABLE_LIST *sql_table,
   return FALSE;
 }
 
+
+bool Table_function_json_table::fix_arguments(THD *thd)
+{
+  thd->where= THD_WHERE::JSON_TABLE_ARGUMENT;
+  return m_json->fix_fields_if_needed_for_scalar(thd, &m_json);
+}
+
+
 int Table_function_json_table::walk_items(Item_processor processor,
                                           void *argument, item_walk_flags flags)
 {
   return m_json->walk(processor, argument, flags);
 }
 
-void Table_function_json_table::get_estimates(ha_rows *out_rows,
-                                              double *scan_time,
-                                              double *startup_cost)
+void Table_function::get_estimates(ha_rows *out_rows,
+                                   double *scan_time,
+                                   double *startup_cost)
 {
   *out_rows= 40;
   *scan_time= 0.0;

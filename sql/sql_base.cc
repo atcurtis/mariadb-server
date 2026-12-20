@@ -4178,7 +4178,7 @@ open_and_process_table(THD *thd, TABLE_LIST *tables, uint *counter, uint flags,
 
   if (tables->table_function)
   {
-    if (!create_table_for_function(thd, tables))
+    if (!tables->table_function->create_table(thd, tables, ot_ctx))
       error= TRUE;
     goto end;
   }

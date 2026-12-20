@@ -704,7 +704,7 @@ int walk_items_for_table_list(Item_processor processor,
       if ((res= table->on_expr->walk(processor, argument, flags)))
         return res;
     }
-    if (Table_function_json_table *tf= table->table_function)
+    if (Table_function *tf= table->table_function)
     {
       if ((res= tf->walk_items(processor, argument, flags)))
       {

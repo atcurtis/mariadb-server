@@ -31567,7 +31567,11 @@ bool JOIN_TAB::save_explain_data(Explain_table_access *eta,
     key_read=1;
     
   if (table_list->table_function)
+  {
     eta->push_extra(ET_TABLE_FUNCTION);
+    if (table_list->table_function->explain_name(&eta->table_function_name))
+      return 1;
+  }
 
   if (info)
   {

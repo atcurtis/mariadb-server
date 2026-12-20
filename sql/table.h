@@ -80,7 +80,7 @@ class Range_rowid_filter_cost_info;
 class derived_handler;
 class Pushdown_derived;
 struct Name_resolution_context;
-class Table_function_json_table;
+class Table_function;
 class Open_table_context;
 class MYSQL_LOG;
 struct rpl_group_info;
@@ -2747,7 +2747,7 @@ struct TABLE_LIST
   const char    *option;                /* Used by cache index  */
   Item		*on_expr;		/* Used with outer join */
   Name_resolution_context *on_context;  /* For ON expressions */
-  Table_function_json_table *table_function; /* If it's the table function. */
+  Table_function *table_function; /* If it's the table function. */
 
   Item          *sj_on_expr;
   /*

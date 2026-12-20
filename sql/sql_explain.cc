@@ -1887,7 +1887,7 @@ void Explain_table_access::tag_to_json(Json_writer *writer,
       writer->add_member("distinct").add_bool(true);
       break;
     case ET_TABLE_FUNCTION:
-      writer->add_member("table_function").add_str("json_table");
+      writer->add_member("table_function").add_str(table_function_name);
       break;
 
     default:
@@ -2483,7 +2483,8 @@ void Explain_table_access::append_tag_name(String *str, enum explain_extra_tag t
         str->append(STRING_WITH_LEN(" (scanning)"));
       break;
     case ET_TABLE_FUNCTION:
-      str->append(STRING_WITH_LEN("Table function: json_table"));
+      str->append(STRING_WITH_LEN("Table function: "));
+      str->append(table_function_name);
       break;
     }
     default:
