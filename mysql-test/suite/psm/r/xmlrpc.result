@@ -586,6 +586,15 @@ zaphod:
 # xmlrpc://HOST/RPC2;xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 result
 a long name
+# xmlrpc://za%20ph%6Fd:%2Fa%3bb%40c%3A%25%2541@HOST/RPC2;test.auth
+result
+za phod:/a;b@c:%%41
+# xmlrpc://zaphod:100%:%zz%4@HOST/RPC2;test.auth
+result
+zaphod:100%:%zz%4
+# xmlrpc://HOST/a%2Fb;test.path
+result
+/a%2Fb
 # Malformed
 # xmlrpc
 ERROR HY000: Error when executing command XMLRPC: malformed url
@@ -604,6 +613,10 @@ ERROR HY000: Error when executing command XMLRPC: malformed url
 # xmlrpc:///RPC2;test.path
 ERROR HY000: Error when executing command XMLRPC: malformed url
 # xmlrpc://zaphod:x@/RPC2;test.path
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc://zaphod:a%00b@HOST/RPC2;test.auth
+ERROR HY000: Error when executing command XMLRPC: malformed url
+# xmlrpc://a%00b:x@HOST/RPC2;test.auth
 ERROR HY000: Error when executing command XMLRPC: malformed url
 # With a zero byte
 CREATE FUNCTION test.f() RETURNS TEXT NO SQL

@@ -309,13 +309,15 @@ DROP FUNCTION test.f;
 --echo # The URL
 --echo #
 let $n= 1;
-while ($n <= 10)
+while ($n <= 13)
 {
   let $name= `SELECT ELT($n,
     'xmlrpc://HOST/RPC2;test.path', 'XmlRpc://HOST/RPC2;test.path', 'xmlrpc://HOST;test.path',
     'xmlrpc://HOST/;test.path', 'xmlrpc://HOST/a?b=c;test.path', 'xmlrpc://HOST/a@b:c;test.path',
     'xmlrpc://HOST/RPC2;test.auth', 'xmlrpc://zaphod:beeble:brox@@HOST/RPC2;test.auth',
-    'xmlrpc://zaphod@HOST/RPC2;test.auth', CONCAT('xmlrpc://HOST/RPC2;', REPEAT('x', 200)))`;
+    'xmlrpc://zaphod@HOST/RPC2;test.auth', CONCAT('xmlrpc://HOST/RPC2;', REPEAT('x', 200)),
+    'xmlrpc://za%20ph%6Fd:%2Fa%3bb%40c%3A%25%2541@HOST/RPC2;test.auth',
+    'xmlrpc://zaphod:100%:%zz%4@HOST/RPC2;test.auth', 'xmlrpc://HOST/a%2Fb;test.path')`;
   --echo # $name
   let $name= `SELECT REPLACE('$name', 'HOST', '127.0.0.1:$xmlrpc_port')`;
   --disable_query_log
@@ -327,12 +329,13 @@ while ($n <= 10)
 }
 --echo # Malformed
 let $n= 1;
-while ($n <= 9)
+while ($n <= 11)
 {
   let $name= `SELECT ELT($n,
     'xmlrpc', 'http://HOST/RPC2;test.path', 'xmlrpcx://HOST/RPC2;test.path', 'xmlrpc:/HOST/RPC2;test.path',
     'xmlrpc://HOST/RPC2', 'xmlrpc://HOST/RPC2;', 'xmlrpc://HOST/RPC2;test.path?1', 'xmlrpc:///RPC2;test.path',
-    'xmlrpc://zaphod:x@/RPC2;test.path')`;
+    'xmlrpc://zaphod:x@/RPC2;test.path',
+    'xmlrpc://zaphod:a%00b@HOST/RPC2;test.auth', 'xmlrpc://a%00b:x@HOST/RPC2;test.auth')`;
   --echo # $name
   let $name= `SELECT REPLACE('$name', 'HOST', '127.0.0.1:$xmlrpc_port')`;
   --disable_query_log

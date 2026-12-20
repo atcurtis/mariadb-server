@@ -195,6 +195,43 @@ static int xmlrpc_plugin_deinit(void *arg __attribute__((unused)))
 }
 
 
+static int hex_digit(char c)
+{
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  c|= 0x20;
+  return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+
+/*
+  Decode %XX in place. As in libcurl, a '%' without two hexadecimal digits
+  stands for itself. Returns non-zero for a zero byte.
+*/
+
+static int decode_percent(char *str)
+{
+  char *to= str;
+  int high, low;
+
+  while (*str)
+  {
+    if (*str == '%' && (high= hex_digit(str[1])) >= 0 &&
+        (low= hex_digit(str[2])) >= 0)
+    {
+      if (!(high | low))
+        return 1;
+      *to++= (char) (high << 4 | low);
+      str+= 3;
+    }
+    else
+      *to++= *str++;
+  }
+  *to= 0;
+  return 0;
+}
+
+
 /* Split the URL in place. Returns non-zero if it is malformed. */
 
 static int parse_xmlrpc_url(MYSQL_PSM_ROUTINE routine)
@@ -247,6 +284,8 @@ static int parse_xmlrpc_url(MYSQL_PSM_ROUTINE routine)
       *password++= 0;
     routine->user= login;
     routine->password= password ? password : "";
+    if (decode_percent(login) || (password && decode_percent(password)))
+      return 1;
   }
   return 0;
 }
