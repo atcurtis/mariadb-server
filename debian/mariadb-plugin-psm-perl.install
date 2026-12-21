@@ -1,0 +1,3 @@
+etc/mysql/mariadb.conf.d/psm_perl.cnf
+usr/lib/mysql/plugin/perl/MySQLUDF.pm
+usr/lib/mysql/plugin/psm_perl.so
