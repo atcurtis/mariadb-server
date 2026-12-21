@@ -531,7 +531,9 @@ static int test_inline(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
   size_t length;
   int i;
 
-  if (!handle->returns)
+  /* A procedure says nothing, unless its code starts with "row" */
+  if (!handle->returns &&
+      (handle->code_length < 3 || strncmp(handle->code, "row", 3)))
     return 0;
   length= (size_t) snprintf(buffer, sizeof(buffer), "%.*s",
                             (int) handle->code_length, handle->code);
@@ -552,12 +554,20 @@ static int test_inline(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
   }
   if (i && length < sizeof(buffer))
     length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length, ")");
-  if (length < sizeof(buffer))
+  if (handle->returns && length < sizeof(buffer))
     length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length,
                                " -> %s", handle->returns);
   if (length > sizeof(buffer) - 1)
     length= sizeof(buffer) - 1;
-  return context->cb->store_string(context, -1, buffer, length, NULL);
+  if (handle->returns)
+    return context->cb->store_string(context, -1, buffer, length, NULL);
+  /* One row, as a block shows what it got */
+  return context->cb->row_field(context, "deep_thought", MYSQL_TYPE_STRING,
+                                sizeof(buffer), 0) ||
+         context->cb->row_prepare(context) ||
+         context->cb->store_string(context, -1, buffer, length, NULL) ||
+         context->cb->row_send(context) ||
+         context->cb->row_send_eof(context) ? -1 : 0;
 }
 
 

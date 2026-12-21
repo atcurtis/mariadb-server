@@ -83,6 +83,7 @@ bool psm_check_locks(THD *thd, TABLE_LIST *tables);
 
 bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
 bool check_external_routine_create(THD *thd, const sp_head *sp);
+bool sp_external_block_check(THD *thd, sp_head *sp);
 bool check_external_routine_flags(const sp_head *sp,
                                   enum_sp_data_access daccess);
 

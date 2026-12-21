@@ -8568,6 +8568,57 @@ bool LEX::sp_body_inline(THD *thd, const LEX_CSTRING &body,
 }
 
 
+/*
+  BEGIN NOT ATOMIC LANGUAGE x ...: a block in an external language, read up to
+  its language. It is a statement by itself, with nothing declared or done in
+  it before LANGUAGE. The block's context, which sp_block_init() pushed, is
+  left again, so that the parameters are those of the nameless procedure, as
+  a CALL gives them their values.
+*/
+
+bool LEX::sp_block_external_start(THD *thd, const Lex_spblock_st &decls,
+                                  const LEX_CSTRING &language)
+{
+  sp_pcontext *root= spcont->parent_context();
+  if (decls.vars || decls.conds || decls.hndlrs || decls.curs ||
+      sphead->instructions() || sphead->m_name.length || !root ||
+      root->parent_context() || root != sphead->get_parse_context())
+  {
+    thd->parse_error();
+    return true;
+  }
+  spcont= spcont->pop_context();
+  spcont->pop_label();
+
+  st_sp_chistics chistics= sphead->chistics();
+  chistics.set_language(language);
+  /* As a procedure which says DYNAMIC RESULT SETS with no limit */
+  chistics.result_sets= UINT_MAX32;
+  sphead->set_c_chistics(chistics);
+  if (chistics.is_external())
+    thd->m_parser_state->m_lip.m_expect_inline_body= true;
+  return false;
+}
+
+
+/*
+  A parameter of a block in an external language, and its value. This is the
+  LEX of the parameter, which sp_variable_declarations_init() began; the value
+  is an argument of the statement's own LEX, as a CALL's are.
+*/
+
+bool LEX::sp_block_external_param(THD *thd, sp_variable *param, Item *value)
+{
+  if (param->mode != sp_variable::MODE_IN)
+  {
+    my_error(ER_WRONG_USAGE, MYF(0), "OUT or INOUT", "a block");
+    return true;
+  }
+  return sp_param_set_default_and_finalize(param, nullptr, empty_clex_str) ||
+         thd->lex->value_list.push_back(value, thd->mem_root);
+}
+
+
 bool LEX::sp_body_finalize_procedure(THD *thd)
 {
   return sphead->check_group_aggregate_instructions_forbid() ||

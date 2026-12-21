@@ -4030,6 +4030,9 @@ public:
                         bool is_inline= false);
   bool sp_body_inline(THD *, const LEX_CSTRING &body, bool dollar_quoted,
                       uint flags);
+  bool sp_block_external_start(THD *thd, const Lex_spblock_st &decls,
+                               const LEX_CSTRING &language);
+  bool sp_block_external_param(THD *thd, sp_variable *param, Item *value);
   bool sp_body_finalize_trigger(THD *);
   bool sp_body_finalize_event(THD *);
   bool sp_body_finalize_function(THD *);

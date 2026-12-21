@@ -202,6 +202,28 @@ static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
 }
 
 
+/*
+  The checks of CREATE for a block in an external language
+  (BEGIN NOT ATOMIC LANGUAGE x ... AS ... END), before it runs.
+*/
+
+bool sp_external_block_check(THD *thd, sp_head *sp)
+{
+  const st_sp_chistics &chistics= sp->chistics();
+  if (check_external_routine_access(thd, chistics))
+    return true;
+  plugin_ref plugin= lock_language(thd, &chistics.language);
+  if (!plugin)
+    return true;
+  if (!((const st_mysql_psmlanguage *) plugin_decl(plugin)->info)->compile)
+  {
+    my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
+    return true;
+  }
+  return false;
+}
+
+
 bool check_external_routine_create(THD *thd, const sp_head *sp)
 {
   const st_sp_chistics &chistics= sp->chistics();

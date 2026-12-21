@@ -392,7 +392,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %ifdef MARIADB
 %expect 71
 %else
-%expect 73
+%expect 72
 %endif
 
 /*
@@ -2063,10 +2063,12 @@ rule:
 %ifdef MARIADB
 %type <NONE> sp_tail_standalone
 %type <NONE> sp_unlabeled_block_not_atomic
+%type <NONE> opt_sp_block_external_params sp_block_external_params
+%type <NONE> sp_block_external_param sp_block_external_body
 %type <NONE> sp_proc_stmt_in_returns_clause
 %type <lex_str> sp_label
 %type <spblock> sp_decl_handler
-%type <spblock> sp_decls
+%type <spblock> sp_decls sp_unlabeled_block_not_atomic_start
 %type <spblock> sp_decl
 %type <spblock> sp_decl_body
 %type <spblock> sp_decl_variable_list
@@ -6987,7 +6989,11 @@ attribute:
         ;
 
 opt_compression_method:
-          /* empty */ { $$= NULL; }
+          /*
+            Below '=', so that in a parameter of a block, name TEXT COMPRESSED
+            = x, the '=' is the compression method's, as it is elsewhere
+          */
+          /* empty */ %prec PREC_BELOW_NOT { $$= NULL; }
         | equal ident { $$= $2.str; }
         ;
 
@@ -19810,7 +19816,7 @@ sp_unlabeled_block:
           }
         ;
 
-sp_unlabeled_block_not_atomic:
+sp_unlabeled_block_not_atomic_start:
           BEGIN_MARIADB_SYM not ATOMIC_SYM // TODO: BEGIN ATOMIC (not -> opt_not)
           {
             if (unlikely(Lex->maybe_start_compound_statement(thd)))
@@ -19818,10 +19824,64 @@ sp_unlabeled_block_not_atomic:
             Lex->sp_block_init(thd);
           }
           sp_decls
+          { $$= $5; }
+        ;
+
+/*
+  An SQL block, or a block in an external language:
+    BEGIN NOT ATOMIC LANGUAGE x [(name type = value, ...)] AS $$ code $$ END
+  Both forms read sp_decls and sp_proc_stmts, which can be empty, so that
+  bison need not choose between them before LANGUAGE (a statement can start
+  with the label language:). The external form checks they were empty.
+*/
+sp_unlabeled_block_not_atomic:
+          sp_unlabeled_block_not_atomic_start
           sp_proc_stmts
           END
           {
-            if (unlikely(Lex->sp_block_finalize(thd, $5)))
+            if (unlikely(Lex->sp_block_finalize(thd, $1)))
+              MYSQL_YYABORT;
+          }
+        | sp_unlabeled_block_not_atomic_start
+          sp_proc_stmts
+          LANGUAGE_SYM ident
+          {
+            if (unlikely(Lex->sp_block_external_start(thd, $1, $4)))
+              MYSQL_YYABORT;
+          }
+          opt_sp_block_external_params
+          sp_block_external_body
+          END
+          {}
+        ;
+
+opt_sp_block_external_params:
+          _empty {}
+        | '(' sp_block_external_params ')' {}
+        ;
+
+sp_block_external_params:
+          sp_block_external_param {}
+        | sp_block_external_params ',' sp_block_external_param {}
+        ;
+
+sp_block_external_param:
+          sp_param_init_vars '=' expr
+          {
+            if (unlikely(Lex->sp_block_external_param(thd, $1, $3)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+sp_block_external_body:
+          AS DOLLAR_QUOTED_TEXT
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, true, 0)))
+              MYSQL_YYABORT;
+          }
+        | AS TEXT_STRING
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, false, 0)))
               MYSQL_YYABORT;
           }
         ;
