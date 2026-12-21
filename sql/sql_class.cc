@@ -1774,13 +1774,14 @@ void THD::cleanup(void)
   else
     free_root(&user_vars_memroot, MYF(0));
   sp_caches_clear();
+  /* Before the languages' sessions: a prepared block can hold a routine */
+  stmt_map.reset();
   psm_close_sessions(this);
   statement_rcontext_reinit();
   auto_inc_intervals_forced.empty();
   auto_inc_intervals_in_cur_stmt_for_binlog.empty();
 
   mysql_ull_cleanup(this);
-  stmt_map.reset();
   /* All metadata locks must have been released by now. */
   DBUG_ASSERT(!mdl_context.has_locks());
 

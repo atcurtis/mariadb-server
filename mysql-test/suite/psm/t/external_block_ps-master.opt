@@ -1,0 +1,2 @@
+--loose-plugin-load=perl=$PSMPERL_PLUGIN
+--loose-perl-module-path=$PSMPERL_PLUGIN_DIR:$MYSQLTEST_VARDIR/tmp

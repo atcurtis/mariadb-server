@@ -1,0 +1,52 @@
+--source include/have_psmperl_plugin.inc
+--source include/not_embedded.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # A prepared block is compiled once, at PREPARE
+--echo #
+
+--echo # A Perl BEGIN block runs once for each compile, so it counts them
+BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return [[ $main::c // 0 ]]; $$ END;
+
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$ BEGIN { $main::c++ } my ($n, $t) = @_; $n //= q(NULL); $t //= q(NULL); return [[ "$t $n", $main::c ]]; $$ END';
+BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return [[ $main::c // 0 ]]; $$ END;
+EXECUTE s USING 1, 'x';
+SET @n= 2;
+EXECUTE s USING @n, 'y';
+EXECUTE s USING NULL, NULL;
+DEALLOCATE PREPARE s;
+
+--echo # Prepared again, it is compiled again
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$ BEGIN { $main::c++ } my ($n, $t) = @_; return [[ "$t $n", $main::c ]]; $$ END';
+EXECUTE s USING 3, 'z';
+DEALLOCATE PREPARE s;
+
+--echo # EXECUTE IMMEDIATE compiles once
+EXECUTE IMMEDIATE 'BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$ BEGIN { $main::c++ } my ($n, $t) = @_; return [[ "$t $n", $main::c ]]; $$ END' USING 4, 'w';
+
+--echo # A direct block is compiled once
+BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 5) AS $$ BEGIN { $main::c++ } return [[ $_[0], $main::c ]]; $$ END;
+
+--echo # A compile error fails the PREPARE
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return ( $$ END';
+--error ER_UNKNOWN_STMT_HANDLER
+EXECUTE e;
+
+--echo # compile() gets the names at PREPARE; the values come at EXECUTE
+--source suite/psm/include/have_deep_thought.inc
+PREPARE d FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = ?, b TEXT = ?) AS $$row$$ END';
+EXECUTE d USING 1, 'x';
+EXECUTE d USING 2, NULL;
+DEALLOCATE PREPARE d;
+
+--echo # A session which ends with a prepared block releases it
+connect (c2,localhost,root,,test);
+PREPARE d FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = ?) AS $$row$$ END';
+EXECUTE d USING 7;
+disconnect c2;
+connection default;
+--source include/wait_until_count_sessions.inc
+UNINSTALL PLUGIN Deep_Thought;
+SELECT COUNT(*) FROM information_schema.plugins WHERE plugin_name = 'Deep_Thought';

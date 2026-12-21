@@ -5671,7 +5671,7 @@ mysql_execute_command(THD *thd, bool is_called_from_prepared_stmt)
                                        sp->m_name.str, static_cast<uint>(sp->m_name.length));
     /* BEGIN NOT ATOMIC LANGUAGE x ... END */
     if ((sp->m_flags & sp_head::HAS_EXTERNAL_BODY) &&
-        sp_external_block_check(thd, sp))
+        sp_external_block_compile(thd, sp))
       goto error;
     if (do_execute_sp(thd, lex->sphead))
       goto error;

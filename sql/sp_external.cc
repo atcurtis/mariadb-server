@@ -224,6 +224,54 @@ bool sp_external_block_check(THD *thd, sp_head *sp)
 }
 
 
+/*
+  A block compiled for its statement, at PREPARE or before it runs directly;
+  nothing to do if it has been. The privilege is checked again at each run.
+  The handle goes with the instruction, when the statement goes: at its end,
+  at DEALLOCATE PREPARE, when it is prepared again, or with the session.
+*/
+
+bool sp_external_block_compile(THD *thd, sp_head *sp)
+{
+  sp_instr_external *instr= dynamic_cast<sp_instr_external *>(sp->get_instr(0));
+  DBUG_ASSERT(instr && instr->m_inline);
+  if (!instr)
+    return true;
+  if (instr->m_block_handle)
+    return check_external_routine_access(thd, sp->chistics());
+  if (sp_external_block_check(thd, sp))
+    return true;
+
+  plugin_ref plugin= lock_language(NULL, &sp->chistics().language);
+  if (!plugin)
+    return true;
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  MYSQL_PSM_ROUTINE handle= NULL;
+  if ((descriptor->close_session && psm_open_session(thd, plugin)) ||
+      psm_compile(thd, descriptor, &handle, instr->m_name, sp))
+  {
+    plugin_unlock(NULL, plugin);
+    return true;
+  }
+  instr->m_block_handle= handle;
+  instr->m_block_plugin= plugin;
+  instr->m_block_thd= thd;
+  return false;
+}
+
+
+sp_instr_external::~sp_instr_external()
+{
+  if (m_block_handle)
+  {
+    ((const st_mysql_psmlanguage *) plugin_decl(m_block_plugin)->info)->
+      release(m_block_thd, m_block_handle);
+    plugin_unlock(NULL, m_block_plugin);
+  }
+}
+
+
 bool check_external_routine_create(THD *thd, const sp_head *sp)
 {
   const st_sp_chistics &chistics= sp->chistics();
@@ -2052,11 +2100,18 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
 
   if (!context.init())
   {
-    Psm_routine *routine= psm_find_routine(thd, m_language, m_name,
-                                           m_inline ? thd->spcont->m_sp
-                                                    : NULL);
-    bool error= !routine ||
-                routine->descriptor()->execute(routine->handle, &context);
+    bool error;
+    if (m_block_handle)
+      error= ((const st_mysql_psmlanguage *) plugin_decl(m_block_plugin)->
+              info)->execute(m_block_handle, &context);
+    else
+    {
+      Psm_routine *routine= psm_find_routine(thd, m_language, m_name,
+                                             m_inline ? thd->spcont->m_sp
+                                                      : NULL);
+      error= !routine ||
+             routine->descriptor()->execute(routine->handle, &context);
+    }
     context.close_connections();
     res= context.finish(error);
   }

@@ -47,15 +47,24 @@ public:
   LEX_CSTRING m_language;
   uint m_result_sets;
   bool m_inline;                // m_name is code for compile()
+  /*
+    A block (BEGIN NOT ATOMIC LANGUAGE x ... END) keeps its code compiled for
+    as long as the statement lives, as a prepared statement keeps its Item
+    tree: see sp_external_block_compile(). Routines use psm_find_routine().
+  */
+  MYSQL_PSM_ROUTINE m_block_handle;
+  plugin_ref m_block_plugin;
+  THD *m_block_thd;
 
   sp_instr_external(uint ip, sp_pcontext *ctx, 
                     const LEX_CSTRING &name, const LEX_CSTRING &language,
                     uint result_sets, bool is_inline)
    :sp_instr(ip, ctx),
     m_name(name), m_language(language), m_result_sets(result_sets),
-    m_inline(is_inline)
+    m_inline(is_inline), m_block_handle(NULL), m_block_plugin(NULL),
+    m_block_thd(NULL)
   { }
-  virtual ~sp_instr_external() = default;
+  virtual ~sp_instr_external();
   
   int execute(THD *thd, uint *nextp) override;
 
@@ -84,6 +93,7 @@ bool psm_check_locks(THD *thd, TABLE_LIST *tables);
 bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
 bool check_external_routine_create(THD *thd, const sp_head *sp);
 bool sp_external_block_check(THD *thd, sp_head *sp);
+bool sp_external_block_compile(THD *thd, sp_head *sp);
 bool check_external_routine_flags(const sp_head *sp,
                                   enum_sp_data_access daccess);
 
