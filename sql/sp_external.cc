@@ -460,7 +460,8 @@ public:
   bool finish(bool error);
 
   /* SQL of the routine. See plugin_psm.h for the results */
-  int open_connection(ulong client_flags, uint collation, MYSQL_PSM_SQL *sql);
+  int open_connection(ulonglong client_flags, uint collation,
+                      MYSQL_PSM_SQL *sql);
   static Psm_connection **find_connection(THD *thd, MYSQL_PSM_SQL sql);
   void save_db();
   void close_connections();
@@ -577,7 +578,8 @@ private:
   static int row_send_eof(MYSQL_PSM_CONTEXT context)
   { return get(context)->send_eof(); }
 
-  static int sql_open(MYSQL_PSM_CONTEXT context, unsigned long client_flags,
+  static int sql_open(MYSQL_PSM_CONTEXT context,
+                      unsigned long long client_flags,
                       unsigned int collation, MYSQL_PSM_SQL *sql)
   { return psm_sql_open(context->thd, client_flags, collation, sql); }
   static int sql_command(MYSQL_PSM_CONTEXT context, MYSQL_PSM_SQL sql,
@@ -1333,7 +1335,7 @@ class Psm_connection
 {
   friend class Psm_command;
 
-  ulong m_client_flags;
+  ulonglong m_client_flags;
   CHARSET_INFO *m_client_cs, *m_connection_cs, *m_results_cs;
   Psm_statement *m_statements;
   Psm_reply m_reply;            // to the last command
@@ -1347,7 +1349,7 @@ public:
   const MYSQL_PSM_SQL id;
   bool closed;                  // by the routine, while a command runs
 
-  Psm_connection(ulong client_flags, CHARSET_INFO *cs)
+  Psm_connection(ulonglong client_flags, CHARSET_INFO *cs)
    :m_client_flags(client_flags), m_client_cs(cs), m_connection_cs(cs),
     m_results_cs(cs), m_statements(NULL), m_da(0, false, true), m_running(0),
     next(NULL), id(++last_id), closed(false)
@@ -1483,7 +1485,8 @@ Psm_command::Psm_command(THD *thd_arg, Psm_connection *connection)
                             CLIENT_SECURE_CONNECTION | CLIENT_MULTI_RESULTS |
                             CLIENT_PS_MULTI_RESULTS |
                             (connection->m_client_flags &
-                             (CLIENT_FOUND_ROWS | CLIENT_MULTI_STATEMENTS));
+                             (CLIENT_FOUND_ROWS | CLIENT_MULTI_STATEMENTS |
+                              MARIADB_CLIENT_EXTENDED_METADATA));
   thd->server_status&= ~SERVER_STATUS_CLEAR_SET;
 
   thd->set_stmt_da(connection->m_running++ ? &m_nested_da :
@@ -1806,7 +1809,7 @@ void Psm_command::dispatch(const uchar *from, size_t length)
       my_eof(thd);
       break;
     case MYSQL_OPTION_MULTI_STATEMENTS_OFF:
-      m_connection->m_client_flags&= ~(ulong) CLIENT_MULTI_STATEMENTS;
+      m_connection->m_client_flags&= ~(ulonglong) CLIENT_MULTI_STATEMENTS;
       my_eof(thd);
       break;
     default:
@@ -1894,7 +1897,7 @@ void Psm_connection::close_statements(THD *thd)
 }
 
 
-int Psm_context::open_connection(ulong client_flags, uint collation,
+int Psm_context::open_connection(ulonglong client_flags, uint collation,
                                  MYSQL_PSM_SQL *sql)
 {
   CHARSET_INFO *cs= collation ? get_charset(collation, MYF(0)) :
@@ -1969,7 +1972,7 @@ void Psm_context::close_connections()
 }
 
 
-int psm_sql_open(THD *thd, ulong client_flags, uint collation,
+int psm_sql_open(THD *thd, ulonglong client_flags, uint collation,
                  MYSQL_PSM_SQL *sql)
 {
   if (!thd || thd != current_thd || !thd->psm_call)
@@ -2038,7 +2041,7 @@ bool psm_client_in_routine()
 }
 
 
-int psm_client_open(unsigned long client_flags, unsigned int collation,
+int psm_client_open(unsigned long long client_flags, unsigned int collation,
                     unsigned long long *sql, Psm_client_info *info)
 {
   THD *thd= current_thd;

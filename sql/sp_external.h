@@ -79,7 +79,7 @@ void psm_release_routines(THD *thd);
 void psm_close_sessions(THD *thd);
 
 /* SQL in the session of the routine which is running, see plugin_psm.h */
-int psm_sql_open(THD *thd, ulong client_flags, uint collation,
+int psm_sql_open(THD *thd, ulonglong client_flags, uint collation,
                  MYSQL_PSM_SQL *sql);
 int psm_sql_command(THD *thd, MYSQL_PSM_SQL sql, const uchar *packet,
                     size_t length, const uchar **reply, size_t *reply_length);

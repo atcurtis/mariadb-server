@@ -738,7 +738,7 @@ struct st_mysql_psmcallbacks
   int (*row_prepare)(MYSQL_PSM_CONTEXT);
   int (*row_send)(MYSQL_PSM_CONTEXT);
   int (*row_send_eof)(MYSQL_PSM_CONTEXT);
-  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long client_flags,
+  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long long client_flags,
                   unsigned int collation, MYSQL_PSM_SQL *sql);
   int (*sql_command)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql,
                      const unsigned char *packet, size_t length,
@@ -795,7 +795,7 @@ public:
   { return cb->row_send(this); }
   inline int row_send_eof()
   { return cb->row_send_eof(this); }
-  inline int sql_open(unsigned long client_flags, unsigned int collation,
+  inline int sql_open(unsigned long long client_flags, unsigned int collation,
                       MYSQL_PSM_SQL *sql)
   { return cb->sql_open(this, client_flags, collation, sql); }
   inline int sql_command(MYSQL_PSM_SQL sql,

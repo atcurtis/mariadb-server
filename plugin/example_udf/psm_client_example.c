@@ -176,6 +176,86 @@ static int test_loopback(MYSQL_PSM_CONTEXT context)
 }
 
 
+/* One row for each column: its name, type name and format name */
+static int send_field_types(MYSQL_PSM_CONTEXT context, const char *protocol,
+                            MYSQL_FIELD *fields, unsigned int count)
+{
+  unsigned int i;
+  for (i= 0; i < count; i++)
+  {
+    MARIADB_CONST_STRING type, format;
+    /* A column without names has no attributes at all */
+    if (mariadb_field_attr(&type, &fields[i],
+                           MARIADB_FIELD_ATTR_DATA_TYPE_NAME))
+      type.str= "", type.length= 0;
+    if (mariadb_field_attr(&format, &fields[i], MARIADB_FIELD_ATTR_FORMAT_NAME))
+      format.str= "", format.length= 0;
+    if (context->cb->row_prepare(context) ||
+        context->cb->store_string(context, -1, protocol, strlen(protocol),
+                                  NULL) ||
+        context->cb->store_string(context, -1, fields[i].name,
+                                  strlen(fields[i].name), NULL) ||
+        context->cb->store_string(context, -1, type.str, type.length, NULL) ||
+        context->cb->store_string(context, -1, format.str, format.length,
+                                  NULL) ||
+        context->cb->row_send(context))
+      return -1;
+  }
+  return 0;
+}
+
+
+/*
+  field_types(query): the type and format names of the columns of the
+  result, as the client library has them, from a query and from a prepared
+  statement.
+*/
+static int test_field_types(MYSQL_PSM_CONTEXT context)
+{
+  char query[MAX_TEXT];
+  MYSQL mysql;
+  MYSQL_RES *res= NULL, *meta= NULL;
+  MYSQL_STMT *stmt= NULL;
+  int result= -1;
+
+  if (!mysql_init(&mysql))
+    return report("Failed during call to mysql_init, should not happen");
+  parameter(context, 0, query);
+  if (!mysql_real_connect(&mysql, 0, 0, 0, 0, 0, 0, 0) ||
+      mysql_query(&mysql, query) || !(res= mysql_store_result(&mysql)))
+  {
+    result= report_mysql(&mysql);
+    goto end;
+  }
+  if (!(stmt= mysql_stmt_init(&mysql)) ||
+      mysql_stmt_prepare(stmt, query, strlen(query)) ||
+      !(meta= mysql_stmt_result_metadata(stmt)))
+  {
+    result= stmt ? report(mysql_stmt_error(stmt)) : report_mysql(&mysql);
+    goto end;
+  }
+  if (context->cb->row_field(context, "protocol", MYSQL_TYPE_STRING, 10, 0) ||
+      context->cb->row_field(context, "name", MYSQL_TYPE_STRING, 64, 0) ||
+      context->cb->row_field(context, "type", MYSQL_TYPE_STRING, 64, 0) ||
+      context->cb->row_field(context, "format", MYSQL_TYPE_STRING, 64, 0) ||
+      send_field_types(context, "text", mysql_fetch_fields(res),
+                       mysql_num_fields(res)) ||
+      send_field_types(context, "binary", mysql_fetch_fields(meta),
+                       mysql_num_fields(meta)) ||
+      context->cb->row_send_eof(context))
+    goto end;
+  result= 0;
+
+end:
+  mysql_free_result(meta);
+  if (stmt)
+    mysql_stmt_close(stmt);
+  mysql_free_result(res);
+  mysql_close(&mysql);
+  return result;
+}
+
+
 /*
   both(port, query, ...): the queries run in the order of the parameters, in
   an independent connection if they start with '@', else in the session.
@@ -305,7 +385,8 @@ static const struct
   {"both", test_both},
   {"old_handle", test_old_handle},
   {"thread", test_thread},
-  {"other", test_other}
+  {"other", test_other},
+  {"field_types", test_field_types}
 };
 
 

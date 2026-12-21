@@ -30,6 +30,8 @@
   the library keeps what it has read ahead from a socket. The other one closes
   the connection. So the library has no reason to use its functions for input
   and output. Their table is not the same in all versions of the library.
+  The capabilities of MariaDB, above the 32 bits of a handshake, are set in
+  the extension of the handle, where the library's own handshake puts them.
 
   This file is compiled with the headers of MariaDB Connector/C. The server
   has another MYSQL structure for replication, and other names for its own
@@ -39,9 +41,15 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include <ma_global.h>
 #include <mysql.h>
 #include <errmsg.h>
 #include <ma_pvio.h>
+/* For the handle's extension. Its headers are C, with register in them */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wregister"
+#include <ma_common.h>
+#pragma GCC diagnostic pop
 #include <dlfcn.h>
 #include <errno.h>
 #include <new>
@@ -56,6 +64,12 @@
                       CLIENT_PROTOCOL_41 | CLIENT_TRANSACTIONS |\
                       CLIENT_SECURE_CONNECTION | CLIENT_MULTI_STATEMENTS |\
                       CLIENT_MULTI_RESULTS | CLIENT_PS_MULTI_RESULTS)
+/*
+  The flag of MariaDB above the 32 bits of a handshake. The library reads
+  the type and format names of the columns whenever the server has them,
+  and asks for them in every handshake, so this connection does too.
+*/
+#define EXTENDED_CAPABILITIES MARIADB_CLIENT_EXTENDED_METADATA
 
 typedef MYSQL *(STDCALL *connect_ptr)(MYSQL *, const char *, const char *,
                                       const char *, const char *,
@@ -459,7 +473,8 @@ MYSQL *connect_session(MYSQL *mysql, const char *user, const char *db,
     goto err;
   }
 
-  if ((error= psm_client_open(flags, cs.number, &wire->sql, &info)))
+  if ((error= psm_client_open(flags | EXTENDED_CAPABILITIES, cs.number,
+                              &wire->sql, &info)))
     goto err;
 
   wire->running= 0;
@@ -496,6 +511,8 @@ MYSQL *connect_session(MYSQL *mysql, const char *user, const char *db,
   mysql->server_language= cs.number;
   mysql->server_capabilities= CAPABILITIES;
   mysql->client_flag= flags;
+  mysql->extension->mariadb_server_capabilities= EXTENDED_CAPABILITIES >> 32;
+  mysql->extension->mariadb_client_flag= EXTENDED_CAPABILITIES >> 32;
   mysql->options.reconnect= 0;
   mysql->status= MYSQL_STATUS_READY;
 

@@ -34,7 +34,7 @@ struct Psm_client_info
 /* A routine runs on this thread */
 bool psm_client_in_routine();
 /* The other functions are for this routine. See plugin_psm.h for the results */
-int psm_client_open(unsigned long client_flags, unsigned int collation,
+int psm_client_open(unsigned long long client_flags, unsigned int collation,
                     unsigned long long *sql, Psm_client_info *info);
 int psm_client_command(unsigned long long sql, const unsigned char *packet,
                        size_t length, const unsigned char **reply,

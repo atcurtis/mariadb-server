@@ -127,11 +127,13 @@ struct st_mysql_psmcallbacks
     the caller.
 
     sql_open() takes the CLIENT_xxx flags and the number of the collation as
-    in a handshake, 0 for utf8mb4. It returns 1 if the routine may not run SQL,
+    in a handshake, 0 for utf8mb4. Of the flags of MariaDB above the 32 bits
+    of a handshake, MARIADB_CLIENT_EXTENDED_METADATA is taken: the results
+    then have the type and format names, such as json, of their columns. It returns 1 if the routine may not run SQL,
     -1 for a failure. No error is set in the session.
     The server closes what is still open after execute().
   */
-  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long client_flags,
+  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long long client_flags,
                   unsigned int collation, MYSQL_PSM_SQL *sql);
   /*
     Run one command: its code and data, without the packet header.
@@ -225,7 +227,7 @@ public:
                               arg_type, attributes, attribute_length); }
   */
 
-  inline int sql_open(unsigned long client_flags, unsigned int collation,
+  inline int sql_open(unsigned long long client_flags, unsigned int collation,
                       MYSQL_PSM_SQL *sql)
   { return cb->sql_open(this, client_flags, collation, sql); }
   inline int sql_command(MYSQL_PSM_SQL sql,
