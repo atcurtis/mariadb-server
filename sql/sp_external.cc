@@ -43,6 +43,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sql_cache.h"
 #include "sql_audit.h"
 #include "transaction.h"
+#include "tztime.h"
+#include "sql_time.h"
 
 
 PSI_statement_info sp_instr_external::psi_info=
@@ -396,6 +398,9 @@ public:
                  !m_table;
     no_sql= m_spcont->m_sp->daccess() == SP_NO_SQL || m_table;
     latin1= &my_charset_latin1;
+    routine_name= m_spcont->m_sp->m_qname.str ?
+                  m_spcont->m_sp->m_qname.str : "";
+    connection_id= thd->thread_id;
     m_read_only= m_spcont->m_sp->daccess() == SP_READS_SQL_DATA ||
                  (m_caller && m_caller->m_read_only);
     thd->psm_call= this;
@@ -553,6 +558,19 @@ private:
   }
   static void sql_close(MYSQL_PSM_CONTEXT context, MYSQL_PSM_SQL sql)
   { psm_sql_close(context->thd, sql); }
+
+  static int set_error(MYSQL_PSM_CONTEXT context, unsigned int errnum,
+                       const char *sqlstate, const char *message)
+  {
+    context->thd->raise_condition(errnum, sqlstate,
+                                  Sql_condition::WARN_LEVEL_ERROR, message);
+    return 0;
+  }
+  static int time_to_seconds(MYSQL_PSM_CONTEXT context,
+                             const MYSQL_TIME *ltime, long long *seconds,
+                             unsigned long *microseconds);
+  static int seconds_to_time(MYSQL_PSM_CONTEXT context, long long seconds,
+                             unsigned long microseconds, MYSQL_TIME *ltime);
 };
 
 
@@ -574,8 +592,90 @@ const st_mysql_psmcallbacks Psm_context::callbacks=
   Psm_context::row_send_eof,
   Psm_context::sql_open,
   Psm_context::sql_command,
-  Psm_context::sql_close
+  Psm_context::sql_close,
+  Psm_context::set_error,
+  Psm_context::time_to_seconds,
+  Psm_context::seconds_to_time
 };
+
+
+/*
+  The offset of the session's time zone from UTC, in seconds, at an instant
+  clamped into the range of TIMESTAMP: Time_zone converts only inside it, so
+  outside it the offset at the nearest end is used.
+*/
+static long long psm_zone_offset(const Time_zone *tz, long long seconds)
+{
+  my_time_t at= (my_time_t) MY_MIN(MY_MAX(seconds, 0LL),
+                                   (long long) TIMESTAMP_MAX_VALUE);
+  MYSQL_TIME local;
+  tz->gmt_sec_to_TIME(&local, at);
+  long long local_seconds=
+    (calc_daynr(local.year, local.month, local.day) -
+     calc_daynr(1970, 1, 1)) * 86400LL +
+    local.hour * 3600LL + local.minute * 60LL + local.second;
+  return local_seconds - (long long) at;
+}
+
+
+int Psm_context::time_to_seconds(MYSQL_PSM_CONTEXT context,
+                                 const MYSQL_TIME *ltime, long long *seconds,
+                                 unsigned long *microseconds)
+{
+  const Time_zone *tz= context->thd->variables.time_zone;
+  if (ltime->time_type != MYSQL_TIMESTAMP_DATETIME &&
+      ltime->time_type != MYSQL_TIMESTAMP_DATE)
+    return 1;
+  if (!ltime->month || !ltime->day || check_datetime_range(ltime) ||
+      ltime->neg)
+    return 1;
+  long long local_seconds=
+    (calc_daynr(ltime->year, ltime->month, ltime->day) -
+     calc_daynr(1970, 1, 1)) * 86400LL +
+    ltime->hour * 3600LL + ltime->minute * 60LL + ltime->second;
+  uint error= 0;
+  my_time_t t= validate_timestamp_range(ltime) ?
+    tz->TIME_to_gmt_sec(ltime, &error) : 0;
+  if (t && !error)
+    *seconds= (long long) t;
+  else
+    *seconds= local_seconds - psm_zone_offset(tz, local_seconds);
+  *microseconds= ltime->second_part;
+  return 0;
+}
+
+
+int Psm_context::seconds_to_time(MYSQL_PSM_CONTEXT context, long long seconds,
+                                 unsigned long microseconds,
+                                 MYSQL_TIME *ltime)
+{
+  const Time_zone *tz= context->thd->variables.time_zone;
+  if (seconds >= 0 && seconds <= (long long) TIMESTAMP_MAX_VALUE)
+    tz->gmt_sec_to_TIME(ltime, (my_time_t) seconds);
+  else
+  {
+    long long local= seconds + psm_zone_offset(tz, seconds);
+    long long days= local >= 0 ? local / 86400 : -((-local + 86399) / 86400);
+    long long rest= local - days * 86400;
+    uint year, month, day;
+    long daynr= (long) (days + calc_daynr(1970, 1, 1));
+    if (daynr <= 0)
+      return 1;
+    get_date_from_daynr(daynr, &year, &month, &day);
+    bzero(ltime, sizeof(*ltime));
+    ltime->year= year;
+    ltime->month= month;
+    ltime->day= day;
+    ltime->hour= (uint) (rest / 3600);
+    ltime->minute= (uint) (rest / 60 % 60);
+    ltime->second= (uint) (rest % 60);
+    ltime->time_type= MYSQL_TIMESTAMP_DATETIME;
+    if (check_datetime_range(ltime))
+      return 1;
+  }
+  ltime->second_part= microseconds;
+  return 0;
+}
 
 
 Field *Psm_context::parameter(int idx)

@@ -85,6 +85,11 @@ static int test_text_rows(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_named(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_unsigned(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_inline(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_signal(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_tz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_untz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -109,7 +114,12 @@ static const struct
   {"endless", test_endless},
   {"text_rows", test_text_rows},
   {"named", test_named},
-  {"unsigned", test_unsigned}
+  {"unsigned", test_unsigned},
+  {"signal", test_signal},
+  {"tz", test_tz},
+  {"untz", test_untz},
+  {"name", test_name},
+  {"connection", test_connection}
 };
 
 
@@ -512,6 +522,91 @@ static int test_param_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
       return -1;
   }
   return cb->row_send_eof(context);
+}
+
+
+/* A parameter as a zero terminated string, cut to fit the buffer */
+static int param_text(MYSQL_PSM_CONTEXT context, int idx,
+                      char *buffer, size_t size)
+{
+  const struct charset_info_st *cs;
+  size_t length;
+  const char *str= context->cb->val_string(context, idx, &length, &cs);
+  if (!str)
+    return -1;
+  if (length >= size)
+    length= size - 1;
+  memcpy(buffer, str, length);
+  buffer[length]= 0;
+  return 0;
+}
+
+
+/* SIGNAL from a routine: the SQLSTATE, the error number and the message */
+static int test_signal(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                       MYSQL_PSM_CONTEXT context)
+{
+  char sqlstate[6], message[256];
+  if (param_text(context, 0, sqlstate, sizeof(sqlstate)) ||
+      param_text(context, 2, message, sizeof(message)))
+    return -1;
+  context->cb->set_error(context,
+                         (unsigned int) context->cb->val_integer(context, 1),
+                         sqlstate, message);
+  return 1;
+}
+
+
+/* A DATETIME in the session's time zone to seconds since the epoch */
+static int test_tz(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                   MYSQL_PSM_CONTEXT context)
+{
+  char text[32];
+  MYSQL_TIME ltime;
+  long long seconds;
+  unsigned long microseconds;
+
+  if (param_text(context, 0, text, sizeof(text)))
+    return -1;
+  memset(&ltime, 0, sizeof(ltime));
+  if (sscanf(text, "%u-%u-%u %u:%u:%u", &ltime.year, &ltime.month,
+             &ltime.day, &ltime.hour, &ltime.minute, &ltime.second) != 6)
+    return context->cb->store_null(context, -1);
+  ltime.time_type= MYSQL_TIMESTAMP_DATETIME;
+  if (context->cb->time_to_seconds(context, &ltime, &seconds, &microseconds))
+    return context->cb->store_null(context, -1);
+  return context->cb->store_integer(context, -1, seconds, 0);
+}
+
+
+/* Seconds since the epoch to a DATETIME in the session's time zone */
+static int test_untz(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context)
+{
+  MYSQL_TIME ltime;
+  if (context->cb->seconds_to_time(context,
+                                   context->cb->val_integer(context, 0), 0,
+                                   &ltime))
+    return context->cb->store_null(context, -1);
+  return context->cb->store_time(context, -1, &ltime);
+}
+
+
+/* The routine's own name, db.name */
+static int test_name(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_string(context, -1, context->routine_name,
+                                   strlen(context->routine_name), NULL);
+}
+
+
+/* The session's CONNECTION_ID() */
+static int test_connection(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                           MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_integer(context, -1,
+                                    (long long) context->connection_id, 1);
 }
 
 

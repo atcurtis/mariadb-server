@@ -144,6 +144,23 @@ struct st_mysql_psmcallbacks
                      const unsigned char *packet, size_t length,
                      const unsigned char **reply, size_t *reply_length);
   void (*sql_close)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql);
+
+  /*
+    Set an error in the session as SIGNAL does: its number, its SQLSTATE of
+    5 characters and its message. execute() should then return non-zero.
+  */
+  int (*set_error)(MYSQL_PSM_CONTEXT, unsigned int errnum,
+                   const char *sqlstate, const char *message);
+  /*
+    A DATETIME or TIMESTAMP in the time zone of the session to seconds since
+    the epoch, and back as a DATETIME. time_to_seconds() returns 1, setting
+    no error, if the value is no such instant: a zero date, out of range.
+  */
+  int (*time_to_seconds)(MYSQL_PSM_CONTEXT, const struct st_mysql_time *ltime,
+                         long long *seconds, unsigned long *microseconds);
+  int (*seconds_to_time)(MYSQL_PSM_CONTEXT, long long seconds,
+                         unsigned long microseconds,
+                         struct st_mysql_time *ltime);
 };
 
 
@@ -155,6 +172,12 @@ struct st_mysql_psmcontext
   char is_function;             /* there is a result to store */
   char no_sql;                  /* the routine was declared NO SQL */
   const struct charset_info_st *latin1; /* for store_string() */
+  /*
+    db.name as the server's messages give it, the name in lower case; utf8,
+    zero terminated; "" for a block
+  */
+  const char *routine_name;
+  unsigned long long connection_id; /* CONNECTION_ID() of the session */
 
 #ifdef __cplusplus
 public:
@@ -211,6 +234,16 @@ public:
   { return cb->sql_command(this, sql, packet, length, reply, reply_length); }
   inline void sql_close(MYSQL_PSM_SQL sql)
   { cb->sql_close(this, sql); }
+
+  inline int set_error(unsigned int errnum, const char *sqlstate,
+                       const char *message)
+  { return cb->set_error(this, errnum, sqlstate, message); }
+  inline int time_to_seconds(const struct st_mysql_time *ltime,
+                             long long *seconds, unsigned long *microseconds)
+  { return cb->time_to_seconds(this, ltime, seconds, microseconds); }
+  inline int seconds_to_time(long long seconds, unsigned long microseconds,
+                             struct st_mysql_time *ltime)
+  { return cb->seconds_to_time(this, seconds, microseconds, ltime); }
 #endif
 };
 
