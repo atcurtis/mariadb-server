@@ -1,0 +1,8 @@
+#
+# A block prepared and bound through the binary protocol
+# (mysql_client_test test_wl820_external_block)
+#
+# Its rows, and the compiles counted at each execute (or "skipped")
+row: a 1, compiles: 1
+row: b 2, compiles: 1
+row: c 3, compiles: 1

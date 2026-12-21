@@ -62,6 +62,47 @@ the server, so a `;` in the code does not end the statement and no
 `DELIMITER` is needed. The client shows the prompt `$> ` while a dollar
 quote is open. A delimiter that begins with `$` is still a delimiter.
 
+## Blocks
+
+Code in an external language can also run without a routine, as a block:
+
+```sql
+BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 41, t TEXT = 'v')
+AS $$ my ($n, $t) = @_; return [[ "$t " . ($n + 1) ]]; $$ END;
+```
+
+- The form is `BEGIN NOT ATOMIC LANGUAGE lang [(name type = value, ...)]
+  AS code END`, with the code as after `AS` in `CREATE`. It is a statement by
+  itself, like an SQL `BEGIN NOT ATOMIC` block: from a client, in `PREPARE`
+  or `EXECUTE IMMEDIATE`, not inside a routine, and not in Oracle mode.
+- It runs as a procedure would: it can return result sets and run SQL. Each
+  parameter is `IN`, with a name and an SQL type as a procedure's, and a
+  value: `?` in a prepared statement, or any expression. The values are
+  converted to the declared types and are the arguments, as for a `CALL`:
+  Perl gets them in `@_`, and `compile()` gets the names and types.
+- It needs what `CREATE` of an external routine needs: `SUPER`, and a
+  language with code after `AS`.
+- A prepared block is compiled once, at `PREPARE`, so an error in the code
+  fails the `PREPARE`, and each `EXECUTE` runs it with the values bound
+  then. The compiled code goes with the statement: at `DEALLOCATE PREPARE`,
+  when the statement is prepared again, or when the session ends. A block
+  sent directly is compiled once and goes at the end of its statement.
+- This is meant for server prepared statements over the binary protocol,
+  as `mysql_stmt_prepare()` and `mysql_stmt_bind_param()` make them, or
+  Connector/J with server prepares:
+
+```c
+stmt= mysql_stmt_init(mysql);
+mysql_stmt_prepare(stmt, "BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?)"
+                         " AS $$ my ($n, $t) = @_; return [[ \"$t $n\" ]]; $$ END", -1);
+/* bind n and t with mysql_stmt_bind_param(), then execute as often as needed */
+```
+
+- The block itself is not written to the binary log; SQL it runs is, by
+  statement, as for a `CALL`.
+- In a parameter's type, `COMPRESSED` takes no `=`: after `COMPRESSED` an
+  `=` is its compression method's, as everywhere else.
+
 ## For plugin writers
 
 A language supports code after `AS` by giving the last member of its
@@ -93,5 +134,5 @@ int (*compile)(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
   that MySQL documents for its JavaScript stored programs, written from the
   public manual only.
 - `USING` a library of shared code.
-- Code after `AS` in an anonymous block, such as
-  `BEGIN NOT ATOMIC LANGUAGE JavaScript $$ ... $$ END`.
+- A prepared `CALL` of a routine with code after `AS` still compiles it at
+  each `EXECUTE`; only a block keeps its code compiled.

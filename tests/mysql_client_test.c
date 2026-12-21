@@ -24648,6 +24648,104 @@ static void test_mdev_36080()
 }
 
 
+/*
+  WL820: a block in an external language through the binary protocol. The
+  block declares its parameters, bound to markers; it is compiled once, at
+  prepare, which the Perl BEGIN block counts, and run at each execute with
+  the values bound then.
+*/
+static void test_wl820_external_block()
+{
+  MYSQL_STMT *stmt;
+  MYSQL_BIND ps_params[2], rs_bind[2];
+  int rc, i;
+  int n;
+  char t[16], text[64], count[16], first_count[16];
+  unsigned long t_length, text_length, count_length;
+  const char *query=
+    "BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$"
+    " BEGIN { $main::c++ } my ($n, $t) = @_;"
+    " return [[ \"$t $n\", $main::c ]]; $$ END";
+  static const char *names[]= { "a", "b", "c" };
+
+  myheader("test_wl820_external_block");
+
+  /* It needs the Perl language, which suite/psm loads */
+  {
+    MYSQL_RES *res;
+    rc= mysql_query(mysql, "SELECT 1 FROM information_schema.plugins"
+                           " WHERE plugin_name = 'Perl'"
+                           " AND plugin_status = 'ACTIVE'");
+    myquery(rc);
+    res= mysql_store_result(mysql);
+    mytest(res);
+    rc= (int) mysql_num_rows(res);
+    mysql_free_result(res);
+    if (!rc)
+    {
+      if (!opt_silent)
+        printf("skipped: the Perl language is not installed\n");
+      return;
+    }
+  }
+
+  stmt= mysql_simple_prepare(mysql, query);
+  check_stmt(stmt);
+  DIE_UNLESS(mysql_stmt_param_count(stmt) == 2);
+
+  bzero((char *) ps_params, sizeof(ps_params));
+  ps_params[0].buffer_type= MYSQL_TYPE_LONG;
+  ps_params[0].buffer= (char *) &n;
+  ps_params[1].buffer_type= MYSQL_TYPE_STRING;
+  ps_params[1].buffer= t;
+  ps_params[1].buffer_length= sizeof(t);
+  ps_params[1].length= &t_length;
+  rc= mysql_stmt_bind_param(stmt, ps_params);
+  check_execute(stmt, rc);
+
+  for (i= 0; i < 3; i++)
+  {
+    char expected[64];
+    n= i + 1;
+    strcpy(t, names[i]);
+    t_length= (unsigned long) strlen(t);
+    rc= mysql_stmt_execute(stmt);
+    check_execute(stmt, rc);
+
+    bzero((char *) rs_bind, sizeof(rs_bind));
+    rs_bind[0].buffer_type= MYSQL_TYPE_STRING;
+    rs_bind[0].buffer= text;
+    rs_bind[0].buffer_length= sizeof(text);
+    rs_bind[0].length= &text_length;
+    rs_bind[1].buffer_type= MYSQL_TYPE_STRING;
+    rs_bind[1].buffer= count;
+    rs_bind[1].buffer_length= sizeof(count);
+    rs_bind[1].length= &count_length;
+    rc= mysql_stmt_bind_result(stmt, rs_bind);
+    check_execute(stmt, rc);
+    rc= mysql_stmt_fetch(stmt);
+    check_execute(stmt, rc);
+
+    sprintf(expected, "%s %d", names[i], n);
+    if (!opt_silent)
+      printf("row: %.*s, compiles: %.*s\n", (int) text_length, text,
+             (int) count_length, count);
+    DIE_UNLESS(text_length == strlen(expected) &&
+               !memcmp(text, expected, text_length));
+    /* Compiled at prepare: the count is the same at each execute */
+    if (!i)
+      memcpy(first_count, count, count_length + 1);
+    DIE_UNLESS(!strcmp(count, first_count));
+
+    rc= mysql_stmt_fetch(stmt);
+    DIE_UNLESS(rc == MYSQL_NO_DATA);
+    rc= mysql_stmt_next_result(stmt);
+    DIE_UNLESS(rc == 0 && mysql->field_count == 0);
+  }
+  mysql_stmt_close(stmt);
+}
+
+
 static void test_mdev35953()
 {
   int rc;
@@ -25022,6 +25120,7 @@ static struct my_tests_st my_tests[]= {
 #ifndef EMBEDDED_LIBRARY
   { "test_mdev_36080", test_mdev_36080},
   { "test_mdev35953", test_mdev35953 },
+  { "test_wl820_external_block", test_wl820_external_block },
 #endif
   { 0, 0 }
 };
