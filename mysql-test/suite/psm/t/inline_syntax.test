@@ -30,17 +30,17 @@ y $js$;
 CREATE PROCEDURE p() LANGUAGE Deep_Session AS 'x';
 
 --echo # Near misses
+--echo # (mysqltest reads an unclosed dollar quote to the end of the file, as
+--echo # the server does, so those go through eval)
 --error ER_PARSE_ERROR
-CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $JS$ x $js$;
+--eval CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS \$JS\$ x \$js\$
 --error ER_PARSE_ERROR
 CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $1$ x $1$;
 --error ER_PARSE_ERROR
 CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
 AS $$ x $$ EXTERNAL NAME 'y';
---delimiter |
 --error ER_PARSE_ERROR
-CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x|
---delimiter ;
+--eval CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS \$\$ x
 
 --echo # The lexer does not carry the body over to the next statement
 SELECT 3 AS $$;

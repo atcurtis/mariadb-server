@@ -33,6 +33,8 @@ ERROR HY000: LANGUAGE Deep_Session does not support AS
 CREATE PROCEDURE p() LANGUAGE Deep_Session AS 'x';
 ERROR HY000: LANGUAGE Deep_Session does not support AS
 # Near misses
+# (mysqltest reads an unclosed dollar quote to the end of the file, as
+# the server does, so those go through eval)
 CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $JS$ x $js$;
 ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$JS$ x $js$' at line 1
 CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $1$ x $1$;
@@ -40,7 +42,7 @@ ERROR 42000: You have an error in your SQL syntax; check the manual that corresp
 CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
 AS $$ x $$ EXTERNAL NAME 'y';
 ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'EXTERNAL NAME 'y'' at line 2
-CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x|
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x;
 ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$$ x' at line 1
 # The lexer does not carry the body over to the next statement
 SELECT 3 AS $$;

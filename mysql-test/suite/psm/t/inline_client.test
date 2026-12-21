@@ -1,0 +1,40 @@
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # The clients do not end a statement at a semicolon inside a body
+--echo #
+
+--echo # mysqltest
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$a; b;$$;
+SELECT f();
+CREATE FUNCTION f2() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+AS $js$ x; $$; y; $js$;
+SELECT f2();
+
+--echo # A dollar name outside a body is still a name for both clients
+SELECT 1 AS $$;
+
+--echo # The mariadb client, reading a file
+--write_file $MYSQLTEST_VARDIR/tmp/inline.sql
+CREATE FUNCTION test.g() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$x;
+y;$$;
+SELECT test.g();
+SELECT 2 AS $$;
+EOF
+--exec $MYSQL test < $MYSQLTEST_VARDIR/tmp/inline.sql
+--remove_file $MYSQLTEST_VARDIR/tmp/inline.sql
+
+--echo # mysqldump and a reload keep the code as written
+--exec $MYSQL_DUMP --routines --no-create-info --no-data --skip-comments --skip-triggers test > $MYSQLTEST_VARDIR/tmp/r.sql
+DROP FUNCTION f;
+DROP FUNCTION f2;
+DROP FUNCTION g;
+--exec $MYSQL test < $MYSQLTEST_VARDIR/tmp/r.sql
+--remove_file $MYSQLTEST_VARDIR/tmp/r.sql
+SHOW CREATE FUNCTION g;
+SELECT f(), f2(), g();
+
+DROP FUNCTION f;
+DROP FUNCTION f2;
+DROP FUNCTION g;
+UNINSTALL PLUGIN Deep_Thought;

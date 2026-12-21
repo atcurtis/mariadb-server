@@ -1,0 +1,42 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# The clients do not end a statement at a semicolon inside a body
+#
+# mysqltest
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$a; b;$$;
+SELECT f();
+f()
+a; b; -> text
+CREATE FUNCTION f2() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+AS $js$ x; $$; y; $js$;
+SELECT f2();
+f2()
+ x; $$; y;  -> text
+# A dollar name outside a body is still a name for both clients
+SELECT 1 AS $$;
+$$
+1
+# The mariadb client, reading a file
+test.g()
+x;\ny; -> text
+$$
+2
+# mysqldump and a reload keep the code as written
+DROP FUNCTION f;
+DROP FUNCTION f2;
+DROP FUNCTION g;
+SHOW CREATE FUNCTION g;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+g	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `g`() RETURNS text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `Deep_Thought`
+    NO SQL
+AS $$x;
+y;$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SELECT f(), f2(), g();
+f()	f2()	g()
+a; b; -> text	 x; $$; y;  -> text	x;
+y; -> text
+DROP FUNCTION f;
+DROP FUNCTION f2;
+DROP FUNCTION g;
+UNINSTALL PLUGIN Deep_Thought;

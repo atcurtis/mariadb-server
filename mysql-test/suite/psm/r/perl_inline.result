@@ -3,12 +3,12 @@
 #
 CREATE FUNCTION add1(n INT) RETURNS INT NO SQL LANGUAGE Perl AS $$
 my ($n) = @_; return $n + 1;
-$$|
+$$;
 SELECT add1(41);
 add1(41)
 42
 CREATE FUNCTION cat2(a TEXT, b TEXT) RETURNS TEXT NO SQL LANGUAGE Perl
-AS $perl$ return join('$$', @_); $perl$|
+AS $perl$ return join('$$', @_); $perl$;
 SELECT cat2('x', 'y');
 cat2('x', 'y')
 x$$y
@@ -20,7 +20,7 @@ SELECT bad();
 ERROR 42000: FUNCTION test.bad does not exist
 # Rows, as PsmTest::rows gives them
 CREATE PROCEDURE rows_p(n INT) NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Perl
-AS $$ return [map { [$_, "row $_"] } 1 .. $_[0]]; $$|
+AS $$ return [map { [$_, "row $_"] } 1 .. $_[0]]; $$;
 CALL rows_p(2);
 0	1
 1	row 1

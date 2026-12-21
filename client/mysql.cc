@@ -2383,6 +2383,7 @@ static int read_and_execute(bool interactive)
       char *prompt= (char*) (ml_comment ? "   /*> " :
                              glob_buffer.is_empty() ?  construct_prompt() :
 			     !in_string ? "    -> " :
+			     in_string == '$' ? "    $> " :
 			     in_string == '\'' ?
 			     "    '> " : (in_string == '`' ?
 			     "    `> " :
@@ -2634,6 +2635,87 @@ static COMMANDS *find_command(char *name)
 }
 
 
+/*
+  A dollar-quoted body, $tag$ ... $tag$, can follow AS when the statement has
+  had LANGUAGE with a language other than SQL, as the server reads it. The
+  text from start to end has no open quote or comment; mysqltest's copy of
+  this rule is in mysqltest.cc.
+*/
+
+static bool dollar_quote_may_open(const char *start, const char *end)
+{
+  bool external= false, after_language= false, last_is_as= false;
+  const char *s= start;
+
+  while (s < end)
+  {
+    char c= *s;
+    if (c == '\'' || c == '"' || c == '`')
+    {
+      const char *q= s + 1;
+      while (q < end && *q != c)
+        q+= (*q == '\\' && c != '`' && q + 1 < end) ? 2 : 1;
+      if (after_language)
+        external= c == '`' || external;
+      after_language= last_is_as= false;
+      s= q + 1;
+      continue;
+    }
+    if ((c == '/' && s + 1 < end && s[1] == '*') ||
+        c == '#' || (c == '-' && s + 2 < end && s[1] == '-' &&
+                     my_isspace(charset_info, s[2])))
+    {
+      bool block= c == '/';
+      for (s+= 2; s < end; s++)
+        if (block ? (*s == '/' && s[-1] == '*') : *s == '\n')
+          break;
+      s++;
+      continue;
+    }
+    if (my_isalnum(charset_info, c) || c == '_')
+    {
+      const char *w= s;
+      while (s < end && (my_isalnum(charset_info, *s) || *s == '_'))
+        s++;
+      size_t length= (size_t) (s - w);
+      if (after_language)
+        external= length != 3 || my_strnncoll_simple(charset_info,
+                                    (const uchar *) w, 3,
+                                    (const uchar *) "SQL", 3, 0);
+      after_language= length == 8 &&
+        !my_strnncoll_simple(charset_info, (const uchar *) w, 8,
+                             (const uchar *) "LANGUAGE", 8, 0);
+      last_is_as= length == 2 &&
+        !my_strnncoll_simple(charset_info, (const uchar *) w, 2,
+                             (const uchar *) "AS", 2, 0);
+      continue;
+    }
+    if (!my_isspace(charset_info, c))
+      after_language= last_is_as= false;
+    s++;
+  }
+  return external && last_is_as;
+}
+
+/*
+  The length of the dollar quote $tag$ at s, or 0 if there is none: the tag
+  is empty or a letter or '_' and then letters, digits and '_'.
+*/
+
+static size_t dollar_quote_tag(const char *s, const char *end)
+{
+  const char *t= s + 1;
+  if (t < end && (my_isalpha(charset_info, *t) || *t == '_'))
+    while (t < end && (my_isalnum(charset_info, *t) || *t == '_'))
+      t++;
+  return t < end && *t == '$' ? (size_t) (t + 1 - s) : 0;
+}
+
+/* The tag of the dollar quote the statement is in, when in_string is '$' */
+static char dollar_tag[NAME_LEN + 3];
+static size_t dollar_tag_length;
+
+
 static bool add_line(String &buffer, char *line, size_t line_length,
                      char *in_string, bool *ml_comment,
                      ss_comment_type *ss_comment, bool truncated)
@@ -2680,6 +2762,41 @@ static bool add_line(String &buffer, char *line, size_t line_length,
       continue;
     }
 #endif
+    if (*in_string == '$')
+    {
+      /* In a dollar quote nothing is special but its closing tag */
+      if (inchar == '$' && (size_t) (end_of_line - pos) >= dollar_tag_length &&
+          !memcmp(pos, dollar_tag, dollar_tag_length))
+      {
+        memmove(out, pos, dollar_tag_length);
+        out+= dollar_tag_length;
+        pos+= dollar_tag_length - 1;
+        *in_string= 0;
+      }
+      else
+        *out++= (char) inchar;
+      continue;
+    }
+    size_t tag_length;
+    if (!*ml_comment && !*in_string && *ss_comment == SSC_NONE &&
+        inchar == '$' && *delimiter != '$' &&
+        (tag_length= dollar_quote_tag(pos, end_of_line)) &&
+        tag_length <= sizeof(dollar_tag))
+    {
+      String text;
+      text.append(buffer);
+      text.append(line, (uint32) (out - line));
+      if (dollar_quote_may_open(text.ptr(), text.ptr() + text.length()))
+      {
+        memcpy(dollar_tag, pos, tag_length);
+        dollar_tag_length= tag_length;
+        memmove(out, pos, tag_length);
+        out+= tag_length;
+        pos+= tag_length - 1;
+        *in_string= '$';
+        continue;
+      }
+    }
     if (!*ml_comment && inchar == '\\' && *in_string != '`' &&
         !(*in_string == '"' &&
           (mysql.server_status & SERVER_STATUS_ANSI_QUOTES)) &&
