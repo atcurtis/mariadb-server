@@ -4032,7 +4032,8 @@ public:
                       uint flags);
   bool sp_block_external_start(THD *thd, const Lex_spblock_st &decls,
                                const LEX_CSTRING &language);
-  bool sp_block_external_param(THD *thd, sp_variable *param, Item *value);
+  bool sp_block_external_param(THD *thd, sp_variable *param, Item *value,
+                               const LEX_CSTRING &expr_str);
   bool sp_body_finalize_trigger(THD *);
   bool sp_body_finalize_event(THD *);
   bool sp_body_finalize_function(THD *);

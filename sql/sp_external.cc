@@ -203,6 +203,20 @@ static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
 
 
 /*
+  The instruction of a routine with an external body: its last, after those
+  which set the DEFAULT of a parameter.
+*/
+
+static sp_instr_external *external_instr(const sp_head *sp)
+{
+  sp_head *head= const_cast<sp_head *>(sp);
+  uint count= head->instructions();
+  return count ? dynamic_cast<sp_instr_external *>(head->get_instr(count - 1))
+               : NULL;
+}
+
+
+/*
   The checks of CREATE for a block in an external language
   (BEGIN NOT ATOMIC LANGUAGE x ... AS ... END), before it runs.
 */
@@ -233,7 +247,7 @@ bool sp_external_block_check(THD *thd, sp_head *sp)
 
 bool sp_external_block_compile(THD *thd, sp_head *sp)
 {
-  sp_instr_external *instr= dynamic_cast<sp_instr_external *>(sp->get_instr(0));
+  sp_instr_external *instr= external_instr(sp);
   DBUG_ASSERT(instr && instr->m_inline);
   if (!instr)
     return true;
@@ -290,9 +304,7 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   plugin_ref plugin= lock_language(thd, &chistics.language);
   if (!plugin)
     return true;
-  const sp_instr_external *instr=
-    dynamic_cast<const sp_instr_external *>(
-      const_cast<sp_head *>(sp)->get_instr(0));
+  const sp_instr_external *instr= external_instr(sp);
   if (!instr || !instr->m_inline)
     return false;
   const st_mysql_psmlanguage *descriptor=

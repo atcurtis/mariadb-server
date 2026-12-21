@@ -18,6 +18,21 @@ AS 'row in quotes' END;
 BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 41, t TEXT = 'v')
 AS $$ my ($n, $t) = @_; return [[ "$t " . ($n + 1) ]]; $$ END;
 
+--echo # A value can read a table
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2),(3);
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = (SELECT COUNT(*) FROM t1),
+                                        m INT = (SELECT 1)) AS $$row$$ END;
+DROP TABLE t1;
+
+--echo # A routine whose parameter has a DEFAULT is checked at CREATE too
+--error ER_SP_EXTERNAL_NO_INLINE
+CREATE PROCEDURE p(a INT DEFAULT 1) LANGUAGE Deep_Session AS $$row$$;
+CREATE PROCEDURE p(a INT DEFAULT 1) LANGUAGE Deep_Thought DYNAMIC RESULT SETS 1 AS $$row$$;
+CALL p();
+CALL p(2);
+DROP PROCEDURE p;
+
 --echo # Errors
 --error ER_SP_EXTERNAL_NO_INLINE
 BEGIN NOT ATOMIC LANGUAGE Deep_Session AS $$x$$ END;

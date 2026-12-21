@@ -8572,8 +8572,7 @@ bool LEX::sp_body_inline(THD *thd, const LEX_CSTRING &body,
   BEGIN NOT ATOMIC LANGUAGE x ...: a block in an external language, read up to
   its language. It is a statement by itself, with nothing declared or done in
   it before LANGUAGE. The block's context, which sp_block_init() pushed, is
-  left again, so that the parameters are those of the nameless procedure, as
-  a CALL gives them their values.
+  left again, so that the parameters are those of the nameless procedure.
 */
 
 bool LEX::sp_block_external_start(THD *thd, const Lex_spblock_st &decls,
@@ -8602,20 +8601,21 @@ bool LEX::sp_block_external_start(THD *thd, const Lex_spblock_st &decls,
 
 
 /*
-  A parameter of a block in an external language, and its value. This is the
-  LEX of the parameter, which sp_variable_declarations_init() began; the value
-  is an argument of the statement's own LEX, as a CALL's are.
+  A parameter of a block in an external language, and its value. The value is
+  the parameter's DEFAULT, and the block is run with no arguments: so it is
+  read by an instruction of its own, which opens what tables it reads, as a
+  procedure's DEFAULT is.
 */
 
-bool LEX::sp_block_external_param(THD *thd, sp_variable *param, Item *value)
+bool LEX::sp_block_external_param(THD *thd, sp_variable *param, Item *value,
+                                  const LEX_CSTRING &expr_str)
 {
   if (param->mode != sp_variable::MODE_IN)
   {
     my_error(ER_WRONG_USAGE, MYF(0), "OUT or INOUT", "a block");
     return true;
   }
-  return sp_param_set_default_and_finalize(param, nullptr, empty_clex_str) ||
-         thd->lex->value_list.push_back(value, thd->mem_root);
+  return sp_param_set_default_and_finalize(param, value, expr_str);
 }
 
 

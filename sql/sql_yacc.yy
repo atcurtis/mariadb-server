@@ -19866,9 +19866,17 @@ sp_block_external_params:
         ;
 
 sp_block_external_param:
-          sp_param_init_vars '=' expr
+          sp_param_init_vars '=' remember_cpp_ptr expr remember_end
           {
-            if (unlikely(Lex->sp_block_external_param(thd, $1, $3)))
+            LEX_CSTRING expr_str= empty_clex_str;
+
+            if (Lex->is_metadata_used())
+            {
+              expr_str= make_string(thd, $3, $5);
+              if (expr_str.str == nullptr)
+                MYSQL_YYABORT;
+            }
+            if (unlikely(Lex->sp_block_external_param(thd, $1, $4, expr_str)))
               MYSQL_YYABORT;
           }
         ;

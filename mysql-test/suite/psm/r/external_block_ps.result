@@ -50,6 +50,19 @@ EXECUTE d USING 2, NULL;
 deep_thought
 row (a=2, b=NULL)
 DEALLOCATE PREPARE d;
+# A value which reads a table is read again at each EXECUTE
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2);
+PREPARE d FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = (SELECT MAX(a) FROM t1), m INT = ?) AS $$row$$ END';
+EXECUTE d USING 5;
+deep_thought
+row (n=2, m=5)
+INSERT INTO t1 VALUES (9);
+EXECUTE d USING 6;
+deep_thought
+row (n=9, m=6)
+DEALLOCATE PREPARE d;
+DROP TABLE t1;
 # A session which ends with a prepared block releases it
 connect  c2,localhost,root,,test;
 PREPARE d FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = ?) AS $$row$$ END';
