@@ -523,8 +523,18 @@ DECLARE_MYSQL_THDVAR_SIMPLE(name, double) = { \
   PLUGIN_VAR_DOUBLE | PLUGIN_VAR_THDLOCAL | ((opt) & PLUGIN_VAR_MASK), \
   #name, comment, check, update, -1, def, min, max, blk, NULL }
 
+/*
+  The type x, as one type in a declaration: MSVC has no __typeof__ in C++, so
+  there it is x itself.
+*/
+#ifdef _MSC_VER
+#define PLUGIN_TYPEOF(x) x
+#else
+#define PLUGIN_TYPEOF(x) __typeof__ (x)
+#endif
+
 #define MYSQL_THDVAR_OPAQUE(name, type) \
-DECLARE_MYSQL_THDVAR_BASIC(name, __typeof__ (type *)) = { \
+DECLARE_MYSQL_THDVAR_BASIC(name, PLUGIN_TYPEOF(type *)) = { \
   PLUGIN_VAR_OPAQUE | PLUGIN_VAR_THDLOCAL | PLUGIN_VAR_NOSYSVAR | PLUGIN_VAR_NOCMDOPT, \
   #name, NULL, NULL, NULL, -1, NULL, NULL }
 
