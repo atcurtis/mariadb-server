@@ -9899,6 +9899,69 @@ static inline bool is_escape_char(char c, char in_string)
 static size_t read_command_buflen= 0;
 static const size_t max_multibyte_length= 6;
 
+/*
+  A dollar-quoted body, $tag$ ... $tag$, can follow AS when the statement has
+  had LANGUAGE with a language other than SQL, as the server reads it. The
+  text from start to end has no open quote or comment; the client's copy of
+  this rule is in mysql.cc.
+*/
+
+static bool dollar_quote_may_open(const char *start, const char *end)
+{
+  bool external= false, after_language= false, last_is_as= false;
+  const char *s= start;
+
+  while (s < end)
+  {
+    char c= *s;
+    if (c == '\'' || c == '"' || c == '`')
+    {
+      const char *q= s + 1;
+      while (q < end && *q != c)
+        q+= (*q == '\\' && c != '`' && q + 1 < end) ? 2 : 1;
+      if (after_language)
+        external= c == '`' || external;
+      after_language= last_is_as= false;
+      s= q + 1;
+      continue;
+    }
+    if ((c == '/' && s + 1 < end && s[1] == '*') ||
+        c == '#' || (c == '-' && s + 2 < end && s[1] == '-' &&
+                     my_isspace(charset_info, s[2])))
+    {
+      bool block= c == '/';
+      for (s+= 2; s < end; s++)
+        if (block ? (*s == '/' && s[-1] == '*') : *s == '\n')
+          break;
+      s++;
+      continue;
+    }
+    if (my_isalnum(charset_info, c) || c == '_')
+    {
+      const char *w= s;
+      while (s < end && (my_isalnum(charset_info, *s) || *s == '_'))
+        s++;
+      size_t length= (size_t) (s - w);
+      if (after_language)
+        external= length != 3 || my_strnncoll_simple(charset_info,
+                                    (const uchar *) w, 3,
+                                    (const uchar *) "SQL", 3, 0);
+      after_language= length == 8 &&
+        !my_strnncoll_simple(charset_info, (const uchar *) w, 8,
+                             (const uchar *) "LANGUAGE", 8, 0);
+      last_is_as= length == 2 &&
+        !my_strnncoll_simple(charset_info, (const uchar *) w, 2,
+                             (const uchar *) "AS", 2, 0);
+      continue;
+    }
+    if (!my_isspace(charset_info, c))
+      after_language= last_is_as= false;
+    s++;
+  }
+  return external && last_is_as;
+}
+
+
 int read_line()
 {
   char c, last_quote=0, last_char= 0;
@@ -9906,9 +9969,12 @@ int read_line()
   char *buf_end= read_command_buf + read_command_buflen - max_multibyte_length;
   int skip_char= 0;
   my_bool have_slash= FALSE;
+  /* A dollar quote: where its tag starts, and where its body starts */
+  my_ptrdiff_t dollar_tag= 0, dollar_body= 0;
   
   enum {R_NORMAL, R_Q, R_SLASH_IN_Q,
-        R_COMMENT, R_LINE_START, R_CSTYLE_COMMENT, R_HINT} state= R_LINE_START;
+        R_COMMENT, R_LINE_START, R_CSTYLE_COMMENT, R_HINT,
+        R_DOLLAR_TAG, R_DOLLAR} state= R_LINE_START;
   DBUG_ENTER("read_line");
 
   *p= 0;
@@ -9967,9 +10033,28 @@ int read_line()
 
     bool drop_last_char= false;
     switch(state) {
+    case R_DOLLAR_TAG:
+      if (c == '$')
+      {
+        dollar_body= p + 1 - read_command_buf;
+        state= R_DOLLAR;
+        break;
+      }
+      if (my_isalpha(charset_info, c) || c == '_' ||
+          (my_isdigit(charset_info, c) &&
+           p - read_command_buf > dollar_tag + 1))
+        break;
+      state= R_NORMAL;                          // Not a tag, read on as usual
+      /* fall through */
     case R_NORMAL:
     case R_HINT:
-      if (end_of_query(c))
+      if (c == '$' && state == R_NORMAL && delimiter[0] != '$' &&
+          dollar_quote_may_open(read_command_buf, p))
+      {
+        dollar_tag= p - read_command_buf;
+        state= R_DOLLAR_TAG;
+      }
+      else if (end_of_query(c))
       {
 	*p= 0;
         DBUG_PRINT("exit", ("Found delimiter '%s' at line %d",
@@ -10102,6 +10187,17 @@ int read_line()
       state= R_Q;
       break;
 
+    case R_DOLLAR:
+    {
+      /* The body ends with the '$' which closes a copy of the opening tag */
+      my_ptrdiff_t tag_length= dollar_body - dollar_tag;
+      if (c == '$' &&
+          p - read_command_buf - dollar_body >= tag_length - 1 &&
+          !memcmp(p - (tag_length - 1), read_command_buf + dollar_tag,
+                  tag_length - 1))
+        state= R_NORMAL;
+      break;
+    }
     }
 
     if (!drop_last_char)

@@ -1,0 +1,84 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+#
+# A block in an external language: BEGIN NOT ATOMIC LANGUAGE x AS ... END
+#
+# No parameters; a ; inside the code needs no DELIMITER
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought AS $$row a; b$$ END;
+deep_thought
+row a; b
+# Parameters by name and type, with any expression as a value
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = 1+1, t TEXT = 'x') AS $$row$$ END;
+deep_thought
+row (n=2, t=x)
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (d DECIMAL(5,2) = 1.5, u TEXT = NULL)
+AS 'row in quotes' END;
+deep_thought
+row in quotes (d=1.50, u=NULL)
+BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 41, t TEXT = 'v')
+AS $$ my ($n, $t) = @_; return [[ "$t " . ($n + 1) ]]; $$ END;
+0
+v 42
+# A value can read a table
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2),(3);
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = (SELECT COUNT(*) FROM t1),
+m INT = (SELECT 1)) AS $$row$$ END;
+deep_thought
+row (n=3, m=1)
+DROP TABLE t1;
+# A routine whose parameter has a DEFAULT is checked at CREATE too
+CREATE PROCEDURE p(a INT DEFAULT 1) LANGUAGE Deep_Session AS $$row$$;
+ERROR HY000: LANGUAGE Deep_Session does not support AS
+CREATE PROCEDURE p(a INT DEFAULT 1) LANGUAGE Deep_Thought DYNAMIC RESULT SETS 1 AS $$row$$;
+CALL p();
+deep_thought
+row (a=1)
+CALL p(2);
+deep_thought
+row (a=2)
+DROP PROCEDURE p;
+# Errors
+BEGIN NOT ATOMIC LANGUAGE Deep_Session AS $$x$$ END;
+ERROR HY000: LANGUAGE Deep_Session does not support AS
+BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return ( $$ END;
+ERROR HY000: Perl: syntax error at AS line 2, at EOF
+Execution of AS aborted due to compilation errors.
+BEGIN NOT ATOMIC LANGUAGE SQL AS 'x' END;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'SQL AS 'x' END' at line 1
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = 1, a INT = 2) AS $$row$$ END;
+ERROR 42000: Duplicate parameter: a
+BEGIN NOT ATOMIC DECLARE x INT; LANGUAGE Deep_Thought AS $$row$$ END|
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'Deep_Thought AS $$row$$ END' at line 1
+BEGIN NOT ATOMIC SELECT 1; LANGUAGE Deep_Thought AS $$row$$ END|
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'Deep_Thought AS $$row$$ END' at line 1
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = 'abc') AS $$row$$ END;
+ERROR 22007: Incorrect integer value: 'abc' for column ``.``.`n` at row 0
+# A user without SUPER gets the error CREATE gives
+CREATE USER u@localhost;
+connect  u,localhost,u,,;
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought AS $$row$$ END;
+ERROR 42000: Access denied; you need (at least one of) the SUPER privilege(s) for this operation
+disconnect u;
+connection default;
+DROP USER u@localhost;
+# Unchanged: SQL blocks, a first statement labelled `language`, BEGIN,
+# and a dollar name
+BEGIN NOT ATOMIC SELECT 1 AS a; END|
+a
+1
+BEGIN NOT ATOMIC `language`: LOOP LEAVE `language`; END LOOP; SELECT 2 AS b; END|
+b
+2
+BEGIN;
+COMMIT;
+BEGIN WORK;
+COMMIT;
+SELECT 1 AS $$;
+$$
+1
+# The mariadb client reading a file
+deep_thought
+row x;\ny; (s=f)
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

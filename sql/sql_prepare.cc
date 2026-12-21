@@ -2523,6 +2523,11 @@ static bool check_prepared_statement(Prepared_statement *stmt)
   case SQLCOM_CALL:
     res= mysql_test_call_fields(stmt, tables, &lex->value_list);
     break;
+  case SQLCOM_COMPOUND:
+    /* A block in an external language is compiled once, here */
+    if (lex->sphead->m_flags & sp_head::HAS_EXTERNAL_BODY)
+      res= sp_external_block_compile(thd, lex->sphead);
+    break;
   case SQLCOM_SET_OPTION:
     res= mysql_test_set_fields(stmt, tables, &lex->var_list);
     break;

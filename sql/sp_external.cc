@@ -65,6 +65,8 @@ bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics)
   it. It gets no new calls.
 */
 
+static bool psm_open_session(THD *thd, plugin_ref plugin);
+
 static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 {
   plugin_ref plugin= my_plugin_lock_by_name(thd, name, MariaDB_PSM_PLUGIN);
@@ -112,6 +114,178 @@ bool check_external_routine_flags(const sp_head *sp,
 }
 
 
+/*
+  The type of a parameter or result as SHOW CREATE writes it. A type taken
+  from a table column or a ROW has no such text here.
+*/
+
+static LEX_CSTRING psm_type_text(THD *thd, const Spvar_definition &def,
+                                 TABLE_SHARE *share, TABLE *table)
+{
+  if (!def.is_explicit_data_type())
+    return empty_clex_str;
+  if (def.is_row())
+    return { STRING_WITH_LEN("ROW") };
+  Field *field= def.make_field(share, thd->mem_root, &empty_clex_str);
+  if (!field)
+    return empty_clex_str;
+  field->table= table;
+  table->in_use= thd;
+  StringBuffer<MAX_FIELD_WIDTH> type(system_charset_info);
+  field->sql_type(type);
+  return thd->strmake_lex_cstring(type.ptr(), type.length());
+}
+
+
+/*
+  The parameters of a routine for compile(), see st_mysql_psm_param, with
+  the RETURN entry last for a function. On the statement's MEM_ROOT.
+*/
+
+static st_mysql_psm_param *psm_routine_params(THD *thd, sp_head *sp,
+                                              int *count)
+{
+  sp_pcontext *pcont= sp->get_parse_context();
+  const uint params= pcont->context_var_count();
+  const bool is_function= sp->m_handler->type() == SP_TYPE_FUNCTION;
+  st_mysql_psm_param *list=
+    thd->alloc<st_mysql_psm_param>(params + is_function + 1);
+  TABLE_SHARE share;
+  TABLE table;
+
+  if (!list)
+    return NULL;
+  bzero((char *) &table, sizeof(table));
+  init_tmp_table_share(thd, &share, "", 0, "", "", true);
+  for (uint i= 0; i < params; i++)
+  {
+    const sp_variable *spvar= pcont->find_variable(i);
+    LEX_CSTRING type= psm_type_text(thd, spvar->field_def, &share, &table);
+    list[i].name= spvar->name.str;
+    list[i].name_length= spvar->name.length;
+    list[i].mode= spvar->mode == sp_variable::MODE_OUT ? MYSQL_PSM_PARAM_OUT :
+                  spvar->mode == sp_variable::MODE_INOUT ?
+                  MYSQL_PSM_PARAM_INOUT : MYSQL_PSM_PARAM_IN;
+    list[i].type= type.str;
+    list[i].type_length= type.length;
+  }
+  *count= (int) params;
+  if (is_function)
+  {
+    LEX_CSTRING type= sp->is_table_function() ?
+      LEX_CSTRING{ STRING_WITH_LEN("TABLE") } :
+      psm_type_text(thd, sp->m_return_field_def, &share, &table);
+    list[params]= { "", 0, MYSQL_PSM_PARAM_RETURN, type.str, type.length };
+    (*count)++;
+  }
+  free_table_share(&share);
+  return list;
+}
+
+
+/* compile() of the language, with an error set if it failed */
+
+static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
+                        MYSQL_PSM_ROUTINE *handle, const LEX_CSTRING &code,
+                        sp_head *sp)
+{
+  int count;
+  st_mysql_psm_param *params= psm_routine_params(thd, sp, &count);
+  if (!params)
+    return true;
+  if (!descriptor->compile(thd, handle, code.str, code.length, params, count))
+    return false;
+  if (!thd->is_error())
+    my_error(ER_CANT_INITIALIZE_UDF, MYF(0), sp->m_name.str,
+             "the code after AS does not compile");
+  return true;
+}
+
+
+/*
+  The instruction of a routine with an external body: its last, after those
+  which set the DEFAULT of a parameter.
+*/
+
+static sp_instr_external *external_instr(const sp_head *sp)
+{
+  sp_head *head= const_cast<sp_head *>(sp);
+  uint count= head->instructions();
+  return count ? dynamic_cast<sp_instr_external *>(head->get_instr(count - 1))
+               : NULL;
+}
+
+
+/*
+  The checks of CREATE for a block in an external language
+  (BEGIN NOT ATOMIC LANGUAGE x ... AS ... END), before it runs.
+*/
+
+bool sp_external_block_check(THD *thd, sp_head *sp)
+{
+  const st_sp_chistics &chistics= sp->chistics();
+  if (check_external_routine_access(thd, chistics))
+    return true;
+  plugin_ref plugin= lock_language(thd, &chistics.language);
+  if (!plugin)
+    return true;
+  if (!((const st_mysql_psmlanguage *) plugin_decl(plugin)->info)->compile)
+  {
+    my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
+    return true;
+  }
+  return false;
+}
+
+
+/*
+  A block compiled for its statement, at PREPARE or before it runs directly;
+  nothing to do if it has been. The privilege is checked again at each run.
+  The handle goes with the instruction, when the statement goes: at its end,
+  at DEALLOCATE PREPARE, when it is prepared again, or with the session.
+*/
+
+bool sp_external_block_compile(THD *thd, sp_head *sp)
+{
+  sp_instr_external *instr= external_instr(sp);
+  DBUG_ASSERT(instr && instr->m_inline);
+  if (!instr)
+    return true;
+  if (instr->m_block_handle)
+    return check_external_routine_access(thd, sp->chistics());
+  if (sp_external_block_check(thd, sp))
+    return true;
+
+  plugin_ref plugin= lock_language(NULL, &sp->chistics().language);
+  if (!plugin)
+    return true;
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  MYSQL_PSM_ROUTINE handle= NULL;
+  if ((descriptor->close_session && psm_open_session(thd, plugin)) ||
+      psm_compile(thd, descriptor, &handle, instr->m_name, sp))
+  {
+    plugin_unlock(NULL, plugin);
+    return true;
+  }
+  instr->m_block_handle= handle;
+  instr->m_block_plugin= plugin;
+  instr->m_block_thd= thd;
+  return false;
+}
+
+
+sp_instr_external::~sp_instr_external()
+{
+  if (m_block_handle)
+  {
+    ((const st_mysql_psmlanguage *) plugin_decl(m_block_plugin)->info)->
+      release(m_block_thd, m_block_handle);
+    plugin_unlock(NULL, m_block_plugin);
+  }
+}
+
+
 bool check_external_routine_create(THD *thd, const sp_head *sp)
 {
   const st_sp_chistics &chistics= sp->chistics();
@@ -127,7 +301,27 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   if (check_external_routine_access(thd, chistics) ||
       check_external_routine_flags(sp, chistics.daccess))
     return true;
-  return !lock_language(thd, &chistics.language);
+  plugin_ref plugin= lock_language(thd, &chistics.language);
+  if (!plugin)
+    return true;
+  const sp_instr_external *instr= external_instr(sp);
+  if (!instr || !instr->m_inline)
+    return false;
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  if (!descriptor->compile)
+  {
+    my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
+    return true;
+  }
+  /* A compile error fails the CREATE */
+  MYSQL_PSM_ROUTINE handle= NULL;
+  if ((descriptor->close_session && psm_open_session(thd, plugin)) ||
+      psm_compile(thd, descriptor, &handle, instr->m_name,
+                  const_cast<sp_head *>(sp)))
+    return true;
+  descriptor->release(thd, handle);
+  return false;
 }
 
 
@@ -768,7 +962,8 @@ struct Psm_routine
   Psm_routine *next;
   plugin_ref plugin;
   MYSQL_PSM_ROUTINE handle;
-  LEX_CSTRING language, name;
+  LEX_CSTRING language, name;   // name: see psm_find_routine()
+  bool is_inline;
 
   const st_mysql_psmlanguage *descriptor() const
   { return (const st_mysql_psmlanguage *) plugin_decl(plugin)->info; }
@@ -781,18 +976,40 @@ static bool same_text(const LEX_CSTRING &a, const LEX_CSTRING &b)
 }
 
 
-/* Returns NULL after an error, which is not always set */
+/*
+  Returns NULL after an error, which is not always set.
+  For code after AS, sp is the routine and name its code: the routine is
+  compiled, and it is known by its name and whole definition, so another
+  routine with the same code is compiled for its own parameters.
+*/
 
 static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
-                                     const LEX_CSTRING &name)
+                                     const LEX_CSTRING &code,
+                                     sp_head *sp= NULL)
 {
   Psm_routine *routine;
   char *language_copy, *name_copy;
+  LEX_CSTRING name= code;
   DBUG_ENTER("psm_find_routine");
+
+  if (sp)
+  {
+    char *key;
+    name.length= sp->m_db.length + sp->m_name.length + sp->m_defstr.length + 2;
+    if (!(key= (char *) thd->alloc(name.length)))
+      DBUG_RETURN(NULL);
+    name.str= key;
+    key= strnmov(key, sp->m_db.str, sp->m_db.length);
+    *key++= '.';
+    key= strnmov(key, sp->m_name.str, sp->m_name.length);
+    *key++= 0;
+    memcpy(key, sp->m_defstr.str, sp->m_defstr.length);
+  }
 
   for (routine= thd->psm_routines; routine; routine= routine->next)
   {
-    if (same_text(routine->name, name) &&
+    if (routine->is_inline == (sp != NULL) &&
+        same_text(routine->name, name) &&
         same_text(routine->language, language))
     {
       thd->psm_call->set_descriptor(routine->descriptor());
@@ -812,6 +1029,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
   routine->language= { language_copy, language.length };
   routine->name= { name_copy, name.length };
   routine->handle= NULL;
+  routine->is_inline= sp != NULL;
 
   if (!(routine->plugin= lock_language(NULL, &language)))
     goto err;
@@ -822,8 +1040,9 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
     goto err_unlock;
   }
   thd->psm_call->set_descriptor(routine->descriptor());
-  if (routine->descriptor()->find(thd, &routine->handle, name.str,
-                                  name.length))
+  if (sp ? psm_compile(thd, routine->descriptor(), &routine->handle, code, sp)
+         : routine->descriptor()->find(thd, &routine->handle, name.str,
+                                       name.length))
     goto err_unlock;
 
   routine->next= thd->psm_routines;
@@ -1893,9 +2112,18 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
 
   if (!context.init())
   {
-    Psm_routine *routine= psm_find_routine(thd, m_language, m_name);
-    bool error= !routine ||
-                routine->descriptor()->execute(routine->handle, &context);
+    bool error;
+    if (m_block_handle)
+      error= ((const st_mysql_psmlanguage *) plugin_decl(m_block_plugin)->
+              info)->execute(m_block_handle, &context);
+    else
+    {
+      Psm_routine *routine= psm_find_routine(thd, m_language, m_name,
+                                             m_inline ? thd->spcont->m_sp
+                                                      : NULL);
+      error= !routine ||
+             routine->descriptor()->execute(routine->handle, &context);
+    }
     context.close_connections();
     res= context.finish(error);
   }

@@ -1,0 +1,30 @@
+--source include/have_psmperl_plugin.inc
+--source include/not_embedded.inc
+
+--echo #
+--echo # Perl code after AS
+--echo #
+
+CREATE FUNCTION add1(n INT) RETURNS INT NO SQL LANGUAGE Perl AS $$
+  my ($n) = @_; return $n + 1;
+$$;
+SELECT add1(41);
+
+CREATE FUNCTION cat2(a TEXT, b TEXT) RETURNS TEXT NO SQL LANGUAGE Perl
+AS $perl$ return join('$$', @_); $perl$;
+SELECT cat2('x', 'y');
+
+--echo # A Perl syntax error fails CREATE
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Perl AS $$ return ( $$;
+--error ER_SP_DOES_NOT_EXIST
+SELECT bad();
+
+--echo # Rows, as PsmTest::rows gives them
+CREATE PROCEDURE rows_p(n INT) NO SQL DYNAMIC RESULT SETS 1 LANGUAGE Perl
+AS $$ return [map { [$_, "row $_"] } 1 .. $_[0]]; $$;
+CALL rows_p(2);
+
+DROP FUNCTION add1;
+DROP FUNCTION cat2;
+DROP PROCEDURE rows_p;

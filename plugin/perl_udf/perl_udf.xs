@@ -749,6 +749,76 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
 }
 
 
+/*
+  Code after AS: the body of an anonymous sub, which gets the arguments in @_
+  as a routine of a module without a prototype does. As find_udf_routine()
+  gives it, the routine is [code, prototype]. It is compiled in package main, guarded as
+  find() is, so a BEGIN block can not hurt the server either.
+*/
+static int perl_udf_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
+                            const char *body, size_t body_length,
+                            const struct st_mysql_psm_param *params
+                              __attribute__((unused)),
+                            int param_count __attribute__((unused)))
+{
+  static const char name[]= "AS";
+  st_perl_thread *thread= acquire_perl(thd);
+  int exited;
+
+  if (!thread)
+    return ENOMEM;
+
+  Keep_notes notes(thread);
+  forget_error(thread);
+  if (!(*phandle= (MYSQL_PSM_ROUTINE) malloc(sizeof(**phandle) +
+                                             sizeof(name))))
+  {
+    report_error("out of memory");
+    return ENOMEM;
+  }
+  memcpy((*phandle)->name, name, sizeof(name));
+  (*phandle)->name_length= sizeof(name) - 1;
+
+  MYSQL_PSM_ROUTINE handle= *phandle;
+  {
+    dTHXa(thread->interp);
+    Enter_perl enter(thread);
+
+    handle->routine= Nullsv;
+    exited= run_guarded(aTHX_ thread, false, [&]()
+    {
+      dSP;
+      ENTER;SAVETMPS;
+      SV *code= sv_2mortal(newSVpvs("package main; [sub {\n#line 1 \"AS\"\n"));
+      sv_catpvn(code, body, body_length);
+      sv_catpvs(code, "\n}, undef]");
+      SvUTF8_on(code);
+      eval_sv(code, G_SCALAR);
+      SPAGAIN;
+      SV *result= POPs;
+      PUTBACK;
+      if (SvROK(result) && SvTYPE(SvRV(result)) == SVt_PVAV)
+        handle->routine= SvREFCNT_inc(result);
+      else if (!thread->leaving)
+        save_error(aTHX_ thread);
+      FREETMPS;LEAVE;
+    });
+  }
+
+  if (exited)
+    thread->spoiled= true;
+  if (!exited && handle->routine)
+  {
+    thread->routines++;
+    return 0;
+  }
+  report_perl_error(thread, exited);
+  free(handle);
+  *phandle= NULL;
+  return ESRCH;
+}
+
+
 static int perl_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
   st_perl_thread *thread= THDVAR(thd, thread);
@@ -952,7 +1022,7 @@ static struct st_mysql_psmlanguage perl_udf_descriptor=
   perl_udf_execute,
   perl_udf_close_session,
   perl_udf_sql_hook,
-  NULL
+  perl_udf_compile
 };
 
 

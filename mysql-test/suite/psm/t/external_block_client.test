@@ -1,0 +1,9 @@
+--source include/have_psmperl_plugin.inc
+--source include/not_embedded.inc
+
+--echo #
+--echo # A block prepared and bound through the binary protocol
+--echo # (mysql_client_test test_wl820_external_block)
+--echo #
+--echo # Its rows, and the compiles counted at each execute (or "skipped")
+--exec $MYSQL_CLIENT_TEST test_wl820_external_block 2>&1 | grep -E "^(row|skipped)"

@@ -392,7 +392,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %ifdef MARIADB
 %expect 71
 %else
-%expect 73
+%expect 72
 %endif
 
 /*
@@ -461,6 +461,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  NCHAR_STRING                  /* LITERAL */
 %token  NUM                           /* LITERAL */
 %token  TEXT_STRING                   /* LITERAL */
+%token  DOLLAR_QUOTED_TEXT            /* LITERAL */
 %token  ULONGLONG_NUM                 /* LITERAL */
 
 
@@ -1366,7 +1367,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
         HINT_COMMENT opt_hint_comment
 
 %type <lex_str>
-        DECIMAL_NUM FLOAT_NUM NUM LONG_NUM
+        DECIMAL_NUM FLOAT_NUM NUM LONG_NUM DOLLAR_QUOTED_TEXT
         HEX_NUM HEX_STRING
         LEX_HOSTNAME ULONGLONG_NUM field_ident select_alias ident_or_text
         TEXT_STRING_sys TEXT_STRING_literal
@@ -2062,10 +2063,12 @@ rule:
 %ifdef MARIADB
 %type <NONE> sp_tail_standalone
 %type <NONE> sp_unlabeled_block_not_atomic
+%type <NONE> opt_sp_block_external_params sp_block_external_params
+%type <NONE> sp_block_external_param sp_block_external_body
 %type <NONE> sp_proc_stmt_in_returns_clause
 %type <lex_str> sp_label
 %type <spblock> sp_decl_handler
-%type <spblock> sp_decls
+%type <spblock> sp_decls sp_unlabeled_block_not_atomic_start
 %type <spblock> sp_decl
 %type <spblock> sp_decl_body
 %type <spblock> sp_decl_variable_list
@@ -3366,13 +3369,20 @@ sp_c_chistic:
           sp_chistic            { }
         | opt_not DETERMINISTIC_SYM { Lex->sp_chistics.detistic= ! $1; }
         | LANGUAGE_SYM ident
-          { Lex->sp_chistics.set_language($2); }
+          {
+            Lex->sp_chistics.set_language($2);
+            /* A body in $$ can follow, see sp_external_body */
+            if (Lex->sp_chistics.is_external())
+              YYLIP->m_expect_inline_body= true;
+          }
         | DYNAMIC_RESULT_SETS_SYM ulong_num
           { Lex->sp_chistics.result_sets= (uint) MY_MIN($2, UINT_MAX32); }
         ;
 
 /*
-  The body of a routine in a language which is provided by a plugin.
+  The body of a routine in a language which is provided by a plugin: the
+  name of something the plugin finds, or code it compiles, after AS in $$ or
+  in quotes. The lexer reads $$ ... $$ as one token only after LANGUAGE.
   In Oracle mode NAME after EXTERNAL could also be the name of the routine,
   which can follow the body. That is a shift/reduce conflict, and the shift
   is right.
@@ -3387,6 +3397,16 @@ sp_external_body:
           opt_sp_external_parameter_style opt_sp_external_flags
           {
             if (unlikely(Lex->sp_body_external(thd, &$3, $5)))
+              MYSQL_YYABORT;
+          }
+        | AS DOLLAR_QUOTED_TEXT opt_sp_external_flags
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, true, $3)))
+              MYSQL_YYABORT;
+          }
+        | AS TEXT_STRING opt_sp_external_flags
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, false, $3)))
               MYSQL_YYABORT;
           }
         ;
@@ -6969,7 +6989,11 @@ attribute:
         ;
 
 opt_compression_method:
-          /* empty */ { $$= NULL; }
+          /*
+            Below '=', so that in a parameter of a block, name TEXT COMPRESSED
+            = x, the '=' is the compression method's, as it is elsewhere
+          */
+          /* empty */ %prec PREC_BELOW_NOT { $$= NULL; }
         | equal ident { $$= $2.str; }
         ;
 
@@ -19792,7 +19816,7 @@ sp_unlabeled_block:
           }
         ;
 
-sp_unlabeled_block_not_atomic:
+sp_unlabeled_block_not_atomic_start:
           BEGIN_MARIADB_SYM not ATOMIC_SYM // TODO: BEGIN ATOMIC (not -> opt_not)
           {
             if (unlikely(Lex->maybe_start_compound_statement(thd)))
@@ -19800,10 +19824,72 @@ sp_unlabeled_block_not_atomic:
             Lex->sp_block_init(thd);
           }
           sp_decls
+          { $$= $5; }
+        ;
+
+/*
+  An SQL block, or a block in an external language:
+    BEGIN NOT ATOMIC LANGUAGE x [(name type = value, ...)] AS $$ code $$ END
+  Both forms read sp_decls and sp_proc_stmts, which can be empty, so that
+  bison need not choose between them before LANGUAGE (a statement can start
+  with the label language:). The external form checks they were empty.
+*/
+sp_unlabeled_block_not_atomic:
+          sp_unlabeled_block_not_atomic_start
           sp_proc_stmts
           END
           {
-            if (unlikely(Lex->sp_block_finalize(thd, $5)))
+            if (unlikely(Lex->sp_block_finalize(thd, $1)))
+              MYSQL_YYABORT;
+          }
+        | sp_unlabeled_block_not_atomic_start
+          sp_proc_stmts
+          LANGUAGE_SYM ident
+          {
+            if (unlikely(Lex->sp_block_external_start(thd, $1, $4)))
+              MYSQL_YYABORT;
+          }
+          opt_sp_block_external_params
+          sp_block_external_body
+          END
+          {}
+        ;
+
+opt_sp_block_external_params:
+          _empty {}
+        | '(' sp_block_external_params ')' {}
+        ;
+
+sp_block_external_params:
+          sp_block_external_param {}
+        | sp_block_external_params ',' sp_block_external_param {}
+        ;
+
+sp_block_external_param:
+          sp_param_init_vars '=' remember_cpp_ptr expr remember_end
+          {
+            LEX_CSTRING expr_str= empty_clex_str;
+
+            if (Lex->is_metadata_used())
+            {
+              expr_str= make_string(thd, $3, $5);
+              if (expr_str.str == nullptr)
+                MYSQL_YYABORT;
+            }
+            if (unlikely(Lex->sp_block_external_param(thd, $1, $4, expr_str)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+sp_block_external_body:
+          AS DOLLAR_QUOTED_TEXT
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, true, 0)))
+              MYSQL_YYABORT;
+          }
+        | AS TEXT_STRING
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, false, 0)))
               MYSQL_YYABORT;
           }
         ;

@@ -1,0 +1,84 @@
+--source include/have_psmperl_plugin.inc
+--source include/not_embedded.inc
+--source suite/psm/include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
+
+--echo #
+--echo # A block in an external language: BEGIN NOT ATOMIC LANGUAGE x AS ... END
+--echo #
+
+--echo # No parameters; a ; inside the code needs no DELIMITER
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought AS $$row a; b$$ END;
+
+--echo # Parameters by name and type, with any expression as a value
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = 1+1, t TEXT = 'x') AS $$row$$ END;
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (d DECIMAL(5,2) = 1.5, u TEXT = NULL)
+AS 'row in quotes' END;
+BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 41, t TEXT = 'v')
+AS $$ my ($n, $t) = @_; return [[ "$t " . ($n + 1) ]]; $$ END;
+
+--echo # A value can read a table
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2),(3);
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = (SELECT COUNT(*) FROM t1),
+                                        m INT = (SELECT 1)) AS $$row$$ END;
+DROP TABLE t1;
+
+--echo # A routine whose parameter has a DEFAULT is checked at CREATE too
+--error ER_SP_EXTERNAL_NO_INLINE
+CREATE PROCEDURE p(a INT DEFAULT 1) LANGUAGE Deep_Session AS $$row$$;
+CREATE PROCEDURE p(a INT DEFAULT 1) LANGUAGE Deep_Thought DYNAMIC RESULT SETS 1 AS $$row$$;
+CALL p();
+CALL p(2);
+DROP PROCEDURE p;
+
+--echo # Errors
+--error ER_SP_EXTERNAL_NO_INLINE
+BEGIN NOT ATOMIC LANGUAGE Deep_Session AS $$x$$ END;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return ( $$ END;
+--error ER_PARSE_ERROR
+BEGIN NOT ATOMIC LANGUAGE SQL AS 'x' END;
+--error ER_SP_DUP_PARAM
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = 1, a INT = 2) AS $$row$$ END;
+--delimiter |
+--error ER_PARSE_ERROR
+BEGIN NOT ATOMIC DECLARE x INT; LANGUAGE Deep_Thought AS $$row$$ END|
+--error ER_PARSE_ERROR
+BEGIN NOT ATOMIC SELECT 1; LANGUAGE Deep_Thought AS $$row$$ END|
+--delimiter ;
+--error ER_TRUNCATED_WRONG_VALUE_FOR_FIELD
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = 'abc') AS $$row$$ END;
+
+--echo # A user without SUPER gets the error CREATE gives
+CREATE USER u@localhost;
+connect (u,localhost,u,,);
+--error ER_SPECIFIC_ACCESS_DENIED_ERROR
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought AS $$row$$ END;
+disconnect u;
+connection default;
+DROP USER u@localhost;
+
+--echo # Unchanged: SQL blocks, a first statement labelled `language`, BEGIN,
+--echo # and a dollar name
+--delimiter |
+BEGIN NOT ATOMIC SELECT 1 AS a; END|
+BEGIN NOT ATOMIC `language`: LOOP LEAVE `language`; END LOOP; SELECT 2 AS b; END|
+--delimiter ;
+BEGIN;
+COMMIT;
+BEGIN WORK;
+COMMIT;
+SELECT 1 AS $$;
+
+--echo # The mariadb client reading a file
+--write_file $MYSQLTEST_VARDIR/tmp/block.sql
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought (s TEXT = 'f') AS $$row x;
+y;$$ END;
+EOF
+--exec $MYSQL test < $MYSQLTEST_VARDIR/tmp/block.sql
+--remove_file $MYSQLTEST_VARDIR/tmp/block.sql
+
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

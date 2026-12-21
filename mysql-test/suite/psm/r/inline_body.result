@@ -1,0 +1,99 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# Code after AS is compiled at CREATE and at its first call
+#
+CREATE FUNCTION f(a INT, b TEXT) RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+AS $$hello$$;
+SELECT f(1, 'x'), f(NULL, 'y');
+f(1, 'x')	f(NULL, 'y')
+hello (a=1, b=x) -> text	hello (a=NULL, b=y) -> text
+SHOW CREATE FUNCTION f;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+f	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `f`(a INT, b TEXT) RETURNS text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `Deep_Thought`
+    NO SQL
+AS $$hello$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SELECT body FROM mysql.proc WHERE db='test' AND name='f';
+body
+AS $$hello$$
+SELECT ROUTINE_BODY, ROUTINE_DEFINITION, EXTERNAL_NAME, EXTERNAL_LANGUAGE
+FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='test' AND ROUTINE_NAME='f';
+ROUTINE_BODY	ROUTINE_DEFINITION	EXTERNAL_NAME	EXTERNAL_LANGUAGE
+EXTERNAL	AS $$hello$$	NULL	Deep_Thought
+# The binary log has the statement as it was written
+include/show_binlog_events.inc
+Log_name	Pos	Event_type	Server_id	End_log_pos	Info
+master-bin.000001	#	Gtid	#	#	GTID #-#-#
+master-bin.000001	#	Query	#	#	use `test`; CREATE DEFINER=`root`@`localhost` FUNCTION `f`(a INT, b TEXT) RETURNS text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `Deep_Thought`
+    NO SQL
+AS $$hello$$
+DROP FUNCTION f;
+# A body with dollar signs in it, under a tag
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $js$a $$ b$js$;
+SELECT f();
+f()
+a $$ b -> text
+SHOW CREATE FUNCTION f;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+f	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `f`() RETURNS text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `Deep_Thought`
+    NO SQL
+AS $js$a $$ b$js$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP FUNCTION f;
+# A quoted body has its escapes undone
+CREATE FUNCTION f() RETURNS VARCHAR(20) NO SQL LANGUAGE Deep_Thought AS 'it''s';
+SELECT f();
+f()
+it's -> varchar(20)
+SHOW CREATE FUNCTION f;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+f	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `f`() RETURNS varchar(20) CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `Deep_Thought`
+    NO SQL
+AS 'it''s'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP FUNCTION f;
+# Re-created with another body in the same session
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$one$$;
+SELECT f();
+f()
+one -> text
+DROP FUNCTION f;
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$two$$;
+SELECT f();
+f()
+two -> text
+DROP FUNCTION f;
+# Two routines with the same code have their own parameters
+CREATE FUNCTION f1(a INT) RETURNS INT NO SQL LANGUAGE Deep_Thought AS $$same$$;
+CREATE FUNCTION f2(b DECIMAL(10,2)) RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought AS $$same$$;
+SELECT f2(1.5), f2(2);
+f2(1.5)	f2(2)
+same (b=1.50) -> text	same (b=2.00) -> text
+DROP FUNCTION f1;
+DROP FUNCTION f2;
+# A procedure
+CREATE PROCEDURE p(IN a INT, OUT b INT) LANGUAGE Deep_Thought AS $$p$$;
+CALL p(1, @b);
+SHOW CREATE PROCEDURE p;
+Procedure	sql_mode	Create Procedure	character_set_client	collation_connection	Database Collation
+p	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` PROCEDURE `p`(IN a INT, OUT b INT)
+    LANGUAGE `Deep_Thought`
+AS $$p$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP PROCEDURE p;
+# A compile error fails CREATE
+CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$an error$$;
+ERROR HY000: Deep_Thought: an error in 'an error'
+SELECT g();
+ERROR 42000: FUNCTION test.g does not exist
+# A connection in latin1
+SET NAMES latin1;
+CREATE FUNCTION h() RETURNS TEXT CHARACTER SET utf8mb4 NO SQL
+LANGUAGE Deep_Thought AS $$café$$;
+SET NAMES utf8mb4;
+SELECT h(), HEX(h());
+h()	HEX(h())
+cafÃ© -> text	636166C3A9202D3E2074657874
+DROP FUNCTION h;
+UNINSTALL PLUGIN Deep_Thought;

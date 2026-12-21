@@ -1,0 +1,77 @@
+#
+# A prepared block is compiled once, at PREPARE
+#
+# A Perl BEGIN block runs once for each compile, so it counts them
+BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return [[ $main::c // 0 ]]; $$ END;
+0
+0
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$ BEGIN { $main::c++ } my ($n, $t) = @_; $n //= q(NULL); $t //= q(NULL); return [[ "$t $n", $main::c ]]; $$ END';
+BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return [[ $main::c // 0 ]]; $$ END;
+0
+1
+EXECUTE s USING 1, 'x';
+0	1
+x 1	1
+SET @n= 2;
+EXECUTE s USING @n, 'y';
+0	1
+y 2	1
+EXECUTE s USING NULL, NULL;
+0	1
+NULL NULL	1
+DEALLOCATE PREPARE s;
+# Prepared again, it is compiled again
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$ BEGIN { $main::c++ } my ($n, $t) = @_; return [[ "$t $n", $main::c ]]; $$ END';
+EXECUTE s USING 3, 'z';
+0	1
+z 3	2
+DEALLOCATE PREPARE s;
+# EXECUTE IMMEDIATE compiles once
+EXECUTE IMMEDIATE 'BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$ BEGIN { $main::c++ } my ($n, $t) = @_; return [[ "$t $n", $main::c ]]; $$ END' USING 4, 'w';
+0	1
+w 4	3
+# A direct block is compiled once
+BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 5) AS $$ BEGIN { $main::c++ } return [[ $_[0], $main::c ]]; $$ END;
+0	1
+5	4
+# A compile error fails the PREPARE
+PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return ( $$ END';
+ERROR HY000: Perl: syntax error at AS line 2, at EOF
+Execution of AS aborted due to compilation errors.
+EXECUTE e;
+ERROR HY000: Unknown prepared statement handler (e) given to EXECUTE
+# compile() gets the names at PREPARE; the values come at EXECUTE
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+PREPARE d FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = ?, b TEXT = ?) AS $$row$$ END';
+EXECUTE d USING 1, 'x';
+deep_thought
+row (a=1, b=x)
+EXECUTE d USING 2, NULL;
+deep_thought
+row (a=2, b=NULL)
+DEALLOCATE PREPARE d;
+# A value which reads a table is read again at each EXECUTE
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2);
+PREPARE d FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = (SELECT MAX(a) FROM t1), m INT = ?) AS $$row$$ END';
+EXECUTE d USING 5;
+deep_thought
+row (n=2, m=5)
+INSERT INTO t1 VALUES (9);
+EXECUTE d USING 6;
+deep_thought
+row (n=9, m=6)
+DEALLOCATE PREPARE d;
+DROP TABLE t1;
+# A session which ends with a prepared block releases it
+connect  c2,localhost,root,,test;
+PREPARE d FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = ?) AS $$row$$ END';
+EXECUTE d USING 7;
+deep_thought
+row (a=7)
+disconnect c2;
+connection default;
+UNINSTALL PLUGIN Deep_Thought;
+SELECT COUNT(*) FROM information_schema.plugins WHERE plugin_name = 'Deep_Thought';
+COUNT(*)
+0
