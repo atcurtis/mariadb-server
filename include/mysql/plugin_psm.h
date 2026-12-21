@@ -264,8 +264,8 @@ enum enum_mysql_psm_param_mode
   A parameter of a routine, for compile(). The names are given only there:
   entry i is index i of the context in execute(), and the RETURN entry, last
   for a function, is index -1 there. name and type are utf8mb4, not zero
-  terminated; type is the SQL type as SHOW CREATE writes it, and the name of
-  the RETURN entry is empty.
+  terminated; type is the SQL type as SHOW CREATE writes it, but json for
+  JSON, and the name of the RETURN entry is empty.
 */
 struct st_mysql_psm_param
 {

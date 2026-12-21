@@ -87,6 +87,18 @@ CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$an error$$;
 ERROR HY000: Deep_Thought: an error in 'an error'
 SELECT g();
 ERROR 42000: FUNCTION test.g does not exist
+# JSON has a type text of its own, not that of its LONGTEXT
+CREATE FUNCTION j(a JSON) RETURNS JSON NO SQL LANGUAGE Deep_Thought AS $$json$$;
+SELECT j('[1]');
+j('[1]')
+json (a=[1]) -> json
+SHOW CREATE FUNCTION j;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+j	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `j`(a JSON) RETURNS json
+    LANGUAGE `Deep_Thought`
+    NO SQL
+AS $$json$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP FUNCTION j;
 # A connection in latin1
 SET NAMES latin1;
 CREATE FUNCTION h() RETURNS TEXT CHARACTER SET utf8mb4 NO SQL

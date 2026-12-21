@@ -57,6 +57,12 @@ CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$an error$$;
 --error ER_SP_DOES_NOT_EXIST
 SELECT g();
 
+--echo # JSON has a type text of its own, not that of its LONGTEXT
+CREATE FUNCTION j(a JSON) RETURNS JSON NO SQL LANGUAGE Deep_Thought AS $$json$$;
+SELECT j('[1]');
+SHOW CREATE FUNCTION j;
+DROP FUNCTION j;
+
 --echo # A connection in latin1
 SET NAMES latin1;
 CREATE FUNCTION h() RETURNS TEXT CHARACTER SET utf8mb4 NO SQL

@@ -45,6 +45,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "transaction.h"
 #include "tztime.h"
 #include "sql_time.h"
+#include "sql_type_json.h"
 
 
 PSI_statement_info sp_instr_external::psi_info=
@@ -144,8 +145,9 @@ bool check_external_routine_flags(const sp_head *sp,
 
 
 /*
-  The type of a parameter or result as SHOW CREATE writes it. A type taken
-  from a table column or a ROW has no such text here.
+  The type of a parameter or result as SHOW CREATE writes it, but "json"
+  for JSON, which a field stores as a LONGTEXT. A type taken from a table
+  column or a ROW has no such text here.
 */
 
 static LEX_CSTRING psm_type_text(THD *thd, const Spvar_definition &def,
@@ -155,6 +157,8 @@ static LEX_CSTRING psm_type_text(THD *thd, const Spvar_definition &def,
     return empty_clex_str;
   if (def.is_row())
     return { STRING_WITH_LEN("ROW") };
+  if (Type_handler_json_common::is_json_type_handler(def.type_handler()))
+    return { STRING_WITH_LEN("json") };
   Field *field= def.make_field(share, thd->mem_root, &empty_clex_str);
   if (!field)
     return empty_clex_str;
