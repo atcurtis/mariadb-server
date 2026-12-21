@@ -976,7 +976,8 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
   simple_psm_release,               /* function release function   */
   simple_psm_execute,               /* execute function */
   NULL,                             /* close session function */
-  NULL
+  NULL,
+  NULL                              /* compile function */
 };
 
 /*
@@ -990,7 +991,8 @@ static struct st_mysql_psmlanguage session_psm_descriptor=
   simple_psm_release,               /* function release function   */
   session_psm_execute,              /* execute function */
   session_psm_close,                /* close session function */
-  NULL
+  NULL,
+  NULL                              /* compile function */
 };
 
 /*

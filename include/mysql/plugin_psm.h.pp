@@ -800,6 +800,19 @@ enum enum_mysql_psm_sql_event
 {
   MYSQL_PSM_SQL_BEFORE, MYSQL_PSM_SQL_AFTER, MYSQL_PSM_SQL_IN_USE
 };
+enum enum_mysql_psm_param_mode
+{
+  MYSQL_PSM_PARAM_IN, MYSQL_PSM_PARAM_OUT, MYSQL_PSM_PARAM_INOUT,
+  MYSQL_PSM_PARAM_RETURN
+};
+struct st_mysql_psm_param
+{
+  const char *name;
+  size_t name_length;
+  int mode;
+  const char *type;
+  size_t type_length;
+};
 struct st_mysql_psmlanguage
 {
   int interface_version;
@@ -808,4 +821,7 @@ struct st_mysql_psmlanguage
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(THD*);
   void (*sql_hook)(THD*, enum enum_mysql_psm_sql_event);
+  int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
+                 const char *body, size_t body_length,
+                 const struct st_mysql_psm_param *params, int param_count);
 };

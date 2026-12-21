@@ -350,6 +350,7 @@ static struct st_mysql_psmlanguage client_psm_descriptor=
   client_psm_release,
   client_psm_execute,
   NULL,
+  NULL,
   NULL
 };
 

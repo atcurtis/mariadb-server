@@ -306,7 +306,8 @@ static struct st_mysql_psmlanguage java_udf_descriptor=
   java_udf_release,               /* function release function   */
   java_udf_execute,               /* execute function */
   NULL,                           /* close session function       */
-  NULL                            /* SQL hook                     */
+  NULL,                           /* SQL hook                     */
+  NULL                            /* compile: no javac inside     */
 };
 
 static struct st_mysql_show_var java_udf_status[]=

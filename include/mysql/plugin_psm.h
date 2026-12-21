@@ -220,6 +220,29 @@ enum enum_mysql_psm_sql_event
   MYSQL_PSM_SQL_BEFORE, MYSQL_PSM_SQL_AFTER, MYSQL_PSM_SQL_IN_USE
 };
 
+
+enum enum_mysql_psm_param_mode
+{
+  MYSQL_PSM_PARAM_IN, MYSQL_PSM_PARAM_OUT, MYSQL_PSM_PARAM_INOUT,
+  MYSQL_PSM_PARAM_RETURN
+};
+
+/*
+  A parameter of a routine, for compile(). The names are given only there:
+  entry i is index i of the context in execute(), and the RETURN entry, last
+  for a function, is index -1 there. name and type are utf8mb4, not zero
+  terminated; type is the SQL type as SHOW CREATE writes it, and the name of
+  the RETURN entry is empty.
+*/
+struct st_mysql_psm_param
+{
+  const char *name;
+  size_t name_length;
+  int mode;                     /* enum enum_mysql_psm_param_mode */
+  const char *type;
+  size_t type_length;
+};
+
 /*
   Here we define only the descriptor structure, that is referred from
   st_mysql_plugin.
@@ -260,6 +283,15 @@ struct st_mysql_psmlanguage
     and the connection is closed nevertheless.
   */
   void (*sql_hook)(MYSQL_THD, enum enum_mysql_psm_sql_event);
+  /*
+    Reserved for code given in CREATE instead of EXTERNAL NAME, which this
+    version has no syntax for: the server does not call it, and a plugin sets
+    it to NULL. It is here so that a descriptor has the same layout as in a
+    server which has that syntax.
+  */
+  int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
+                 const char *body, size_t body_length,
+                 const struct st_mysql_psm_param *params, int param_count);
 };
 
 #endif
