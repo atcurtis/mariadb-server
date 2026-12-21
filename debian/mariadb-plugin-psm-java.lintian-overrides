@@ -1,0 +1,3 @@
+# The plugin's own classes, which the default options of its Java virtual
+# machine put on the class path; they belong with the plugin
+jar-not-in-usr-share [usr/lib/mysql/plugin/java/java_udf.jar]
