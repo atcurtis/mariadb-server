@@ -1,0 +1,46 @@
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # AS with a body in the CREATE statement of an external routine
+--echo #
+
+--echo # Names with dollar signs still work where no body can be
+SELECT 1 AS $$;
+SELECT 2 AS $a$;
+CREATE TABLE t1 ($$ INT, $1$ INT);
+SHOW CREATE TABLE t1;
+DROP TABLE t1;
+
+--echo # A dollar quote in an SQL routine is not a body
+--error ER_PARSE_ERROR
+CREATE FUNCTION f() RETURNS INT LANGUAGE SQL AS $$ x $$;
+--error ER_PARSE_ERROR
+CREATE FUNCTION f() RETURNS INT AS $$ x $$;
+
+--echo # A language without compile()
+--error ER_SP_EXTERNAL_NO_INLINE
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x $$;
+--error ER_SP_EXTERNAL_NO_INLINE
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE Deep_Thought DETERMINISTIC NO SQL
+AS $js$ x
+y $js$;
+--error ER_SP_EXTERNAL_NO_INLINE
+CREATE PROCEDURE p() LANGUAGE Deep_Thought AS 'x';
+
+--echo # Near misses
+--error ER_PARSE_ERROR
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $JS$ x $js$;
+--error ER_PARSE_ERROR
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $1$ x $1$;
+--error ER_PARSE_ERROR
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+AS $$ x $$ EXTERNAL NAME 'y';
+--delimiter |
+--error ER_PARSE_ERROR
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x|
+--delimiter ;
+
+--echo # The lexer does not carry the body over to the next statement
+SELECT 3 AS $$;
+
+UNINSTALL PLUGIN Deep_Thought;

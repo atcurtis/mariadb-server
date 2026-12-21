@@ -284,10 +284,12 @@ struct st_mysql_psmlanguage
   */
   void (*sql_hook)(MYSQL_THD, enum enum_mysql_psm_sql_event);
   /*
-    Reserved for code given in CREATE instead of EXTERNAL NAME, which this
-    version has no syntax for: the server does not call it, and a plugin sets
-    it to NULL. It is here so that a descriptor has the same layout as in a
-    server which has that syntax.
+    Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
+    Otherwise it is find() for the code after AS, which is in utf8mb4 and not
+    zero terminated, without the $$ or quotes around it. It is called at
+    CREATE, to check the code, and at the first call of the routine in a
+    statement; release() follows as after find(). On failure it reports the
+    error, and the routine is not created or not run.
   */
   int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
                  const char *body, size_t body_length,

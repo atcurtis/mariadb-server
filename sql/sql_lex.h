@@ -2824,6 +2824,7 @@ private:
   /** EXTERNAL was seen, so PARAMETER STYLE SQL can follow */
   bool m_found_external;
 
+  int scan_dollar_quoted(YYSTYPE *yylval);
   bool get_text(Lex_string_with_metadata_st *to,
                 uint sep, int pre_skip, int post_skip);
 
@@ -2936,6 +2937,13 @@ public:
     true if the lexer stopped on kill: the parsed text may be cut short.
   */
   bool stopped_on_kill:1;
+  /**
+    Set by the parser after LANGUAGE with a language other than SQL: the next
+    dollar quote, $tag$ ... $tag$, is the body of the routine and is read as
+    one DOLLAR_QUOTED_TEXT token. Cleared when the body is read or the
+    routine has an EXTERNAL NAME instead.
+  */
+  bool m_expect_inline_body:1;
 
   bool fail_if_stopped_on_kill() const;
 
@@ -4018,7 +4026,10 @@ public:
                                      const Sp_handler *sph,
                                      enum_sp_aggregate_type agg_type);
   bool sp_body_finalize_routine(THD *);
-  bool sp_body_external(THD *, const LEX_CSTRING *text, uint flags);
+  bool sp_body_external(THD *, const LEX_CSTRING *text, uint flags,
+                        bool is_inline= false);
+  bool sp_body_inline(THD *, const LEX_CSTRING &body, bool dollar_quoted,
+                      uint flags);
   bool sp_body_finalize_trigger(THD *);
   bool sp_body_finalize_event(THD *);
   bool sp_body_finalize_function(THD *);

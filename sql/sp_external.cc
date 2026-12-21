@@ -127,7 +127,19 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   if (check_external_routine_access(thd, chistics) ||
       check_external_routine_flags(sp, chistics.daccess))
     return true;
-  return !lock_language(thd, &chistics.language);
+  plugin_ref plugin= lock_language(thd, &chistics.language);
+  if (!plugin)
+    return true;
+  const sp_instr_external *instr=
+    dynamic_cast<const sp_instr_external *>(
+      const_cast<sp_head *>(sp)->get_instr(0));
+  if (instr && instr->m_inline &&
+      !((const st_mysql_psmlanguage *) plugin_decl(plugin)->info)->compile)
+  {
+    my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
+    return true;
+  }
+  return false;
 }
 
 

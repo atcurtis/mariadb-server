@@ -1,0 +1,48 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# AS with a body in the CREATE statement of an external routine
+#
+# Names with dollar signs still work where no body can be
+SELECT 1 AS $$;
+$$
+1
+SELECT 2 AS $a$;
+$a$
+2
+CREATE TABLE t1 ($$ INT, $1$ INT);
+SHOW CREATE TABLE t1;
+Table	Create Table
+t1	CREATE TABLE `t1` (
+  `$$` int(11) DEFAULT NULL,
+  `$1$` int(11) DEFAULT NULL
+) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci
+DROP TABLE t1;
+# A dollar quote in an SQL routine is not a body
+CREATE FUNCTION f() RETURNS INT LANGUAGE SQL AS $$ x $$;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$$ x $$' at line 1
+CREATE FUNCTION f() RETURNS INT AS $$ x $$;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$$ x $$' at line 1
+# A language without compile()
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x $$;
+ERROR HY000: LANGUAGE Deep_Thought does not support AS
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE Deep_Thought DETERMINISTIC NO SQL
+AS $js$ x
+y $js$;
+ERROR HY000: LANGUAGE Deep_Thought does not support AS
+CREATE PROCEDURE p() LANGUAGE Deep_Thought AS 'x';
+ERROR HY000: LANGUAGE Deep_Thought does not support AS
+# Near misses
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $JS$ x $js$;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$JS$ x $js$' at line 1
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $1$ x $1$;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$1$ x $1$' at line 1
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+AS $$ x $$ EXTERNAL NAME 'y';
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'EXTERNAL NAME 'y'' at line 2
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x|
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$$ x' at line 1
+# The lexer does not carry the body over to the next statement
+SELECT 3 AS $$;
+$$
+3
+UNINSTALL PLUGIN Deep_Thought;

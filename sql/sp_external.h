@@ -43,15 +43,17 @@ class sp_instr_external : public sp_instr
 {
 public:
 
-  LEX_CSTRING m_name;
+  LEX_CSTRING m_name;           // EXTERNAL NAME, or the code after AS
   LEX_CSTRING m_language;
   uint m_result_sets;
+  bool m_inline;                // m_name is code for compile()
 
   sp_instr_external(uint ip, sp_pcontext *ctx, 
                     const LEX_CSTRING &name, const LEX_CSTRING &language,
-                    uint result_sets)
+                    uint result_sets, bool is_inline)
    :sp_instr(ip, ctx),
-    m_name(name), m_language(language), m_result_sets(result_sets)
+    m_name(name), m_language(language), m_result_sets(result_sets),
+    m_inline(is_inline)
   { }
   virtual ~sp_instr_external() = default;
   

@@ -864,6 +864,7 @@ Lex_input_stream::reset(char *buffer, size_t length)
   multi_statements= TRUE;
   ignore_kill= false;
   stopped_on_kill= false;
+  m_expect_inline_body= false;
   in_comment=NO_COMMENT;
   m_underscore_cs= NULL;
   m_cpp_ptr= m_cpp_buf;
@@ -2124,6 +2125,62 @@ int Lex_input_stream::lex_token(YYSTYPE *yylval, THD *thd)
 }
 
 
+/*
+  The body of an external routine, as MySQL writes JavaScript: $tag$ ... $tag$
+  where the tag is empty or [A-Za-z_][A-Za-z0-9_]*, and the text ends at the
+  first closing delimiter equal to the opening one. Nothing is escaped. The
+  token is the whole text, delimiters included. The opening '$' has been
+  read.
+  Returns 0, having read nothing more, if this is no opening delimiter: the
+  characters are then read as usual. Returns ABORT_SYM at the end of the
+  query if the body has no end.
+*/
+
+int Lex_input_stream::scan_dollar_quoted(YYSTYPE *yylval)
+{
+  const char *start= m_ptr - 1, *p= m_ptr;
+  auto is_tag_start= [](char c)
+  { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+
+  if (p < m_end_of_query && *p != '$')
+  {
+    if (!is_tag_start(*p))
+      return 0;
+    while (p < m_end_of_query &&
+           (is_tag_start(*p) || (*p >= '0' && *p <= '9')))
+      p++;
+  }
+  if (p >= m_end_of_query || *p != '$')
+    return 0;
+
+  m_expect_inline_body= false;
+  const size_t tag_length= (size_t) (p + 1 - start);
+  const char *end;
+  for (end= p + 1; ; end++)
+  {
+    if ((size_t) (m_end_of_query - end) < tag_length)
+    {
+      for (const char *nl= m_ptr; nl < m_end_of_query; nl++)
+        yylineno+= *nl == '\n';
+      yySkipn((int) (m_end_of_query - m_ptr));
+      return ABORT_SYM;
+    }
+    if (*end == '$' && !memcmp(end, start, tag_length))
+      break;
+  }
+  end+= tag_length;
+  for (const char *nl= m_ptr; nl < end; nl++)
+    yylineno+= *nl == '\n';
+  yySkipn((int) (end - m_ptr));
+  Lex_string_with_metadata_st text;
+  text.set(start, (size_t) (end - start), true, '\0');
+  body_utf8_append(m_cpp_tok_start);
+  body_utf8_append_ident(m_thd, &text, get_cpp_ptr());
+  yylval->lex_str= text;
+  return DOLLAR_QUOTED_TEXT;
+}
+
+
 int Lex_input_stream::lex_one_token(YYSTYPE *yylval, THD *thd)
 {
   uchar UNINIT_VAR(c);
@@ -2183,6 +2240,11 @@ int Lex_input_stream::lex_one_token(YYSTYPE *yylval, THD *thd)
       /* Start of real token */
       restart_token();
       c= yyGet();
+      if (c == '$' && m_expect_inline_body)
+      {
+        if ((tokval= scan_dollar_quoted(yylval)))
+          return tokval;
+      }
       state= (enum my_lex_states) state_map[c];
       break;
     case MY_LEX_ESCAPE:
@@ -8427,11 +8489,14 @@ bool LEX::sp_body_finalize_routine(THD *thd)
   @param flags  sp_head::HAS_xxx for the clause WITH
 */
 
-bool LEX::sp_body_external(THD *thd, const LEX_CSTRING *text, uint flags)
+bool LEX::sp_body_external(THD *thd, const LEX_CSTRING *text, uint flags,
+                           bool is_inline)
 {
   const st_sp_chistics &chistics= sphead->chistics();
   sp_instr *instr;
   LEX_CSTRING name;
+
+  thd->m_parser_state->m_lip.m_expect_inline_body= false;
 
   /* Not system_charset_info, which would replace 4 byte characters with '?' */
   if (!text)
@@ -8442,7 +8507,8 @@ bool LEX::sp_body_external(THD *thd, const LEX_CSTRING *text, uint flags)
 
   if (!chistics.is_external())
   {
-    my_error(ER_WRONG_USAGE, MYF(0), "EXTERNAL NAME", "LANGUAGE SQL");
+    my_error(ER_WRONG_USAGE, MYF(0), is_inline ? "AS" : "EXTERNAL NAME",
+             "LANGUAGE SQL");
     return true;
   }
   if (sphead->m_handler->type() == SP_TYPE_FUNCTION)
@@ -8474,8 +8540,31 @@ bool LEX::sp_body_external(THD *thd, const LEX_CSTRING *text, uint flags)
   instr= new (thd->mem_root) sp_instr_external(sphead->instructions(), spcont,
                                                name, chistics.language,
                                                sphead->is_table_function() ?
-                                               1 : chistics.result_sets);
+                                               1 : chistics.result_sets,
+                                               is_inline);
   return instr == NULL || sphead->add_instr(instr);
+}
+
+
+/*
+  The code of an external routine, after AS: the whole $tag$ ... $tag$ as
+  the lexer read it, or a quoted string. compile() gets it without the
+  delimiters.
+*/
+
+bool LEX::sp_body_inline(THD *thd, const LEX_CSTRING &body,
+                         bool dollar_quoted, uint flags)
+{
+  LEX_CSTRING code= body;
+  if (dollar_quoted)
+  {
+    const char *tag_end= (const char *) memchr(body.str + 1, '$',
+                                               body.length - 1);
+    size_t tag_length= (size_t) (tag_end + 1 - body.str);
+    DBUG_ASSERT(body.length >= 2 * tag_length);
+    code= { body.str + tag_length, body.length - 2 * tag_length };
+  }
+  return sp_body_external(thd, &code, flags, true);
 }
 
 

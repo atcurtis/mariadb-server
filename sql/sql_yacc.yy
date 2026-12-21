@@ -461,6 +461,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  NCHAR_STRING                  /* LITERAL */
 %token  NUM                           /* LITERAL */
 %token  TEXT_STRING                   /* LITERAL */
+%token  DOLLAR_QUOTED_TEXT            /* LITERAL */
 %token  ULONGLONG_NUM                 /* LITERAL */
 
 
@@ -1366,7 +1367,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
         HINT_COMMENT opt_hint_comment
 
 %type <lex_str>
-        DECIMAL_NUM FLOAT_NUM NUM LONG_NUM
+        DECIMAL_NUM FLOAT_NUM NUM LONG_NUM DOLLAR_QUOTED_TEXT
         HEX_NUM HEX_STRING
         LEX_HOSTNAME ULONGLONG_NUM field_ident select_alias ident_or_text
         TEXT_STRING_sys TEXT_STRING_literal
@@ -3366,13 +3367,20 @@ sp_c_chistic:
           sp_chistic            { }
         | opt_not DETERMINISTIC_SYM { Lex->sp_chistics.detistic= ! $1; }
         | LANGUAGE_SYM ident
-          { Lex->sp_chistics.set_language($2); }
+          {
+            Lex->sp_chistics.set_language($2);
+            /* A body in $$ can follow, see sp_external_body */
+            if (Lex->sp_chistics.is_external())
+              YYLIP->m_expect_inline_body= true;
+          }
         | DYNAMIC_RESULT_SETS_SYM ulong_num
           { Lex->sp_chistics.result_sets= (uint) MY_MIN($2, UINT_MAX32); }
         ;
 
 /*
-  The body of a routine in a language which is provided by a plugin.
+  The body of a routine in a language which is provided by a plugin: the
+  name of something the plugin finds, or code it compiles, after AS in $$ or
+  in quotes. The lexer reads $$ ... $$ as one token only after LANGUAGE.
   In Oracle mode NAME after EXTERNAL could also be the name of the routine,
   which can follow the body. That is a shift/reduce conflict, and the shift
   is right.
@@ -3387,6 +3395,16 @@ sp_external_body:
           opt_sp_external_parameter_style opt_sp_external_flags
           {
             if (unlikely(Lex->sp_body_external(thd, &$3, $5)))
+              MYSQL_YYABORT;
+          }
+        | AS DOLLAR_QUOTED_TEXT opt_sp_external_flags
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, true, $3)))
+              MYSQL_YYABORT;
+          }
+        | AS TEXT_STRING opt_sp_external_flags
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, false, $3)))
               MYSQL_YYABORT;
           }
         ;
