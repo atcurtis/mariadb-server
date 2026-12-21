@@ -34,6 +34,7 @@
 #include "transaction.h"
 #include "lock.h"                               // lock_object_name
 #include "sql_select.h"  // Virtual_tmp_table
+#include "sql_type_json.h"
 
 #include <my_user.h>
 #include "mysql/psi/mysql_sp.h"
@@ -1213,6 +1214,17 @@ void sp_head::sp_returns_type(THD *thd, String &result) const
   if (m_return_field_def.is_table_rowtype_ref())
   {
     sp_returns_rowtype_of(thd, result, *m_return_field_def.table_rowtype_ref());
+    return;
+  }
+
+  /*
+    JSON, not the LONGTEXT which stores it, so mysql.proc and SHOW CREATE
+    keep the type as it was declared, as they do for the parameters.
+  */
+  if (Type_handler_json_common::is_json_type_handler(
+        m_return_field_def.type_handler()))
+  {
+    result.append(STRING_WITH_LEN("json"));
     return;
   }
 
