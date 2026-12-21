@@ -327,6 +327,14 @@ struct st_mysql_psmlanguage
   int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
                  const char *body, size_t body_length,
                  const struct st_mysql_psm_param *params, int param_count);
+  /*
+    Can be NULL: the language is called by the name of the plugin. Otherwise
+    LANGUAGE with this name, without regard to case, finds this plugin
+    when no plugin has that name, so one language can have more than one
+    implementation, a plugin of its own each. If more than one is
+    installed, one of them is used.
+  */
+  const char *language;
 };
 
 #endif

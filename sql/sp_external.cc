@@ -69,6 +69,27 @@ bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics)
 
 static bool psm_open_session(THD *thd, plugin_ref plugin);
 
+struct psm_language_by_name
+{
+  const LEX_CSTRING *name;
+  plugin_ref plugin;
+};
+
+static my_bool psm_find_language(THD *thd, plugin_ref plugin, void *arg)
+{
+  psm_language_by_name *find= (psm_language_by_name *) arg;
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  if (!descriptor->language ||
+      !Lex_ident_plugin(*find->name).streq(
+        Lex_cstring_strlen(descriptor->language)))
+    return FALSE;
+  find->plugin= my_plugin_lock(thd, plugin);
+  return find->plugin != NULL;
+}
+
+/* A plugin of that name, or else a plugin which says it is that language */
+
 static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 {
   plugin_ref plugin= my_plugin_lock_by_name(thd, name, MariaDB_PSM_PLUGIN);
@@ -76,6 +97,12 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
   {
     plugin_unlock(thd, plugin);
     plugin= NULL;
+  }
+  if (!plugin)
+  {
+    psm_language_by_name find= { name, NULL };
+    plugin_foreach(thd, psm_find_language, MariaDB_PSM_PLUGIN, &find);
+    plugin= find.plugin;
   }
   if (!plugin)
     my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), name->str);

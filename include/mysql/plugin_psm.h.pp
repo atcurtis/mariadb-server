@@ -842,4 +842,5 @@ struct st_mysql_psmlanguage
   int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
                  const char *body, size_t body_length,
                  const struct st_mysql_psm_param *params, int param_count);
+  const char *language;
 };

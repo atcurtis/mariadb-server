@@ -1022,7 +1022,8 @@ static struct st_mysql_psmlanguage perl_udf_descriptor=
   perl_udf_execute,
   perl_udf_close_session,
   perl_udf_sql_hook,
-  perl_udf_compile
+  perl_udf_compile,
+  NULL
 };
 
 

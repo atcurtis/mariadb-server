@@ -1192,7 +1192,8 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
   simple_psm_execute,               /* execute function */
   NULL,                             /* close session function */
   NULL,
-  simple_psm_compile                /* compile function */
+  simple_psm_compile,               /* compile function */
+  NULL                              /* language: the plugin's name */
 };
 
 /*
@@ -1207,7 +1208,50 @@ static struct st_mysql_psmlanguage session_psm_descriptor=
   session_psm_execute,              /* execute function */
   session_psm_close,                /* close session function */
   NULL,
-  NULL                              /* compile function */
+  NULL,                             /* compile function */
+  NULL                              /* language: the plugin's name */
+};
+
+/*
+  A plugin which says it is the language Deep_Session: it is found by that
+  name only while no plugin is named Deep_Session. It has one routine,
+  alias, which says which plugin runs it.
+*/
+
+static int alias_psm_find(MYSQL_THD thd __attribute__((unused)),
+                          MYSQL_PSM_ROUTINE *handle,
+                          const char *name, size_t name_length)
+{
+  if (name_length != 5 || strncasecmp(name, "alias", 5))
+  {
+    my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                    "Deep_Alias has no routine %.*s", MYF(0),
+                    (int) name_length, name);
+    return -1;
+  }
+  if (!(*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
+    return -1;
+  return 0;
+}
+
+
+static int alias_psm_execute(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                             MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_string(context, -1, "Deep_Alias", 10, NULL);
+}
+
+
+static struct st_mysql_psmlanguage alias_psm_descriptor=
+{
+  MariaDB_PSM_INTERFACE_VERSION,
+  alias_psm_find,
+  simple_psm_release,
+  alias_psm_execute,
+  NULL,
+  NULL,
+  NULL,
+  "Deep_Session"
 };
 
 /*
@@ -1278,6 +1322,21 @@ maria_declare_plugin(psm_example)
   0x0001,
   session_status,
   session_variables,
+  "0.1",
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
+},
+{
+  MariaDB_PSM_PLUGIN,
+  &alias_psm_descriptor,
+  "Deep_Alias",
+  "Antony T Curtis",
+  "PSM Language Demo found by the name of its language",
+  PLUGIN_LICENSE_GPL,
+  simple_psm_plugin_init,
+  simple_psm_plugin_deinit,
+  0x0001,
+  NULL,
+  NULL,
   "0.1",
   MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 }

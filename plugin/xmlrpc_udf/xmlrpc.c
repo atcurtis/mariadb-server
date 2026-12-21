@@ -1515,7 +1515,8 @@ static struct st_mysql_psmlanguage xmlrpc_plugin_descriptor=
   xmlrpc_plugin_execute,                /* execute function */
   NULL,                                 /* close session function */
   NULL,
-  NULL                                  /* compile function */
+  NULL,                                 /* compile function */
+  NULL                                  /* language: the plugin's name */
 };
 
 
