@@ -524,7 +524,7 @@ DECLARE_MYSQL_THDVAR_SIMPLE(name, double) = { \
   #name, comment, check, update, -1, def, min, max, blk, NULL }
 
 #define MYSQL_THDVAR_OPAQUE(name, type) \
-DECLARE_MYSQL_THDVAR_BASIC(name, __typeof__ (type *)) = { \
+DECLARE_MYSQL_THDVAR_BASIC(name, type *) = { \
   PLUGIN_VAR_OPAQUE | PLUGIN_VAR_THDLOCAL | PLUGIN_VAR_NOSYSVAR | PLUGIN_VAR_NOCMDOPT, \
   #name, NULL, NULL, NULL, -1, NULL, NULL }
 
