@@ -1,0 +1,147 @@
+--source include/have_psmjavascript_plugin.inc
+
+--echo #
+--echo # Routines and blocks in JavaScript
+--echo #
+
+CREATE FUNCTION js_pow(a INT, b INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ let x = Math.pow(a, b); return x; $$;
+SELECT js_pow(2, 3);
+
+--echo # OUT and INOUT are set by assigning to them
+CREATE PROCEDURE js_out(IN a INT, OUT b INT, INOUT c TEXT) LANGUAGE JAVASCRIPT
+AS $$ b = a * 2; c = c + '!'; return; $$;
+SET @c= 'hi';
+CALL js_out(21, @b, @c);
+SELECT @b, @c;
+CREATE PROCEDURE js_null(OUT b INT) LANGUAGE JAVASCRIPT AS $$ $$;
+CALL js_null(@b);
+SELECT @b;
+
+--echo # await in the code
+CREATE FUNCTION js_await() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ let v = await new Promise(r => r(5)); return v; $$;
+SELECT js_await();
+--echo # A promise left running ends before the call does
+CREATE FUNCTION js_later() RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
+  globalThis.t = 'before';
+  Promise.resolve().then(() => { globalThis.t += ', later'; });
+  return t;
+$$;
+SELECT js_later();
+CREATE FUNCTION js_never() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ await new Promise(() => {}); return 1; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_never();
+
+--echo # Errors at CREATE: syntax, with the line in the code, and names
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$
+let a = 1;
+return a $ 2;
+$$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 } $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$ import x from 'y'; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_kw(let INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_kw(`await` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_kw(`a-b` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_kw(`a){}; (function(b` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_rs(mariadb INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION js_rs(console INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+CREATE FUNCTION js_ext() RETURNS INT LANGUAGE JAVASCRIPT EXTERNAL NAME 'x';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_ext();
+DROP FUNCTION js_ext;
+
+--echo # Errors when it runs
+CREATE FUNCTION js_throw() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ throw new TypeError('no') $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_throw();
+CREATE FUNCTION js_throw2() RETURNS INT LANGUAGE JAVASCRIPT AS $$ throw 42 $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_throw2();
+CREATE FUNCTION js_strict() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ undeclared = 1; return 1 $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_strict();
+CREATE FUNCTION js_this() RETURNS TEXT LANGUAGE JAVASCRIPT
+AS $$ return typeof this; $$;
+SELECT js_this();
+
+--echo # What the prelude makes can not be changed
+CREATE FUNCTION js_freeze() RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
+  let r = [];
+  for (const f of [() => { mariadb.x = 1; }, () => { console.log = null; },
+                   () => { mariadb = 1; }, () => { console.log.x = 1; },
+                   () => { delete globalThis.console; }])
+    try { f(); r.push('changed'); } catch (e) { r.push(e.name); }
+  return r.join(' ');
+$$;
+SELECT js_freeze();
+
+--echo # The console writes into the error log
+CREATE FUNCTION js_log() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ console.log('hello', 1, {a: [2]}); console.warn('careful'); console.error('oops'); console.clear(); return 1 $$;
+SELECT js_log();
+--let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err
+--let SEARCH_PATTERN= \[Note\] .*JavaScript: [0-9]+ test.js_log: hello 1 \{"a":\[2\]\}
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= \[Warning\] .*JavaScript: [0-9]+ test.js_log: careful
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= \[ERROR\] .*JavaScript: [0-9]+ test.js_log: oops
+--source include/search_pattern_in_file.inc
+--echo # with the stack of an error which is not caught
+--let SEARCH_PATTERN= \[ERROR\] .*JavaScript: [0-9]+ test.js_throw: Uncaught TypeError: no
+--source include/search_pattern_in_file.inc
+
+--echo # Globals last for the statement
+CREATE FUNCTION js_glob(n INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ globalThis.k = (globalThis.k || 0) + 1; return globalThis.k; $$;
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1), (2), (3);
+SELECT a, js_glob(a) FROM t1 ORDER BY a;
+SELECT js_glob(1);
+DROP TABLE t1;
+
+--echo # Text in other character sets
+# The view protocol makes its view on a connection of latin1
+--disable_view_protocol
+SET NAMES utf8mb4;
+CREATE FUNCTION js_rev(s TEXT CHARACTER SET latin1,
+                       u TEXT CHARACTER SET utf8mb4) RETURNS TEXT CHARACTER SET utf8mb4
+LANGUAGE JAVASCRIPT AS $$ return [...s].reverse().join('') + ' ' + [...u].reverse().join(''); $$;
+SELECT js_rev('añb', 'x😀ñ');
+CREATE FUNCTION `fñ`(`ñ` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return ñ + 1; $$;
+SELECT `fñ`(1);
+DROP FUNCTION `fñ`;
+SET NAMES latin1;
+--enable_view_protocol
+
+--echo # A block
+BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = 41) AS $$ return; $$ END;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = 41) AS $$ throw new Error('in a block ' + n) $$ END;
+
+DROP FUNCTION js_pow;
+DROP PROCEDURE js_out;
+DROP PROCEDURE js_null;
+DROP FUNCTION js_await;
+DROP FUNCTION js_later;
+DROP FUNCTION js_never;
+DROP FUNCTION js_throw;
+DROP FUNCTION js_throw2;
+DROP FUNCTION js_strict;
+DROP FUNCTION js_this;
+DROP FUNCTION js_freeze;
+DROP FUNCTION js_log;
+DROP FUNCTION js_glob;
+DROP FUNCTION js_rev;

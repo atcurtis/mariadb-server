@@ -1,0 +1,152 @@
+#
+# Routines and blocks in JavaScript
+#
+CREATE FUNCTION js_pow(a INT, b INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ let x = Math.pow(a, b); return x; $$;
+SELECT js_pow(2, 3);
+js_pow(2, 3)
+8
+# OUT and INOUT are set by assigning to them
+CREATE PROCEDURE js_out(IN a INT, OUT b INT, INOUT c TEXT) LANGUAGE JAVASCRIPT
+AS $$ b = a * 2; c = c + '!'; return; $$;
+SET @c= 'hi';
+CALL js_out(21, @b, @c);
+SELECT @b, @c;
+@b	@c
+42	hi!
+CREATE PROCEDURE js_null(OUT b INT) LANGUAGE JAVASCRIPT AS $$ $$;
+CALL js_null(@b);
+SELECT @b;
+@b
+NULL
+# await in the code
+CREATE FUNCTION js_await() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ let v = await new Promise(r => r(5)); return v; $$;
+SELECT js_await();
+js_await()
+5
+# A promise left running ends before the call does
+CREATE FUNCTION js_later() RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
+globalThis.t = 'before';
+Promise.resolve().then(() => { globalThis.t += ', later'; });
+return t;
+$$;
+SELECT js_later();
+js_later()
+before
+CREATE FUNCTION js_never() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ await new Promise(() => {}); return 1; $$;
+SELECT js_never();
+ERROR HY000: JavaScript: the code waits for a promise which is never settled
+# Errors at CREATE: syntax, with the line in the code, and names
+CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$
+let a = 1;
+return a $ 2;
+$$;
+ERROR HY000: JavaScript: SyntaxError: expecting ';' at line 3
+CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 } $$;
+ERROR HY000: JavaScript: SyntaxError: expecting ')' at the end of the code
+CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$ import x from 'y'; $$;
+ERROR HY000: JavaScript: SyntaxError: expecting '(' at line 1
+CREATE FUNCTION js_kw(let INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+ERROR HY000: JavaScript: the parameter `let` can not be a variable of JavaScript
+CREATE FUNCTION js_kw(`await` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+ERROR HY000: JavaScript: the parameter `await` can not be a variable of JavaScript
+CREATE FUNCTION js_kw(`a-b` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+ERROR HY000: JavaScript: the parameter `a-b` can not be a variable of JavaScript
+CREATE FUNCTION js_kw(`a){}; (function(b` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+ERROR HY000: JavaScript: the parameter `a){}; (function(b` can not be a variable of JavaScript
+CREATE FUNCTION js_rs(mariadb INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+ERROR HY000: JavaScript: the parameter `mariadb` can not be a variable of JavaScript
+CREATE FUNCTION js_rs(console INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+ERROR HY000: JavaScript: the parameter `console` can not be a variable of JavaScript
+CREATE FUNCTION js_ext() RETURNS INT LANGUAGE JAVASCRIPT EXTERNAL NAME 'x';
+SELECT js_ext();
+ERROR HY000: JavaScript: a routine has its code after AS, not an EXTERNAL NAME
+DROP FUNCTION js_ext;
+# Errors when it runs
+CREATE FUNCTION js_throw() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ throw new TypeError('no') $$;
+SELECT js_throw();
+ERROR HY000: JavaScript: TypeError: no
+CREATE FUNCTION js_throw2() RETURNS INT LANGUAGE JAVASCRIPT AS $$ throw 42 $$;
+SELECT js_throw2();
+ERROR HY000: JavaScript: uncaught exception: 42
+CREATE FUNCTION js_strict() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ undeclared = 1; return 1 $$;
+SELECT js_strict();
+ERROR HY000: JavaScript: ReferenceError: 'undeclared' is not defined
+CREATE FUNCTION js_this() RETURNS TEXT LANGUAGE JAVASCRIPT
+AS $$ return typeof this; $$;
+SELECT js_this();
+js_this()
+undefined
+# What the prelude makes can not be changed
+CREATE FUNCTION js_freeze() RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
+let r = [];
+for (const f of [() => { mariadb.x = 1; }, () => { console.log = null; },
+() => { mariadb = 1; }, () => { console.log.x = 1; },
+() => { delete globalThis.console; }])
+try { f(); r.push('changed'); } catch (e) { r.push(e.name); }
+return r.join(' ');
+$$;
+SELECT js_freeze();
+js_freeze()
+TypeError TypeError TypeError TypeError TypeError
+# The console writes into the error log
+CREATE FUNCTION js_log() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ console.log('hello', 1, {a: [2]}); console.warn('careful'); console.error('oops'); console.clear(); return 1 $$;
+SELECT js_log();
+js_log()
+1
+FOUND 1 /\[Note\] .*JavaScript: [0-9]+ test.js_log: hello 1 \{"a":\[2\]\}/ in mysqld.1.err
+FOUND 1 /\[Warning\] .*JavaScript: [0-9]+ test.js_log: careful/ in mysqld.1.err
+FOUND 1 /\[ERROR\] .*JavaScript: [0-9]+ test.js_log: oops/ in mysqld.1.err
+# with the stack of an error which is not caught
+FOUND 1 /\[ERROR\] .*JavaScript: [0-9]+ test.js_throw: Uncaught TypeError: no/ in mysqld.1.err
+# Globals last for the statement
+CREATE FUNCTION js_glob(n INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ globalThis.k = (globalThis.k || 0) + 1; return globalThis.k; $$;
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1), (2), (3);
+SELECT a, js_glob(a) FROM t1 ORDER BY a;
+a	js_glob(a)
+1	1
+2	2
+3	3
+SELECT js_glob(1);
+js_glob(1)
+1
+DROP TABLE t1;
+# Text in other character sets
+SET NAMES utf8mb4;
+CREATE FUNCTION js_rev(s TEXT CHARACTER SET latin1,
+u TEXT CHARACTER SET utf8mb4) RETURNS TEXT CHARACTER SET utf8mb4
+LANGUAGE JAVASCRIPT AS $$ return [...s].reverse().join('') + ' ' + [...u].reverse().join(''); $$;
+SELECT js_rev('añb', 'x😀ñ');
+js_rev('añb', 'x?ñ')
+bña ñ😀x
+CREATE FUNCTION `fñ`(`ñ` INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return ñ + 1; $$;
+SELECT `fñ`(1);
+`fñ`(1)
+2
+DROP FUNCTION `fñ`;
+SET NAMES latin1;
+# A block
+BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = 41) AS $$ return; $$ END;
+BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = 41) AS $$ throw new Error('in a block ' + n) $$ END;
+ERROR HY000: JavaScript: Error: in a block 41
+DROP FUNCTION js_pow;
+DROP PROCEDURE js_out;
+DROP PROCEDURE js_null;
+DROP FUNCTION js_await;
+DROP FUNCTION js_later;
+DROP FUNCTION js_never;
+DROP FUNCTION js_throw;
+DROP FUNCTION js_throw2;
+DROP FUNCTION js_strict;
+DROP FUNCTION js_this;
+DROP FUNCTION js_freeze;
+DROP FUNCTION js_log;
+DROP FUNCTION js_glob;
+DROP FUNCTION js_rev;

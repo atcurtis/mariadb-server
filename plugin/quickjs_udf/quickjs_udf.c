@@ -1,0 +1,927 @@
+/*
+  Copyright (c) 2007-2026 Antony T Curtis
+
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; version 2 of the License.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program; if not, write to the Free Software
+  Foundation, Inc., 31 Milk Street, # 960789, Boston, MA 02196 USA
+*/
+
+/*
+  The plugin QuickJS: the language JavaScript, on QuickJS. The plugin has
+  the name of the engine and gives the language's, so another engine can be
+  a plugin for JavaScript too.
+
+  A session has one runtime, made at its first routine and freed in
+  close_session(). Each compiled routine, a handle, has a context of its
+  own in that runtime, with the prelude's objects in it. A handle lasts as
+  long as the server keeps it, the statement of the client, so the globals
+  of a routine are shared by its calls in that statement and no longer.
+*/
+
+#include "quickjs_udf.h"
+#include <my_sys.h>
+#include <m_ctype.h>
+#include <mysql_com.h>
+#include <mysqld_error.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "prelude.h"
+
+/* The stack the server keeps for itself below the routine's */
+#define STACK_MARGIN (64 * 1024)
+
+/* Integers JavaScript's Number holds exactly */
+#define MAX_SAFE_INTEGER 9007199254740991LL
+
+enum js_log_level { LOG_NOTE, LOG_WARNING, LOG_ERROR };
+
+/* The prelude compiled once, read into each new context */
+static uint8_t *prelude_bytecode;
+static size_t prelude_size;
+
+
+static MYSQL_THDVAR_ULONGLONG(memory_limit, PLUGIN_VAR_RQCMDARG,
+  "The most memory, in bytes, the JavaScript routines of a session may "
+  "use together, 0 for no limit",
+  NULL, NULL, 64ULL << 20, 0, ULONGLONG_MAX, 1);
+
+static MYSQL_THDVAR_ULONGLONG(stack_size, PLUGIN_VAR_RQCMDARG,
+  "The most stack, in bytes, JavaScript may use; never more than the "
+  "server's thread stack leaves",
+  NULL, NULL, 1ULL << 20, 16 * 1024, ULONGLONG_MAX, 1024);
+
+static MYSQL_THDVAR_OPAQUE(session, struct js_session);
+
+
+static struct js_session *session_of(JSContext *ctx)
+{
+  return (struct js_session *) JS_GetRuntimeOpaque(JS_GetRuntime(ctx));
+}
+
+
+MYSQL_PSM_CONTEXT js_current(JSContext *ctx)
+{
+  return session_of(ctx)->context;
+}
+
+
+static int report(const char *message)
+{
+  my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND, "JavaScript: %s", MYF(0),
+                  message);
+  return -1;
+}
+
+
+/* One entry in the server's error log, for the console */
+static void js_log(struct js_session *session, enum js_log_level level,
+                   const char *text, size_t length)
+{
+  static const myf flags[]= { ME_NOTE, ME_WARNING, 0 };
+  MYSQL_PSM_CONTEXT context= session->context;
+  const char *name= context ? context->routine_name : "";
+
+  /* The log adds the end of the line */
+  while (length && (text[length - 1] == '\n' || text[length - 1] == '\r'))
+    length--;
+  my_printf_error(ER_UNKNOWN_ERROR, "JavaScript: %llu%s%s: %.*s",
+                  MYF(ME_ERROR_LOG_ONLY | flags[level]),
+                  context ? context->connection_id : 0ULL,
+                  *name ? " " : "", name, (int) length, text);
+}
+
+
+/* A property as a string, NULL if there is none; free with JS_FreeCString */
+static const char *property_text(JSContext *ctx, JSValueConst object,
+                                 const char *name)
+{
+  JSValue value= JS_GetPropertyStr(ctx, object, name);
+  const char *text= NULL;
+  if (JS_IsException(value))
+    JS_FreeValue(ctx, JS_GetException(ctx));
+  else if (!JS_IsUndefined(value) && !JS_IsNull(value) &&
+           !(text= JS_ToCString(ctx, value)))
+    JS_FreeValue(ctx, JS_GetException(ctx));
+  JS_FreeValue(ctx, value);
+  return text;
+}
+
+
+/*
+  An error at CREATE gives the line in the code, which is the line in what
+  is compiled: the wrapper adds nothing before the code's first line.
+*/
+static void report_exception(JSContext *ctx, JSValue exception,
+                             int compiling, int code_lines)
+{
+  struct js_session *session= session_of(ctx);
+
+  /* The server reports a KILL itself, and the interruption is its doing */
+  if (thd_kill_level(session->thd) != THD_IS_NOT_KILLED)
+  {
+    JS_FreeValue(ctx, exception);
+    return;
+  }
+
+  if (JS_IsError(ctx, exception))
+  {
+    const char *name= property_text(ctx, exception, "name");
+    const char *message= property_text(ctx, exception, "message");
+    int line= 0;
+
+    if (compiling && name && !strcmp(name, "SyntaxError"))
+    {
+      JSValue value= JS_GetPropertyStr(ctx, exception, "lineNumber");
+      if (JS_IsNumber(value) && JS_ToInt32(ctx, &line, value))
+        line= 0;
+      JS_FreeValue(ctx, value);
+    }
+    if (line > code_lines)
+      my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                      "JavaScript: %s: %s at the end of the code", MYF(0),
+                      name, message ? message : "");
+    else if (line > 0)
+      my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                      "JavaScript: %s: %s at line %d", MYF(0),
+                      name ? name : "Error", message ? message : "", line);
+    else
+      my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                      "JavaScript: %s: %s", MYF(0),
+                      name ? name : "Error", message ? message : "");
+    if (!compiling)
+    {
+      const char *stack= property_text(ctx, exception, "stack");
+      if (stack && *stack)
+      {
+        char text[MYSQL_ERRMSG_SIZE];
+        int length= snprintf(text, sizeof(text), "Uncaught %s: %s\n%s",
+                             name ? name : "Error", message ? message : "",
+                             stack);
+        js_log(session, LOG_ERROR, text,
+               length < (int) sizeof(text) ? (size_t) length :
+                                             sizeof(text) - 1);
+      }
+      JS_FreeCString(ctx, stack);
+    }
+    JS_FreeCString(ctx, name);
+    JS_FreeCString(ctx, message);
+  }
+  else
+  {
+    const char *text= JS_ToCString(ctx, exception);
+    if (!text)
+      JS_FreeValue(ctx, JS_GetException(ctx));
+    my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                    "JavaScript: uncaught exception: %s", MYF(0),
+                    text ? text : "a value without a text");
+    JS_FreeCString(ctx, text);
+  }
+  JS_FreeValue(ctx, exception);
+}
+
+
+void js_report(JSContext *ctx, MYSQL_PSM_CONTEXT context
+                 __attribute__((unused)),
+               JSValue exception)
+{
+  report_exception(ctx, exception, 0, 0);
+}
+
+
+/* The native functions of the prelude */
+
+/* log(level, text) */
+static JSValue native_log(JSContext *ctx,
+                          JSValueConst this_val __attribute__((unused)),
+                          int argc, JSValueConst *argv)
+{
+  int level;
+  size_t length;
+  const char *text;
+
+  if (argc < 2 || JS_ToInt32(ctx, &level, argv[0]))
+    return JS_EXCEPTION;
+  if (level < LOG_NOTE || level > LOG_ERROR)
+    level= LOG_ERROR;
+  if (!(text= JS_ToCStringLen(ctx, &length, argv[1])))
+    return JS_EXCEPTION;
+  js_log(session_of(ctx), (enum js_log_level) level, text, length);
+  JS_FreeCString(ctx, text);
+  return JS_UNDEFINED;
+}
+
+static const JSCFunctionListEntry natives[]=
+{
+  JS_CFUNC_DEF("log", 2, native_log)
+};
+
+
+/* A new context with the prelude run in it; NULL with the error reported */
+static JSContext *new_context(struct js_session *session)
+{
+  JSContext *ctx= JS_NewContext(session->rt);
+  JSValue function, prelude, native, result;
+
+  if (!ctx)
+  {
+    report("out of memory");
+    return NULL;
+  }
+  function= JS_ReadObject(ctx, prelude_bytecode, prelude_size,
+                          JS_READ_OBJ_BYTECODE);
+  if (JS_IsException(function))
+    goto err;
+  prelude= JS_EvalFunction(ctx, function);
+  if (JS_IsException(prelude))
+    goto err;
+  native= JS_NewObject(ctx);
+  if (JS_IsException(native))
+  {
+    JS_FreeValue(ctx, prelude);
+    goto err;
+  }
+  JS_SetPropertyFunctionList(ctx, native, natives,
+                             (int) (sizeof(natives) / sizeof(natives[0])));
+  result= JS_Call(ctx, prelude, JS_UNDEFINED, 1, (JSValueConst *) &native);
+  JS_FreeValue(ctx, native);
+  JS_FreeValue(ctx, prelude);
+  if (JS_IsException(result))
+    goto err;
+  JS_FreeValue(ctx, result);
+  return ctx;
+
+err:
+  report_exception(ctx, JS_GetException(ctx), 0, 0);
+  JS_FreeContext(ctx);
+  return NULL;
+}
+
+
+static int interrupt(JSRuntime *rt __attribute__((unused)), void *opaque)
+{
+  struct js_session *session= (struct js_session *) opaque;
+  return thd_kill_level(session->thd) != THD_IS_NOT_KILLED;
+}
+
+
+static struct js_session *get_session(MYSQL_THD thd)
+{
+  struct js_session *session= THDVAR(thd, session);
+
+  if (session)
+    return session;
+  if (!(session= (struct js_session *) calloc(1, sizeof(*session))) ||
+      !(session->rt= JS_NewRuntime()))
+  {
+    free(session);
+    report("out of memory");
+    return NULL;
+  }
+  session->thd= thd;
+  JS_SetRuntimeOpaque(session->rt, session);
+  JS_SetInterruptHandler(session->rt, interrupt, session);
+  THDVAR(thd, session)= session;
+  return session;
+}
+
+
+/*
+  The stack JavaScript may use from here, as the variable says but less if
+  the thread has less left.
+*/
+static size_t stack_size(MYSQL_THD thd)
+{
+  size_t wanted= (size_t) THDVAR(thd, stack_size);
+#ifdef __GLIBC__
+  pthread_attr_t attr;
+  void *low;
+  size_t size;
+  char here;
+
+  if (!pthread_getattr_np(pthread_self(), &attr))
+  {
+    if (!pthread_attr_getstack(&attr, &low, &size) && &here > (char *) low)
+    {
+      size_t left= (size_t) (&here - (char *) low);
+      left= left > STACK_MARGIN ? left - STACK_MARGIN : 1;
+      if (wanted > left)
+        wanted= left;
+    }
+    pthread_attr_destroy(&attr);
+  }
+#endif
+  return wanted;
+}
+
+
+/*
+  Around compile() and execute(). The outermost one sets the limits: the
+  thread can be another than at the last statement, and the variables can
+  have changed. An inner one shares the stack of the outer.
+*/
+static void enter(struct js_session *session, MYSQL_PSM_CONTEXT context,
+                  MYSQL_PSM_CONTEXT *outer)
+{
+  *outer= session->context;
+  session->context= context;
+  if (!session->depth++)
+  {
+    unsigned long long limit= THDVAR(session->thd, memory_limit);
+    JS_SetMemoryLimit(session->rt, limit ? (size_t) limit : (size_t) -1);
+    JS_UpdateStackTop(session->rt);
+    JS_SetMaxStackSize(session->rt, stack_size(session->thd));
+  }
+}
+
+static void leave(struct js_session *session, MYSQL_PSM_CONTEXT outer)
+{
+  session->depth--;
+  session->context= outer;
+}
+
+
+static void free_routine(MYSQL_PSM_ROUTINE routine)
+{
+  if (routine->ctx)
+  {
+    JS_FreeValue(routine->ctx, routine->function);
+    JS_FreeContext(routine->ctx);
+    /* What the context had in cycles is not freed by counting */
+    JS_RunGC(routine->session->rt);
+  }
+  free(routine->out_params);
+  free(routine->unsigned_params);
+  free(routine);
+}
+
+
+/*
+  A parameter is a variable of JavaScript by its name. Characters of ASCII
+  other than letters, digits, _ and $ can not be in a name, so a name can
+  not end the parameter list early; whether the rest makes a name, and not
+  a reserved word, QuickJS tells.
+*/
+static int check_name(JSContext *ctx, const struct st_mysql_psm_param *param)
+{
+  static const char prefix[]= "(async function (", suffix[]= ") { })";
+  char *source;
+  size_t i, length;
+  JSValue result;
+
+  for (i= 0; i < param->name_length; i++)
+  {
+    unsigned char c= (unsigned char) param->name[i];
+    if (c < 0x80 && !(c == '_' || c == '$' || (c >= '0' && c <= '9') ||
+                      (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+      break;
+  }
+  if (param->name_length && i == param->name_length &&
+      !(param->name_length == 7 && !memcmp(param->name, "mariadb", 7)) &&
+      !(param->name_length == 7 && !memcmp(param->name, "console", 7)))
+  {
+    length= sizeof(prefix) - 1 + param->name_length + sizeof(suffix) - 1;
+    if (!(source= (char *) malloc(length + 1)))
+      return report("out of memory");
+    memcpy(source, prefix, sizeof(prefix) - 1);
+    memcpy(source + sizeof(prefix) - 1, param->name, param->name_length);
+    memcpy(source + sizeof(prefix) - 1 + param->name_length, suffix,
+           sizeof(suffix));
+    result= JS_Eval(ctx, source, length, "AS",
+                    JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_STRICT |
+                    JS_EVAL_FLAG_COMPILE_ONLY);
+    free(source);
+    if (!JS_IsException(result))
+    {
+      JS_FreeValue(ctx, result);
+      return 0;
+    }
+    JS_FreeValue(ctx, JS_GetException(ctx));
+  }
+  my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                  "JavaScript: the parameter `%.*s` can not be a variable "
+                  "of JavaScript", MYF(0),
+                  (int) param->name_length, param->name);
+  return -1;
+}
+
+
+static int code_lines(const char *body, size_t length)
+{
+  int lines= 1;
+  while (length--)
+    lines+= *body++ == '\n';
+  return lines;
+}
+
+
+static void append(char **pos, const char *text, size_t length)
+{
+  memcpy(*pos, text, length);
+  *pos+= length;
+}
+
+
+/*
+  The code is the body of an async function, called by one which has the
+  parameters as its own and returns the result with the OUT and INOUT
+  values:
+
+    (async function (a, b, c) { return [await (async function () {BODY
+    })(), b, c]; })
+
+  all of the head on the code's first line.
+*/
+static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
+                      const char *body, size_t body_length,
+                      const struct st_mysql_psm_param *params,
+                      int param_count)
+{
+  static const char head[]= "(async function (";
+  static const char head2[]= ") { return [await (async function () {";
+  static const char tail[]= "\n})()";
+  static const char tail2[]= "]; })";
+  struct js_session *session= get_session(thd);
+  MYSQL_PSM_ROUTINE routine;
+  MYSQL_PSM_CONTEXT outer;
+  JSValue compiled;
+  char *source= NULL, *pos;
+  size_t length;
+  int i, error= -1;
+
+  *phandle= NULL;
+  if (!session)
+    return ENOMEM;
+  if (!(routine= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(*routine))) ||
+      !(routine->out_params= (int *) calloc(param_count + 1, sizeof(int))) ||
+      !(routine->unsigned_params= (char *) calloc(param_count + 1, 1)))
+  {
+    if (routine)
+      free(routine->out_params);
+    free(routine);
+    return report("out of memory");
+  }
+  routine->session= session;
+  routine->function= JS_UNDEFINED;
+
+  length= sizeof(head) + sizeof(head2) + sizeof(tail) + sizeof(tail2) +
+          body_length;
+  for (i= 0; i < param_count; i++)
+  {
+    if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
+      continue;
+    routine->param_count= i + 1;
+    length+= 2 * (params[i].name_length + 2);
+  }
+
+  enter(session, session->context, &outer);
+  if (!(routine->ctx= new_context(session)))
+    goto end;
+
+  for (i= 0; i < routine->param_count; i++)
+    if (check_name(routine->ctx, &params[i]))
+      goto end;
+
+  if (!(source= pos= (char *) malloc(length + 1)))
+  {
+    report("out of memory");
+    goto end;
+  }
+  append(&pos, head, sizeof(head) - 1);
+  for (i= 0; i < routine->param_count; i++)
+  {
+    const char *type= params[i].type;
+    size_t type_length= params[i].type_length, j;
+
+    if (i)
+      append(&pos, ", ", 2);
+    append(&pos, params[i].name, params[i].name_length);
+    for (j= 0; j + 8 <= type_length; j++)
+      if (!strncasecmp(type + j, "unsigned", 8))
+        routine->unsigned_params[i]= 1;
+  }
+  append(&pos, head2, sizeof(head2) - 1);
+  append(&pos, body, body_length);
+  append(&pos, tail, sizeof(tail) - 1);
+  for (i= 0; i < routine->param_count; i++)
+  {
+    if (params[i].mode != MYSQL_PSM_PARAM_OUT &&
+        params[i].mode != MYSQL_PSM_PARAM_INOUT)
+      continue;
+    routine->out_params[routine->out_count++]= i;
+    append(&pos, ", ", 2);
+    append(&pos, params[i].name, params[i].name_length);
+  }
+  append(&pos, tail2, sizeof(tail2) - 1);
+  *pos= 0;
+
+  compiled= JS_Eval(routine->ctx, source, (size_t) (pos - source), "AS",
+                    JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_STRICT |
+                    JS_EVAL_FLAG_COMPILE_ONLY);
+  if (JS_IsException(compiled))
+  {
+    report_exception(routine->ctx, JS_GetException(routine->ctx), 1,
+                     code_lines(body, body_length));
+    goto end;
+  }
+  /* This only makes the function: the code runs when it is called */
+  routine->function= JS_EvalFunction(routine->ctx, compiled);
+  if (JS_IsException(routine->function))
+  {
+    routine->function= JS_UNDEFINED;
+    report_exception(routine->ctx, JS_GetException(routine->ctx), 1,
+                     code_lines(body, body_length));
+    goto end;
+  }
+  if (!JS_IsFunction(routine->ctx, routine->function))
+  {
+    report("the code is not the body of a function");
+    goto end;
+  }
+  error= 0;
+
+end:
+  free(source);
+  if (error)
+    free_routine(routine);
+  else
+    *phandle= routine;
+  leave(session, outer);
+  return error;
+}
+
+
+/* There is no EXTERNAL NAME for JavaScript, the code goes after AS */
+static int js_find(MYSQL_THD thd __attribute__((unused)),
+                   MYSQL_PSM_ROUTINE *phandle,
+                   const char *name __attribute__((unused)),
+                   size_t name_length __attribute__((unused)),
+                   const struct st_mysql_psm_param *params
+                     __attribute__((unused)),
+                   int param_count __attribute__((unused)))
+{
+  *phandle= NULL;
+  report("a routine has its code after AS, not an EXTERNAL NAME");
+  return ENOENT;
+}
+
+
+static int js_release(MYSQL_THD thd __attribute__((unused)),
+                      MYSQL_PSM_ROUTINE routine)
+{
+  free_routine(routine);
+  return 0;
+}
+
+
+/* A string of the server as a string of JavaScript, from its character set */
+static JSValue new_string(JSContext *ctx, const char *str, size_t length,
+                          const struct charset_info_st *cs)
+{
+  const uchar *pos= (const uchar *) str, *end= pos + length;
+  char *text, *to;
+  JSValue value;
+
+  if (!cs || !strncmp(cs->cs_name.str, "utf8", 4))
+    return JS_NewStringLen(ctx, str, length);
+  if (!(text= to= (char *) malloc(length / cs->mbminlen * 4 + 1)))
+    return JS_ThrowOutOfMemory(ctx);
+  while (pos < end)
+  {
+    my_wc_t wc;
+    int res= my_ci_mb_wc(cs, &wc, pos, end);
+    if (res > 0)
+      pos+= res;
+    else
+    {
+      wc= '?';
+      pos+= res < 0 && res > MY_CS_TOOSMALL ? -res : (int) cs->mbminlen;
+    }
+    if (wc < 0x80)
+      *to++= (char) wc;
+    else if (wc < 0x800)
+    {
+      *to++= (char) (0xC0 | (wc >> 6));
+      *to++= (char) (0x80 | (wc & 0x3F));
+    }
+    else if (wc < 0x10000)
+    {
+      *to++= (char) (0xE0 | (wc >> 12));
+      *to++= (char) (0x80 | ((wc >> 6) & 0x3F));
+      *to++= (char) (0x80 | (wc & 0x3F));
+    }
+    else
+    {
+      *to++= (char) (0xF0 | (wc >> 18));
+      *to++= (char) (0x80 | ((wc >> 12) & 0x3F));
+      *to++= (char) (0x80 | ((wc >> 6) & 0x3F));
+      *to++= (char) (0x80 | (wc & 0x3F));
+    }
+  }
+  value= JS_NewStringLen(ctx, text, (size_t) (to - text));
+  free(text);
+  return value;
+}
+
+
+/* An argument; JS_EXCEPTION for an error */
+static JSValue argument(JSContext *ctx, MYSQL_PSM_ROUTINE routine,
+                        MYSQL_PSM_CONTEXT context, int idx)
+{
+  int null= context->cb->val_null(context, idx);
+
+  if (null < 0)
+    return JS_EXCEPTION;
+  if (null)
+    return JS_NULL;
+  switch (context->cb->param_type(context, idx)) {
+  case MYSQL_TYPE_TINY:
+  case MYSQL_TYPE_SHORT:
+  case MYSQL_TYPE_INT24:
+  case MYSQL_TYPE_LONG:
+  case MYSQL_TYPE_LONGLONG:
+  case MYSQL_TYPE_YEAR:
+    {
+      long long nr= context->cb->val_integer(context, idx);
+      char text[24];
+      if (routine->unsigned_params[idx] && nr < 0)
+      {
+        snprintf(text, sizeof(text), "%llu", (unsigned long long) nr);
+        return JS_NewString(ctx, text);
+      }
+      if (nr > MAX_SAFE_INTEGER || nr < -MAX_SAFE_INTEGER)
+      {
+        snprintf(text, sizeof(text), "%lld", nr);
+        return JS_NewString(ctx, text);
+      }
+      return JS_NewInt64(ctx, nr);
+    }
+  case MYSQL_TYPE_FLOAT:
+  case MYSQL_TYPE_DOUBLE:
+    return JS_NewFloat64(ctx, context->cb->val_double(context, idx));
+  case -1:
+    return JS_EXCEPTION;
+  default:
+    {
+      const struct charset_info_st *cs;
+      size_t length;
+      const char *str= context->cb->val_string(context, idx, &length, &cs);
+      if (!str)
+        return JS_EXCEPTION;
+      return new_string(ctx, str, length, cs);
+    }
+  }
+}
+
+
+/* A value into a parameter or the result; non-zero with the error set */
+static int store(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
+                 JSValueConst value)
+{
+  int tag= JS_VALUE_GET_TAG(value), error;
+  const char *text;
+  size_t length;
+
+  if (JS_IsNull(value) || JS_IsUndefined(value))
+    return context->cb->store_null(context, idx);
+  if (JS_IsBool(value))
+    return context->cb->store_integer(context, idx, JS_ToBool(ctx, value), 0);
+  if (tag == JS_TAG_INT)
+    return context->cb->store_integer(context, idx, JS_VALUE_GET_INT(value),
+                                      0);
+  if (JS_TAG_IS_FLOAT64(tag))
+    return context->cb->store_double(context, idx,
+                                     JS_VALUE_GET_FLOAT64(value), -1);
+  if (!(text= JS_ToCStringLen(ctx, &length, value)))
+  {
+    report_exception(ctx, JS_GetException(ctx), 0, 0);
+    return -1;
+  }
+  error= context->cb->store_string(context, idx, text, length, NULL);
+  JS_FreeCString(ctx, text);
+  return error;
+}
+
+
+/*
+  Run the jobs until there are none: the promises the code leaves running
+  come to their end, before execute() returns. The first error is reported.
+*/
+static int run_jobs(struct js_session *session, int failed)
+{
+  for (;;)
+  {
+    JSContext *ctx;
+    int res= JS_ExecutePendingJob(session->rt, &ctx);
+    if (!res)
+      return failed;
+    if (res < 0)
+    {
+      if (failed)
+        JS_FreeValue(ctx, JS_GetException(ctx));
+      else
+        report_exception(ctx, JS_GetException(ctx), 0, 0);
+      failed= 1;
+    }
+  }
+}
+
+
+static int js_execute(MYSQL_PSM_ROUTINE routine, MYSQL_PSM_CONTEXT context)
+{
+  struct js_session *session= routine->session;
+  JSContext *ctx= routine->ctx;
+  JSValue *args, promise= JS_UNDEFINED, result= JS_UNDEFINED;
+  MYSQL_PSM_CONTEXT outer;
+  int i, argc= routine->param_count, failed= 0;
+
+  if (!(args= (JSValue *) calloc(argc + 1, sizeof(JSValue))))
+    return report("out of memory");
+  enter(session, context, &outer);
+
+  for (i= 0; i < argc; i++)
+  {
+    args[i]= argument(ctx, routine, context, i);
+    if (JS_IsException(args[i]))
+    {
+      /* An error of the server is set already */
+      if (JS_HasException(ctx))
+        report_exception(ctx, JS_GetException(ctx), 0, 0);
+      argc= i;
+      failed= 1;
+      goto end;
+    }
+  }
+
+  promise= JS_Call(ctx, routine->function, JS_UNDEFINED, argc,
+                   (JSValueConst *) args);
+  if (JS_IsException(promise))
+  {
+    promise= JS_UNDEFINED;
+    report_exception(ctx, JS_GetException(ctx), 0, 0);
+    failed= 1;
+  }
+  failed= run_jobs(session, failed);
+  if (failed)
+    goto end;
+
+  switch (JS_PromiseState(ctx, promise)) {
+  case JS_PROMISE_FULFILLED:
+    result= JS_PromiseResult(ctx, promise);
+    if (context->is_function)
+    {
+      JSValue value= JS_GetPropertyUint32(ctx, result, 0);
+      failed= store(ctx, context, -1, value) != 0;
+      JS_FreeValue(ctx, value);
+    }
+    for (i= 0; !failed && i < routine->out_count; i++)
+    {
+      JSValue value= JS_GetPropertyUint32(ctx, result, i + 1);
+      failed= store(ctx, context, routine->out_params[i], value) != 0;
+      JS_FreeValue(ctx, value);
+    }
+    break;
+  case JS_PROMISE_REJECTED:
+    report_exception(ctx, JS_PromiseResult(ctx, promise), 0, 0);
+    failed= 1;
+    break;
+  default:
+    report("the code waits for a promise which is never settled");
+    failed= 1;
+  }
+
+end:
+  for (i= 0; i < argc; i++)
+    JS_FreeValue(ctx, args[i]);
+  free(args);
+  JS_FreeValue(ctx, promise);
+  JS_FreeValue(ctx, result);
+  leave(session, outer);
+  return failed ? -1 : 0;
+}
+
+
+static void js_close_session(MYSQL_THD thd)
+{
+  struct js_session *session= THDVAR(thd, session);
+  if (session)
+  {
+    THDVAR(thd, session)= NULL;
+    JS_FreeRuntime(session->rt);
+    free(session);
+  }
+}
+
+
+/* The prelude is compiled once, in a runtime of its own */
+static int js_plugin_init(void *arg __attribute__((unused)))
+{
+  JSRuntime *rt= JS_NewRuntime();
+  JSContext *ctx= rt ? JS_NewContext(rt) : NULL;
+  JSValue compiled;
+  uint8_t *code;
+  size_t size;
+  int error= -1;
+
+  if (!ctx)
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "JavaScript: out of memory",
+                    MYF(0));
+    goto end;
+  }
+  compiled= JS_Eval(ctx, prelude_source, sizeof(prelude_source) - 1,
+                    "prelude.js", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_STRICT |
+                    JS_EVAL_FLAG_COMPILE_ONLY);
+  if (JS_IsException(compiled))
+  {
+    JSValue exception= JS_GetException(ctx);
+    const char *text= JS_ToCString(ctx, exception);
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "JavaScript: the prelude does not compile: %s", MYF(0),
+                    text ? text : "");
+    JS_FreeCString(ctx, text);
+    JS_FreeValue(ctx, exception);
+    goto end;
+  }
+  code= JS_WriteObject(ctx, &size, compiled, JS_WRITE_OBJ_BYTECODE);
+  JS_FreeValue(ctx, compiled);
+  if (code && (prelude_bytecode= (uint8_t *) malloc(size)))
+  {
+    memcpy(prelude_bytecode, code, size);
+    prelude_size= size;
+    error= 0;
+  }
+  else
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "JavaScript: out of memory",
+                    MYF(0));
+  js_free(ctx, code);
+
+end:
+  if (ctx)
+    JS_FreeContext(ctx);
+  if (rt)
+    JS_FreeRuntime(rt);
+  return error;
+}
+
+
+static int js_plugin_deinit(void *arg __attribute__((unused)))
+{
+  free(prelude_bytecode);
+  prelude_bytecode= NULL;
+  prelude_size= 0;
+  return 0;
+}
+
+
+static struct st_mysql_psmlanguage js_descriptor=
+{
+  MariaDB_PSM_INTERFACE_VERSION,
+  "JavaScript",
+  js_find,
+  js_compile,
+  js_release,
+  js_execute,
+  js_close_session,
+  NULL
+};
+
+
+static struct st_mysql_sys_var *js_variables[]=
+{
+  MYSQL_SYSVAR(memory_limit),
+  MYSQL_SYSVAR(stack_size),
+  MYSQL_SYSVAR(session),
+  NULL
+};
+
+
+maria_declare_plugin(psm_quickjs)
+{
+  MariaDB_PSM_PLUGIN,
+  &js_descriptor,
+  "QuickJS",
+  "Antony T Curtis",
+  "JavaScript External Language, on QuickJS",
+  PLUGIN_LICENSE_GPL,
+  js_plugin_init,
+  js_plugin_deinit,
+  0x0001,
+  NULL,
+  js_variables,
+  "0.1",
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
+}
+maria_declare_plugin_end;
