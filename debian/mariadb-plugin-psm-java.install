@@ -1,0 +1,4 @@
+etc/mysql/mariadb.conf.d/psm_java.cnf
+usr/lib/mysql/plugin/java/java_udf.jar
+usr/lib/mysql/plugin/java/jvm_options.cnf
+usr/lib/mysql/plugin/psm_java.so

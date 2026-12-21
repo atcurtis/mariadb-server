@@ -1,0 +1,2 @@
+etc/mysql/mariadb.conf.d/psm_xmlrpc.cnf
+usr/lib/mysql/plugin/psm_xmlrpc.so

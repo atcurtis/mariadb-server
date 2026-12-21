@@ -35,6 +35,7 @@ Build-Depends:
  libnuma-dev [linux-any],
  libpam0g-dev,
  libpcre2-dev,
+ libperl-dev,
  libsnappy-dev,
  libssl-dev,
  libssl-dev:native,
@@ -1343,6 +1344,43 @@ Description: Virtual index engine for what-if analysis in MariaDB
  analysis by evaluating the impact of potential indexes on query plans.
  It simulates the cost and behavior of engines like InnoDB without requiring
  the indexes to be physically built, saving significant time and resources.
+
+Package: mariadb-plugin-psm-perl
+Architecture: any
+Depends:
+ mariadb-server (= ${server:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Suggests:
+ libdbd-mariadb-perl,
+Description: Perl stored routines for MariaDB
+ Stored procedures and functions of MariaDB can be written in Perl, as subs
+ of a Perl module (LANGUAGE Perl EXTERNAL NAME), each connection with its own
+ Perl interpreter. With DBD::MariaDB, the routines can run SQL in the
+ connection which called them.
+
+Package: mariadb-plugin-psm-java
+Architecture: any
+Depends:
+ default-jre-headless,
+ mariadb-server (= ${server:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: Java stored routines for MariaDB
+ Stored procedures and functions of MariaDB can be written in Java, as static
+ methods of a class (LANGUAGE Java EXTERNAL NAME). The server starts a Java
+ virtual machine when the plugin is loaded.
+
+Package: mariadb-plugin-psm-xmlrpc
+Architecture: any
+Depends:
+ mariadb-server (= ${server:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: XML-RPC stored routines for MariaDB
+ Stored procedures and functions of MariaDB can be methods of an XML-RPC
+ server (LANGUAGE XMLRPC EXTERNAL NAME), which the server calls over HTTP or
+ HTTPS.
 
 Package: mariadb-test
 Architecture: any
