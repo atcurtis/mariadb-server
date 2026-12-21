@@ -245,8 +245,10 @@ static int simple_psm_compile(MYSQL_THD thd __attribute__((unused)),
   {
     if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
     {
-      if (!(routine->returns= strndup(params[i].type, params[i].type_length)))
+      if (!(routine->returns= malloc(params[i].type_length + 1)))
         goto err;
+      memcpy(routine->returns, params[i].type, params[i].type_length);
+      routine->returns[params[i].type_length]= 0;
       continue;
     }
     memcpy(to, params[i].name, params[i].name_length);
