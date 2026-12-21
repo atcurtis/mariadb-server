@@ -1,0 +1,160 @@
+# Debian and Ubuntu packages of the WL820 fork.
+#
+# A new tag wl820-*, pushed or made on GitHub's release page, builds the
+# packages and attaches them to the tag's release, which is created if there
+# is none. A pull request which changes this file or debian/ builds them and
+# keeps them as artifacts only, and so can a run started by hand, which can
+# also be given a tag to build and attach.
+
+name: WL820 packages
+
+on:
+  push:
+    tags:
+      - 'wl820-*'
+  pull_request:
+    paths:
+      - '.github/workflows/wl820-packages.yml'
+      - 'debian/**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'A wl820-* tag to build and attach to its release; empty to build the branch and keep the packages as artifacts only'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+
+jobs:
+  deb:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian-12
+            image: debian:bookworm
+          - name: debian-13
+            image: debian:trixie
+          - name: ubuntu-24.04
+            image: ubuntu:noble
+
+    steps:
+      - name: Make room
+        # The build with its debug information needs more than the runner has
+        # free, so remove tools which it does not use
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost \
+            /usr/local/share/powershell /usr/share/swift
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
+      - uses: actions/checkout@v6
+        with:
+          path: src
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Submodules
+        working-directory: src
+        run: |
+          # ColumnStore is packaged by autobake-deb.sh only when its submodule
+          # is there, and DuckDB is not packaged: leave both out
+          git config submodule.storage/columnstore/columnstore.update none
+          git config submodule.storage/duckdb/third_parties/duckdb.update none
+          git submodule update --init --recursive --depth 1 --jobs 4 ||
+            git submodule update --init --recursive --jobs 4
+
+      - name: Build
+        # As MariaDB builds its packages, with debian/autobake-deb.sh, in the
+        # distribution's own container
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/build" -w /build/src \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -e DEB_BUILD_OPTIONS="parallel=$(nproc)" \
+            ${{ matrix.image }} bash -euxo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends ca-certificates \
+                devscripts equivs eatmydata git lsb-release
+              git config --global --add safe.directory "*"
+              # The control file as autobake-deb.sh trims it for this release
+              AUTOBAKE_PREP_CONTROL_RULES_ONLY=1 debian/autobake-deb.sh
+              (cd /tmp && mk-build-deps --install --remove \
+                 --tool "apt-get -y --no-install-recommends" \
+                 /build/src/debian/control)
+              debian/autobake-deb.sh
+              chown -R '"$(id -u):$(id -g)"' /build'
+
+      - name: Collect
+        id: collect
+        run: |
+          name="mariadb-${TAG:-wl820-${GITHUB_SHA::12}}-${{ matrix.name }}-amd64"
+          mkdir -p "out/$name"
+          find . -maxdepth 1 -name '*.deb' ! -name '*-dbgsym_*' \
+            -exec cp {} "out/$name/" \;
+          ls -l "out/$name"
+          tar -C out -cf "out/$name.tar" "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.collect.outputs.name }}
+          path: out/${{ steps.collect.outputs.name }}.tar
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    needs: deb
+    # Whatever distributions were built, even if one failed
+    if: ${{ !cancelled() && (github.event_name == 'push' || inputs.tag != '') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l out
+          if ! gh release view "$TAG" > /dev/null 2>&1
+          then
+            cat > notes.md <<EOF
+          MariaDB with WL820, external language stored routines, built from
+          \`$TAG\`. One tarball of packages for each distribution, amd64.
+
+          To try it on a test machine, which it makes a MariaDB server of:
+
+              tar xf mariadb-$TAG-debian-12-amd64.tar
+              cd mariadb-$TAG-debian-12-amd64
+              sudo apt install ./mariadb-server_*.deb ./mariadb-server-core_*.deb \\
+                ./mariadb-client_*.deb ./mariadb-client-core_*.deb \\
+                ./mariadb-common_*.deb ./mysql-common_*.deb ./libmariadb3_*.deb \\
+                ./mariadb-plugin-psm-perl_*.deb
+
+          Add \`./mariadb-plugin-psm-java_*.deb\` or
+          \`./mariadb-plugin-psm-xmlrpc_*.deb\` for Java or XML-RPC routines.
+          See WL820.md in the source for what it does.
+          EOF
+            gh release create "$TAG" --verify-tag --title "$TAG" \
+              --notes-file notes.md
+          fi
+          gh release upload "$TAG" out/*.tar --clobber
