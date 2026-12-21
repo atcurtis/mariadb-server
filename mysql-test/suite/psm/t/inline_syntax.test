@@ -1,4 +1,6 @@
 --source suite/psm/include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
 
 --echo #
 --echo # AS with a body in the CREATE statement of an external routine
@@ -19,13 +21,13 @@ CREATE FUNCTION f() RETURNS INT AS $$ x $$;
 
 --echo # A language without compile()
 --error ER_SP_EXTERNAL_NO_INLINE
-CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x $$;
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Session AS $$ x $$;
 --error ER_SP_EXTERNAL_NO_INLINE
-CREATE FUNCTION f() RETURNS TEXT LANGUAGE Deep_Thought DETERMINISTIC NO SQL
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE Deep_Session DETERMINISTIC NO SQL
 AS $js$ x
 y $js$;
 --error ER_SP_EXTERNAL_NO_INLINE
-CREATE PROCEDURE p() LANGUAGE Deep_Thought AS 'x';
+CREATE PROCEDURE p() LANGUAGE Deep_Session AS 'x';
 
 --echo # Near misses
 --error ER_PARSE_ERROR
@@ -43,4 +45,5 @@ CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x|
 --echo # The lexer does not carry the body over to the next statement
 SELECT 3 AS $$;
 
+UNINSTALL PLUGIN Deep_Session;
 UNINSTALL PLUGIN Deep_Thought;

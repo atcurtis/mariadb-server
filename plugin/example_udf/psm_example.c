@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <m_string.h>
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
+#include <mysqld_error.h>
 
 typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
@@ -40,6 +41,10 @@ struct st_mysql_psmroutine
 {
   dispatch_ptr dispatch;
   char answer[64];
+  /* Code after AS, see simple_psm_compile() */
+  char *code, *names, *returns;
+  size_t code_length;
+  int name_count;
 };
 
 static char *ultimate_answer;
@@ -79,6 +84,7 @@ static int test_endless(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_text_rows(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_named(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_unsigned(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_inline(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -188,8 +194,72 @@ static int simple_psm_execute(MYSQL_PSM_ROUTINE handle,
 static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
                               MYSQL_PSM_ROUTINE handle)
 {
+  free(handle->code);
+  free(handle->names);
+  free(handle->returns);
   free(handle);
   return 0;
+}
+
+
+/*
+  Code in CREATE, for the tests: any text compiles, unless it has "error" in
+  it. The routine returns the text, then " (name=value, ...)" for its
+  arguments and " -> type" for the type of the result. A procedure does
+  nothing.
+*/
+static int simple_psm_compile(MYSQL_THD thd __attribute__((unused)),
+                              MYSQL_PSM_ROUTINE *handle,
+                              const char *body, size_t body_length,
+                              const struct st_mysql_psm_param *params,
+                              int param_count)
+{
+  MYSQL_PSM_ROUTINE routine;
+  size_t names_length= 0;
+  int i;
+  char *to;
+  number_of_finds++;
+
+  for (i= 0; i + 5 <= (int) body_length; i++)
+  {
+    if (!memcmp(body + i, "error", 5))
+    {
+      my_printf_error(ER_CANT_INITIALIZE_UDF,
+                      "Deep_Thought: an error in '%.*s'", MYF(0),
+                      (int) body_length, body);
+      return -1;
+    }
+  }
+
+  if (!(routine= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(*routine))))
+    return -1;
+  routine->dispatch= test_inline;
+  for (i= 0; i < param_count; i++)
+    names_length+= params[i].name_length + 1;
+  if (!(routine->code= malloc(body_length + 1)) ||
+      !(routine->names= malloc(names_length + 1)))
+    goto err;
+  memcpy(routine->code, body, body_length);
+  routine->code_length= body_length;
+  for (to= routine->names, i= 0; i < param_count; i++)
+  {
+    if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
+    {
+      if (!(routine->returns= strndup(params[i].type, params[i].type_length)))
+        goto err;
+      continue;
+    }
+    memcpy(to, params[i].name, params[i].name_length);
+    to+= params[i].name_length;
+    *to++= 0;
+    routine->name_count++;
+  }
+  *handle= routine;
+  return 0;
+
+err:
+  simple_psm_release(thd, routine);
+  return -1;
 }
 
 
@@ -449,6 +519,44 @@ static int test_half(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 {
   char buffer[16];
   int length= snprintf(buffer, sizeof(buffer), "%.1f", 0.5);
+  return context->cb->store_string(context, -1, buffer, length, NULL);
+}
+
+
+/* See simple_psm_compile() */
+static int test_inline(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
+{
+  char buffer[1024];
+  const char *name= handle->names;
+  size_t length;
+  int i;
+
+  if (!handle->returns)
+    return 0;
+  length= (size_t) snprintf(buffer, sizeof(buffer), "%.*s",
+                            (int) handle->code_length, handle->code);
+  for (i= 0; i < handle->name_count && length < sizeof(buffer); i++)
+  {
+    const struct charset_info_st *cs;
+    size_t value_length;
+    const char *value= context->cb->val_null(context, i) ? "NULL" :
+      context->cb->val_string(context, i, &value_length, &cs);
+    if (!value)
+      return -1;
+    if (context->cb->val_null(context, i))
+      value_length= 4;
+    length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length,
+                               "%s%s=%.*s", i ? ", " : " (", name,
+                               (int) value_length, value);
+    name+= strlen(name) + 1;
+  }
+  if (i && length < sizeof(buffer))
+    length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length, ")");
+  if (length < sizeof(buffer))
+    length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length,
+                               " -> %s", handle->returns);
+  if (length > sizeof(buffer) - 1)
+    length= sizeof(buffer) - 1;
   return context->cb->store_string(context, -1, buffer, length, NULL);
 }
 
@@ -977,7 +1085,7 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
   simple_psm_execute,               /* execute function */
   NULL,                             /* close session function */
   NULL,
-  NULL                              /* compile function */
+  simple_psm_compile                /* compile function */
 };
 
 /*

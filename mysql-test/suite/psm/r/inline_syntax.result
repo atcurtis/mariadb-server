@@ -1,4 +1,5 @@
 INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
 #
 # AS with a body in the CREATE statement of an external routine
 #
@@ -23,14 +24,14 @@ ERROR 42000: You have an error in your SQL syntax; check the manual that corresp
 CREATE FUNCTION f() RETURNS INT AS $$ x $$;
 ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$$ x $$' at line 1
 # A language without compile()
-CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$ x $$;
-ERROR HY000: LANGUAGE Deep_Thought does not support AS
-CREATE FUNCTION f() RETURNS TEXT LANGUAGE Deep_Thought DETERMINISTIC NO SQL
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Session AS $$ x $$;
+ERROR HY000: LANGUAGE Deep_Session does not support AS
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE Deep_Session DETERMINISTIC NO SQL
 AS $js$ x
 y $js$;
-ERROR HY000: LANGUAGE Deep_Thought does not support AS
-CREATE PROCEDURE p() LANGUAGE Deep_Thought AS 'x';
-ERROR HY000: LANGUAGE Deep_Thought does not support AS
+ERROR HY000: LANGUAGE Deep_Session does not support AS
+CREATE PROCEDURE p() LANGUAGE Deep_Session AS 'x';
+ERROR HY000: LANGUAGE Deep_Session does not support AS
 # Near misses
 CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $JS$ x $js$;
 ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '$JS$ x $js$' at line 1
@@ -45,4 +46,5 @@ ERROR 42000: You have an error in your SQL syntax; check the manual that corresp
 SELECT 3 AS $$;
 $$
 3
+UNINSTALL PLUGIN Deep_Session;
 UNINSTALL PLUGIN Deep_Thought;

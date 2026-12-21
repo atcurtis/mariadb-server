@@ -1,0 +1,68 @@
+--source include/have_log_bin.inc
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # Code after AS is compiled at CREATE and at its first call
+--echo #
+
+--let $binlog_start= query_get_value(SHOW MASTER STATUS, Position, 1)
+CREATE FUNCTION f(a INT, b TEXT) RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+AS $$hello$$;
+SELECT f(1, 'x'), f(NULL, 'y');
+SHOW CREATE FUNCTION f;
+SELECT body FROM mysql.proc WHERE db='test' AND name='f';
+SELECT ROUTINE_BODY, ROUTINE_DEFINITION, EXTERNAL_NAME, EXTERNAL_LANGUAGE
+  FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='test' AND ROUTINE_NAME='f';
+--echo # The binary log has the statement as it was written
+--source include/show_binlog_events.inc
+DROP FUNCTION f;
+
+--echo # A body with dollar signs in it, under a tag
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $js$a $$ b$js$;
+SELECT f();
+SHOW CREATE FUNCTION f;
+DROP FUNCTION f;
+
+--echo # A quoted body has its escapes undone
+CREATE FUNCTION f() RETURNS VARCHAR(20) NO SQL LANGUAGE Deep_Thought AS 'it''s';
+SELECT f();
+SHOW CREATE FUNCTION f;
+DROP FUNCTION f;
+
+--echo # Re-created with another body in the same session
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$one$$;
+SELECT f();
+DROP FUNCTION f;
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$two$$;
+SELECT f();
+DROP FUNCTION f;
+
+--echo # Two routines with the same code have their own parameters
+CREATE FUNCTION f1(a INT) RETURNS INT NO SQL LANGUAGE Deep_Thought AS $$same$$;
+CREATE FUNCTION f2(b DECIMAL(10,2)) RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought AS $$same$$;
+SELECT f2(1.5), f2(2);
+DROP FUNCTION f1;
+DROP FUNCTION f2;
+
+--echo # A procedure
+CREATE PROCEDURE p(IN a INT, OUT b INT) LANGUAGE Deep_Thought AS $$p$$;
+CALL p(1, @b);
+SHOW CREATE PROCEDURE p;
+DROP PROCEDURE p;
+
+--echo # A compile error fails CREATE
+--error ER_CANT_INITIALIZE_UDF
+CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Thought AS $$an error$$;
+--error ER_SP_DOES_NOT_EXIST
+SELECT g();
+
+--echo # A connection in latin1
+SET NAMES latin1;
+CREATE FUNCTION h() RETURNS TEXT CHARACTER SET utf8mb4 NO SQL
+  LANGUAGE Deep_Thought AS $$café$$;
+SET NAMES utf8mb4;
+SELECT h(), HEX(h());
+DROP FUNCTION h;
+
+UNINSTALL PLUGIN Deep_Thought;
