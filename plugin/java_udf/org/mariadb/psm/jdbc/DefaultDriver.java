@@ -63,9 +63,14 @@ public final class DefaultDriver implements Driver {
     /*
       What Connector/J is given: the URL's options, then the properties,
       which win; never sessionVariables, which would go into the SET at
-      connect that isn't run; our socket; and autocommit as the session has
+      connect that isn't run, nor localSocket, pipe or pool, which take
+      Connector/J elsewhere than our socket (pool connects on threads of
+      its own, which the session refuses); our socket; and autocommit as the
+      session has
       it, so that Connector/J doesn't try to change it
     */
+    private static final String[] ELSEWHERE = { "localSocket", "pipe", "pool" };
+
     public static Properties connectProperties(String url, Properties given,
                                                int status)
             throws SQLException {
@@ -86,10 +91,16 @@ public final class DefaultDriver implements Driver {
         if (given != null)
             for (String name : given.stringPropertyNames())
                 p.setProperty(name, given.getProperty(name));
-        for (String name : p.stringPropertyNames())
+        for (String name : p.stringPropertyNames()) {
             if (name.equalsIgnoreCase("sessionVariables"))
                 throw new SQLException("sessionVariables would change the "
                                        + "caller's session: use SET instead");
+            for (String elsewhere : ELSEWHERE)
+                if (name.equalsIgnoreCase(elsewhere))
+                    throw new SQLException(elsewhere + " would connect "
+                                           + "elsewhere than the caller's "
+                                           + "session");
+        }
         p.setProperty("socketFactory", DefaultSocketFactory.class.getName());
         p.setProperty("autocommit",
                       (status & SERVER_STATUS_AUTOCOMMIT) != 0 ? "true"

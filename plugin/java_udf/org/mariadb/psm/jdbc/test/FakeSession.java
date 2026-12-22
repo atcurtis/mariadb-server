@@ -44,9 +44,14 @@ public class FakeSession implements Session {
         return 11;
     }
 
+    /* Commands fail as when the session can't run them */
+    public boolean fail;
+
     public byte[] command(long sql, byte[] packet) {
         calls.add("command " + sql);
         commands.add(packet);
+        if (fail)
+            return null;
         if (packet.length == 1 && packet[0] == 0x0e)
             return packet(1, ok(pingStatus));
         byte[] reply = replies.poll();

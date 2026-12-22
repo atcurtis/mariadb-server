@@ -53,6 +53,25 @@ public class DefaultDriverTest {
         refused(URL + "?sessionVariables=a=1", new Properties());
     }
 
+    static void elsewhere(String url, Properties given, String name) {
+        try {
+            DefaultDriver.connectProperties(url, given, 2);
+            fail(name + " taken");
+        } catch (SQLException e) {
+            assertEquals(name + " would connect elsewhere than the caller's "
+                         + "session", e.getMessage());
+        }
+    }
+
+    /* Connector/J takes these over our socket, or connects on threads of
+       its own, which the session refuses */
+    @Test public void optionsThatLeaveTheSessionRefused() {
+        elsewhere(URL + "?localSocket=/tmp/s", new Properties(), "localSocket");
+        elsewhere(URL, props("pipe", "p"), "pipe");
+        elsewhere(URL + "?pool=true", new Properties(), "pool");
+        elsewhere(URL, props("POOL", "true"), "pool");
+    }
+
     @Test public void autocommitIsTheSessions() throws SQLException {
         int[][] cases = { { 0, 0 }, { 1, 0 }, { 2, 1 }, { 3, 1 } };
         for (int[] c : cases) {

@@ -208,4 +208,63 @@ public class DefaultSocketTest {
         assertEquals(2, read(socket.getInputStream())[0]);
         assertEquals(3, read(socket.getInputStream())[0]);
     }
+
+    /* Connector/J reads a batch's replies on a thread of its own, which may
+       ask before the reply is there; it waits, as on a real socket */
+    @Test public void readOnAnotherThreadWaitsForTheReply() throws Exception {
+        FakeSession s = new FakeSession();
+        DefaultSocket socket = loggedIn(s);
+        Object[][] got = new Object[1][];
+        Exception[] failed = new Exception[1];
+        Thread reader = new Thread(() -> {
+            try {
+                got[0] = read(socket.getInputStream());
+            } catch (Exception e) {
+                failed[0] = e;
+            }
+        });
+        reader.start();
+        Thread.sleep(200);
+        socket.getOutputStream().write(FakeSession.packet(0, query("SELECT 1")));
+        reader.join(5000);
+        assertTrue("the reader is done", !reader.isAlive());
+        assertEquals(null, failed[0]);
+        assertEquals(0, okStatus((byte[]) got[0][1]) & ~2);
+    }
+
+    /* On the routine's own thread nothing else could answer: it fails */
+    @Test public void readOnOwnThreadWithNothingFails() throws IOException {
+        DefaultSocket socket = loggedIn(new FakeSession());
+        try {
+            socket.getInputStream().read(new byte[4], 0, 4);
+            fail("a read with nothing to read");
+        } catch (IOException e) {
+            assertEquals("a read with nothing to read", e.getMessage());
+        }
+    }
+
+    /* A command the session couldn't run closes the connection, and isn't
+       sent again with the next write */
+    @Test public void failedCommandIsNotSentAgain() throws IOException {
+        FakeSession s = new FakeSession();
+        DefaultSocket socket = loggedIn(s);
+        socket.getOutputStream().write(FakeSession.packet(0, query("SET @a= 1")));
+        read(socket.getInputStream());
+        s.fail = true;
+        try {
+            socket.getOutputStream().write(FakeSession.packet(0, query("SELECT 1")));
+            fail("the command failed");
+        } catch (IOException e) {
+            assertEquals("the session's command failed", e.getMessage());
+        }
+        s.fail = false;
+        try {
+            socket.getOutputStream().write(FakeSession.packet(0, query("SELECT 2")));
+            fail("the connection is closed");
+        } catch (IOException e) {
+            assertEquals("the connection is closed", e.getMessage());
+        }
+        assertEquals(2, s.commands.size());
+        assertArrayEquals(query("SELECT 1"), s.commands.get(1));
+    }
 }

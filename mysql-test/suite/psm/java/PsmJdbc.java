@@ -186,4 +186,17 @@ public class PsmJdbc {
                 + first(c, "SELECT CONNECTION_ID() = " + "@caller");
         }
     }
+
+    /* n rows into t1 as one JDBC batch; Connector/J may read the replies
+       on a thread of its own while it sends */
+    public static void batch(int n, String url) throws SQLException {
+        try (Connection c = DriverManager.getConnection(url);
+             PreparedStatement p = c.prepareStatement("INSERT INTO t1 VALUES (?)")) {
+            for (int i = 1; i <= n; i++) {
+                p.setLong(1, i);
+                p.addBatch();
+            }
+            p.executeBatch();
+        }
+    }
 }

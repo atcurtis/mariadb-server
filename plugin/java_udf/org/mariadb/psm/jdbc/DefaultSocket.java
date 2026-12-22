@@ -58,9 +58,13 @@ public class DefaultSocket extends Socket {
     /* Bytes from Connector/J not yet a whole packet, and a split command */
     private final ByteArrayOutputStream written = new ByteArrayOutputStream();
     private final ByteArrayOutputStream command = new ByteArrayOutputStream();
-    /* For Connector/J to read */
+    /* For Connector/J to read. It may read on a thread of its own (a
+       batch's replies), so these are used only with the socket's lock */
     private byte[] input;
     private int inputPos;
+    /* The routine's thread, the only one that writes: a read on it with
+       nothing to read can never be answered */
+    private final Thread owner = Thread.currentThread();
 
     public DefaultSocket(Session session) throws IOException {
         this.session = session;
@@ -149,6 +153,7 @@ public class DefaultSocket extends Socket {
         System.arraycopy(reply, 0, next, left, reply.length);
         input = next;
         inputPos = 0;
+        notifyAll();
     }
 
     private void login(byte[] body) throws IOException {
@@ -201,8 +206,10 @@ public class DefaultSocket extends Socket {
         answer(reply);
     }
 
-    /* Whole packets out of what was written; a split command is joined */
-    private void drain() throws IOException {
+    /* Whole packets out of what was written; a split command is joined.
+       A command that fails closes the connection, so that it isn't sent
+       again with the next write */
+    private synchronized void drain() throws IOException {
         byte[] all = written.toByteArray();
         int pos = 0;
         while (all.length - pos >= 4) {
@@ -216,7 +223,13 @@ public class DefaultSocket extends Socket {
             if (length < MAX_PACKET) {
                 byte[] body = command.toByteArray();
                 command.reset();
-                received(body);
+                try {
+                    received(body);
+                } catch (IOException e) {
+                    written.reset();
+                    close();
+                    throw e;
+                }
             }
         }
         written.reset();
@@ -236,27 +249,51 @@ public class DefaultSocket extends Socket {
         }
     };
 
+    /* Whether there is something to read: on another thread, after waiting
+       for it as on a real socket; false once closed with nothing left */
+    private boolean readable() throws IOException {
+        while (inputPos >= input.length) {
+            if (closed)
+                return false;
+            if (Thread.currentThread() == owner)
+                throw new IOException("a read with nothing to read");
+            try {
+                wait();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new java.io.InterruptedIOException("a read interrupted");
+            }
+        }
+        return true;
+    }
+
     private final InputStream in = new InputStream() {
         @Override public int read() throws IOException {
-            if (inputPos >= input.length)
-                throw new IOException("a read with nothing to read");
-            return input[inputPos++] & 0xff;
+            synchronized (DefaultSocket.this) {
+                if (!readable())
+                    return -1;
+                return input[inputPos++] & 0xff;
+            }
         }
 
         @Override public int read(byte[] b, int off, int len)
                 throws IOException {
             if (len == 0)
                 return 0;
-            if (inputPos >= input.length)
-                throw new IOException("a read with nothing to read");
-            int n = Math.min(len, input.length - inputPos);
-            System.arraycopy(input, inputPos, b, off, n);
-            inputPos += n;
-            return n;
+            synchronized (DefaultSocket.this) {
+                if (!readable())
+                    return -1;
+                int n = Math.min(len, input.length - inputPos);
+                System.arraycopy(input, inputPos, b, off, n);
+                inputPos += n;
+                return n;
+            }
         }
 
         @Override public int available() {
-            return input.length - inputPos;
+            synchronized (DefaultSocket.this) {
+                return input.length - inputPos;
+            }
         }
     };
 
@@ -267,6 +304,7 @@ public class DefaultSocket extends Socket {
         if (!closed && sql >= 0)
             session.close(sql);
         closed = true;
+        notifyAll();
     }
 
     /* Nothing to connect to; the options mean nothing here */

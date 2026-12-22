@@ -123,6 +123,18 @@ DROP TABLE t3;
 DROP PROCEDURE j_big_parameter;
 DROP FUNCTION j_big_result;
 
+--echo # A batch, prepared by Connector/J and by the server
+CREATE PROCEDURE j_batch(n INT, url TEXT) MODIFIES SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.batch';
+DELETE FROM t1;
+CALL j_batch(500, 'jdbc:default:connection');
+SELECT COUNT(*), SUM(a) FROM t1;
+DELETE FROM t1;
+CALL j_batch(500, 'jdbc:default:connection?useServerPrepStmts=true');
+SELECT COUNT(*), SUM(a) FROM t1;
+DELETE FROM t1;
+DROP PROCEDURE j_batch;
+
 --echo # KILL QUERY ends a statement the routine waits for
 CREATE FUNCTION j_sleep(n INT) RETURNS INT READS SQL DATA
   LANGUAGE Java EXTERNAL NAME 'PsmJdbc.sleep';
