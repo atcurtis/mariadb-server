@@ -24651,10 +24651,13 @@ static void test_mdev_36080()
 /*
   WL820: a block in an external language through the binary protocol. The
   block declares its parameters, bound to markers; it is compiled once, at
-  prepare, which the Perl BEGIN block counts, and run at each execute with
-  the values bound then.
+  prepare, and run at each execute with the values bound then. Its rows are
+  "<t> <n>" and a count: of compiles, which stays the same at each execute
+  (same_count), or of executes in the one compiled block, which goes up by
+  one each time. Skipped when the plugin of the language is not loaded.
 */
-static void test_wl820_external_block()
+static void wl820_external_block(const char *plugin, const char *query,
+                                 my_bool same_count)
 {
   MYSQL_STMT *stmt;
   MYSQL_BIND ps_params[2], rs_bind[2];
@@ -24662,20 +24665,16 @@ static void test_wl820_external_block()
   int n;
   char t[16], text[64], count[16], first_count[16];
   unsigned long t_length, text_length, count_length;
-  const char *query=
-    "BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$"
-    " BEGIN { $main::c++ } my ($n, $t) = @_;"
-    " return [[ \"$t $n\", $main::c ]]; $$ END";
   static const char *names[]= { "a", "b", "c" };
 
-  myheader("test_wl820_external_block");
-
-  /* It needs the Perl language, which suite/psm loads */
+  /* suite/psm loads the languages */
   {
     MYSQL_RES *res;
-    rc= mysql_query(mysql, "SELECT 1 FROM information_schema.plugins"
-                           " WHERE plugin_name = 'Perl'"
-                           " AND plugin_status = 'ACTIVE'");
+    char sql[256];
+    sprintf(sql, "SELECT 1 FROM information_schema.plugins"
+                 " WHERE plugin_name = '%s' AND plugin_status = 'ACTIVE'",
+            plugin);
+    rc= mysql_query(mysql, sql);
     myquery(rc);
     res= mysql_store_result(mysql);
     mytest(res);
@@ -24684,7 +24683,7 @@ static void test_wl820_external_block()
     if (!rc)
     {
       if (!opt_silent)
-        printf("skipped: the Perl language is not installed\n");
+        printf("skipped: the %s language is not installed\n", plugin);
       return;
     }
   }
@@ -24728,14 +24727,19 @@ static void test_wl820_external_block()
 
     sprintf(expected, "%s %d", names[i], n);
     if (!opt_silent)
-      printf("row: %.*s, compiles: %.*s\n", (int) text_length, text,
+      printf("%s row: %.*s, count: %.*s\n", plugin, (int) text_length, text,
              (int) count_length, count);
     DIE_UNLESS(text_length == strlen(expected) &&
                !memcmp(text, expected, text_length));
-    /* Compiled at prepare: the count is the same at each execute */
-    if (!i)
-      memcpy(first_count, count, count_length + 1);
-    DIE_UNLESS(!strcmp(count, first_count));
+    if (same_count)
+    {
+      /* Compiled at prepare: the count is the same at each execute */
+      if (!i)
+        memcpy(first_count, count, count_length + 1);
+      DIE_UNLESS(!strcmp(count, first_count));
+    }
+    else
+      DIE_UNLESS(atoi(count) == i + 1);
 
     rc= mysql_stmt_fetch(stmt);
     DIE_UNLESS(rc == MYSQL_NO_DATA);
@@ -24743,6 +24747,24 @@ static void test_wl820_external_block()
     DIE_UNLESS(rc == 0 && mysql->field_count == 0);
   }
   mysql_stmt_close(stmt);
+}
+
+
+static void test_wl820_external_block()
+{
+  myheader("test_wl820_external_block");
+
+  /* The Perl BEGIN block counts the compiles */
+  wl820_external_block("Perl",
+    "BEGIN NOT ATOMIC LANGUAGE Perl (n INT = ?, t TEXT = ?) AS $$"
+    " BEGIN { $main::c++ } my ($n, $t) = @_;"
+    " return [[ \"$t $n\", $main::c ]]; $$ END", TRUE);
+  /* The globals of the block last as long as it: a count of executes */
+  wl820_external_block("QuickJS",
+    "BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = ?, t TEXT = ?) AS $$"
+    " globalThis.c = (globalThis.c || 0) + 1;"
+    " session.runSql('SELECT ?, ?', [t + ' ' + n, globalThis.c],"
+    " { passResultToClient: true }); $$ END", FALSE);
 }
 
 
