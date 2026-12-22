@@ -2147,6 +2147,8 @@ int StorageInterface::start_stmt(THD *thd, thr_lock_type lock_type)
 	if (storageConnection->markVerb())
 		trans_register_ha(thd, FALSE, falcon_hton, 0);
 
+	checkSharedLock(lock_type);
+
 	DBUG_RETURN(0);
 }
 
@@ -2156,6 +2158,22 @@ int StorageInterface::reset()
 	indexOrder = false;
 
 	DBUG_RETURN(0);
+}
+
+// Warn, once for each statement, that LOCK IN SHARE MODE does not lock the rows.
+
+void StorageInterface::checkSharedLock(int lockType)
+{
+	if (lockType != TL_READ_WITH_SHARED_LOCKS)
+		return;
+
+	if (storageConnection->sharedLockQueryId == mySqlThread->query_id)
+		return;
+
+	storageConnection->sharedLockQueryId = mySqlThread->query_id;
+	push_warning_printf(mySqlThread, Sql_condition::WARN_LEVEL_WARN,
+	                    ER_UNKNOWN_ERROR,
+	                    "Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.");
 }
 
 int StorageInterface::external_lock(THD *thd, int lock_type)
@@ -2245,6 +2263,8 @@ int StorageInterface::external_lock(THD *thd, int lock_type)
 				error(StorageWarningSerializable);
 				break;
 			}
+
+		checkSharedLock(table->reginfo.lock_type);
 		}
 
 	DBUG_RETURN(0);

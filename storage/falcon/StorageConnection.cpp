@@ -63,6 +63,7 @@ StorageConnection::StorageConnection(StorageHandler* handler, StorageDatabase* d
 	prepared = false;
 	storageDatabase = db;
 	mySqlThreadId = mySqlThdId;
+	sharedLockQueryId = 0;
 
 #ifdef TRACE_TRANSACTIONS
 	traceStream = new Stream;

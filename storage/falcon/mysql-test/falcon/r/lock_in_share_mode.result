@@ -1,0 +1,74 @@
+CREATE TABLE t1 (a INT PRIMARY KEY, b INT);
+CREATE TABLE t2 (a INT PRIMARY KEY);
+CREATE TABLE p1 (a INT PRIMARY KEY) PARTITION BY HASH(a) PARTITIONS 3;
+INSERT INTO t1 VALUES (1,10),(2,20);
+INSERT INTO t2 VALUES (1);
+INSERT INTO p1 VALUES (1),(2),(3);
+SELECT b FROM t1 WHERE a=1 LOCK IN SHARE MODE;
+b
+10
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+SELECT b FROM t1 WHERE a=1 LOCK IN SHARE MODE;
+b
+10
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+SELECT t1.b FROM t1 JOIN t2 USING (a) LOCK IN SHARE MODE;
+b
+10
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+SELECT COUNT(*) FROM p1 LOCK IN SHARE MODE;
+COUNT(*)
+3
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+INSERT INTO t2 SELECT a FROM t1 WHERE a=2 LOCK IN SHARE MODE;
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+BEGIN;
+SELECT b FROM t1 WHERE a=1 LOCK IN SHARE MODE;
+b
+10
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+COMMIT;
+PREPARE s FROM 'SELECT b FROM t1 WHERE a=2 LOCK IN SHARE MODE';
+EXECUTE s;
+b
+20
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+EXECUTE s;
+b
+20
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+DEALLOCATE PREPARE s;
+LOCK TABLES t1 READ LOCAL;
+SELECT b FROM t1 WHERE a=1 LOCK IN SHARE MODE;
+b
+10
+Warnings:
+Warning	1105	Falcon does not support LOCK IN SHARE MODE, rows are not locked. Use FOR UPDATE to lock them.
+UNLOCK TABLES;
+# No warning for these
+SELECT b FROM t1 WHERE a=1;
+b
+10
+SELECT b FROM t1 WHERE a=1 FOR UPDATE;
+b
+10
+INSERT INTO t2 SELECT a+10 FROM t1;
+UPDATE t1 SET b=b+1 WHERE a=1;
+LOCK TABLES t1 READ LOCAL;
+SELECT b FROM t1 WHERE a=1;
+b
+11
+UNLOCK TABLES;
+CREATE TABLE m1 ENGINE=MyISAM AS SELECT * FROM t2;
+SELECT COUNT(*) FROM m1 LOCK IN SHARE MODE;
+COUNT(*)
+4
+DROP TABLE t1, t2, p1, m1;

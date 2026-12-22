@@ -96,6 +96,7 @@ public:
 	StorageDatabase	*storageDatabase;
 	StorageHandler	*storageHandler;
 	THD				*mySqlThread;
+	int64			sharedLockQueryId;		// last statement warned about LOCK IN SHARE MODE
 	JString			name;
 	JString			filename;
 	JString			path;

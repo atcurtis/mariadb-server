@@ -87,6 +87,7 @@ public:
 	virtual int		extra(ha_extra_function operation);
 	virtual int		start_stmt(THD *thd, thr_lock_type lock_type);
 	virtual int		external_lock(THD* thd, int lock_type);
+	void			checkSharedLock(int lockType);
 	virtual const char *index_type(uint key_number);
 	virtual void	get_auto_increment(ulonglong offset, ulonglong increment,
 	                                  ulonglong nb_desired_values,
