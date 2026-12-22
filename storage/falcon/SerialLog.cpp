@@ -22,6 +22,7 @@
 #include <memory.h>
 #include "Engine.h"
 #include "SerialLog.h"
+#include "NfsMemMgr.h"
 #include "Sync.h"
 #include "SQLError.h"
 #include "Thread.h"
@@ -200,7 +201,7 @@ void SerialLog::open(JString fileRoot, bool createFlag)
 
 	int sectorSize = file1->sectorSize;
 	int len = windowBuffers * SRL_WINDOW_SIZE + sectorSize;
-	bufferSpace = new UCHAR[len];
+	bufferSpace = (UCHAR*) NfsMemMgr::allocateBuffer(len);
 
 	memset(bufferSpace, 0x00, len);
 

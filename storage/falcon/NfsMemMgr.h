@@ -1,0 +1,80 @@
+/* Copyright (C) 2006 MySQL AB
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
+
+#ifndef _NFS_MEM_MGR_H_
+#define _NFS_MEM_MGR_H_
+
+#include <stddef.h>
+
+namespace Nfs {
+
+/*
+	NfsMemMgr tells the Boehm collector about Falcon's memory.
+
+	Managed memory is reclaimed once nothing refers to it. The collector looks
+	for references in Falcon's static data, in unmanaged memory, and on the
+	stacks of attached threads. It does not look in memory which came from
+	malloc, including the server's own memory and C++ exception objects.
+*/
+
+class NfsMemMgr
+{
+public:
+	static void		start(void);
+
+	// Reclaimed by the collector, and must not contain references
+
+	static char*	allocateText(size_t size);
+
+	// Kept until released, and searched for references
+
+	static void*	allocateUnmanaged(size_t size);
+
+	// Kept until released, but not searched. For large buffers.
+
+	static void*	allocateBuffer(size_t size);
+
+	static bool		isOurs(void *object);
+	static void		release(void *object);
+
+	/*
+		A thread must be attached while it is using Falcon.
+
+		The collector stops attached threads with a signal, and the server
+		gives up on a client if waiting for it is interrupted too often. So a
+		server thread is only attached for the length of each call.
+	*/
+
+	class Scope
+	{
+	public:
+		Scope()		{ if (depth++ == 0) attach(); }
+		~Scope()	{ if (--depth == 0) detach(); }
+
+	private:
+		Scope(const Scope&);
+		Scope& operator=(const Scope&);
+
+		static void		attach(void);
+		static void		detach(void);
+
+		static __thread int		depth;
+		static __thread bool	attached;
+	};
+};
+
+} // namespace Nfs
+
+#endif

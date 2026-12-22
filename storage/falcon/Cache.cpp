@@ -27,6 +27,7 @@
 #endif // PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
 #include "Engine.h"
 #include "Cache.h"
+#include "NfsMemMgr.h"
 #include "BDB.h"
 #include "Dbb.h"
 #include "Page.h"
@@ -296,7 +297,7 @@ int Cache::allocMoreBuffers(int curBdbsDesired)
 		bytesThisHunk = (pageSize * bdbsThisHunk) + DISK_BUFFER_ALIGNMENT;
 		try {
 			// get a buffer that we can align
-			rawBufferStart = new char[(unsigned int)bytesThisHunk];
+			rawBufferStart = (char*) NfsMemMgr::allocateBuffer(bytesThisHunk);
 #ifdef PERFORMANCE_TREE_PAGE_CACHE_USE_MLOCK
 			// this REQUIRES a privileged account
 			int sysRetVal;

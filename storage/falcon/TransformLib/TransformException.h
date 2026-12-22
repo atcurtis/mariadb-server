@@ -35,7 +35,7 @@ public:
 	TransformException(const char *txt, ...);
 	virtual ~TransformException();
 
-	JString	text;
+	char		text[1024];	// the collector can't see into an exception
 };
 
 } // namespace Nfs

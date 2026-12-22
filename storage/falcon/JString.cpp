@@ -26,6 +26,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include "Engine.h"
+#include "NfsMemMgr.h"
 #include "Unicode.h"
 
 
@@ -58,7 +59,6 @@ JString::JString ()
  **************************************/
 
 	string = NULL;
-	isStaticString = false;
 }
 
 JString::JString (const char *stuff)
@@ -75,7 +75,6 @@ JString::JString (const char *stuff)
  **************************************/
 
 	string = NULL;
-	isStaticString = false;
 	setString (stuff);
 }
 
@@ -92,9 +91,7 @@ JString::JString (const JString& source)
  *
  **************************************/
 
-	if ((string = source.string))
-		++((int*) string)[-1];
-	isStaticString = false;
+	string = source.string;
 }
 
 JString::~JString ()
@@ -136,17 +133,11 @@ void JString::append (const char* stuff)
 		}
 
 	char *temp = string;
-	++((int*) temp)[-1];
 	int l1 = (int) strlen (temp);
 	int	l2 = (int) strlen (stuff);
-	release();
 	alloc (l1 + l2);
 	memcpy (string, temp, l1);
 	memcpy (string + l1, stuff, l2);
-	temp -= sizeof (int);
-
-	if (--((int*) temp)[0] == 0)
-		delete [] temp;
 }
 
 void JString::append (const char* stuff, int length)
@@ -170,16 +161,10 @@ void JString::append (const char* stuff, int length)
 		}
 
 	char *temp = string;
-	++((int*) temp)[-1];
 	int l1 = (int) strlen (temp);
-	release();
 	alloc (l1 + length);
 	memcpy (string, temp, l1);
 	memcpy (string + l1, stuff, length);
-	temp -= sizeof (int);
-
-	if (--((int*) temp)[0] == 0)
-		delete [] temp;
 }
 
 void JString::setString (const char* stuff)
@@ -255,10 +240,7 @@ JString& JString::operator = (const JString& source)
  *
  **************************************/
 
-	release();
-
-	if ((string = source.string))
-		++((int*) string)[-1];
+	string = source.string;
 
 	return *this;
 }
@@ -338,33 +320,7 @@ JString operator + (const JString& string1, const char *string2)
 
 void JString::release ()
 {
-/**************************************
- *
- *		r e l e a s e
- *
- **************************************
- *
- * Functional description
- *		Clean out string.
- *
- **************************************/
-
-	//Error::validateHeap ("JString::release");
-
-	if (!string)
-		return;
-
-	if (isStaticString)
-		{
-		string = NULL;
-		isStaticString = false;
-		return;
-		}
-
-	string -= sizeof (int);
-
-	if (--((int*) string)[0] == 0)
-		delete [] string;
+	// The collector reclaims the text once nobody is using it
 
 	string = NULL;
 }
@@ -479,16 +435,12 @@ int JString::hash(int tableSize)
 
 void JString::setString(const char * source, int length)
 {
-	alloc (length);
-	memcpy (string, source, length);
-	isStaticString = false;
+	char *text = NfsMemMgr::allocateText(length + 1);
+	memcpy (text, source, length);
+	text [length] = 0;
+	string = text;
 }
 
-void JString::setStringStatic(const char* source)
-{
-	string = const_cast<char*>(source);
-	isStaticString = true;
-}
 
 int JString::findSubstring(const char * string, const char * sub)
 {
@@ -538,11 +490,9 @@ JString JString::upcase(const WCString *source)
 
 void JString::alloc(int length)
 {
-	release();
-	string = new char [length + 1 + sizeof (int)];
-	*((int*) string) = 1;
-	string += sizeof (int);
-	string [length] = 0;
+	char *text = NfsMemMgr::allocateText(length + 1);
+	text [length] = 0;
+	string = text;
 }
 
 bool JString::equalsNoCase(const char * string2)

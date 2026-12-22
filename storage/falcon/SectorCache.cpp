@@ -15,6 +15,7 @@
 
 #include "Engine.h"
 #include "SectorCache.h"
+#include "NfsMemMgr.h"
 #include "SectorBuffer.h"
 #include "Dbb.h"
 #include "BDB.h"
@@ -36,7 +37,7 @@ SectorCache::SectorCache(int numBuffers, int pgSize)
 	numberBuffers = numBuffers;
 	pageSize = pgSize;
 	pagesPerSector = SECTOR_BUFFER_SIZE / pageSize;
-	bufferSpace = new UCHAR[(numberBuffers + 1) * SECTOR_BUFFER_SIZE];
+	bufferSpace = (UCHAR*) NfsMemMgr::allocateBuffer((numberBuffers + 1) * SECTOR_BUFFER_SIZE);
 	UCHAR *p = (UCHAR*) (((UIPTR) bufferSpace + SECTOR_BUFFER_SIZE - 1) / SECTOR_BUFFER_SIZE * SECTOR_BUFFER_SIZE);
 	SectorBuffer *buffer = buffers = nextBuffer = new SectorBuffer[numberBuffers];
 	SectorBuffer *prior = buffer + numberBuffers - 1;

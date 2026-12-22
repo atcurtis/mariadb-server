@@ -33,7 +33,7 @@ public:
 	ArgsException(const char * txt, ...);
 	virtual ~ArgsException();
 
-	JString		text;
+	char		text[1024];	// the collector can't see into an exception
 };
 
 #endif // !defined(AFX_ARGSEXCEPTION_H__0546C1B7_E895_4AC1_A951_AF1812A505B0__INCLUDED_)

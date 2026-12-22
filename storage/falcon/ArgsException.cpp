@@ -39,7 +39,7 @@ ArgsException::ArgsException(const char * txt, ...)
 	if (vsnprintf (temp, sizeof (temp) - 1, txt, args) < 0)
 		temp [sizeof (temp) - 1] = 0;
 
-	text = temp;
+	strcpy (text, temp);
 }
 
 ArgsException::~ArgsException()

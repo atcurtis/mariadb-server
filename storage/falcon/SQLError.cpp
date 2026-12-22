@@ -54,23 +54,8 @@ SQLError::SQLError (SqlCode code, const char *txt, ...)
  **************************************/
 	va_list		args;
 	va_start	(args, txt);
-	char		temp [1024];
-
-	stackTrace = NULL;
-
-	if (vsnprintf (temp, sizeof (temp) - 1, txt, args) < 0)
-		temp [sizeof (temp) - 1] = 0;
-
-	// Special handle how we deal with the error string for out-of-memory
-	// errors by using a static JString method to avoid memory allocations
-
-	if (code != OUT_OF_MEMORY_ERROR)
-		text = temp;
-	else
-		text.setStringStatic(txt);
-
-	error (code, temp);
-	sqlcode = (int) code;
+	init ((int) code, txt, args);
+	va_end		(args);
 }
 
 SQLError::SQLError(const char *trace, int traceLength, SqlCode code, const char * txt, ...)
@@ -85,22 +70,14 @@ SQLError::SQLError(const char *trace, int traceLength, SqlCode code, const char 
  *		SQL exception -- quite generic.
  *
  **************************************/
-	ASSERT(code != OUT_OF_MEMORY_ERROR);
-
 	va_list		args;
 	va_start	(args, txt);
-	char		temp [1024];
+	init ((int) code, txt, args);
+	va_end		(args);
 
-	char *buffer = stackTrace.getBuffer (traceLength);
-	memcpy (buffer, trace, traceLength);
-	stackTrace.releaseBuffer();
-
-	if (vsnprintf (temp, sizeof (temp) - 1, txt, args) < 0)
-		temp [sizeof (temp) - 1] = 0;
-
-	text = temp;
-	error (code, temp);
-	sqlcode = (int) code;
+	int length = MIN(traceLength, (int) sizeof (stackTrace) - 1);
+	memcpy (stackTrace, trace, length);
+	stackTrace [length] = 0;
 }
 
 SQLError::~SQLError ()
@@ -169,21 +146,23 @@ SQLError::SQLError(int code, const char * txt, ...)
 {
 	va_list		args;
 	va_start	(args, txt);
-	char		temp [1024];
-
-	stackTrace = NULL;
-
-	if (vsnprintf (temp, sizeof (temp) - 1, txt, args) < 0)
-		temp [sizeof (temp) - 1] = 0;
-
-	text = temp;
-	error (code, temp);
-	sqlcode = (int) code;
+	init ((int) code, txt, args);
+	va_end		(args);
 }
 
 const char* SQLError::getTrace()
 {
 	return stackTrace;
+}
+
+void SQLError::init(int code, const char *format, va_list args)
+{
+	stackTrace [0] = 0;
+	objectSchema [0] = 0;
+	objectName [0] = 0;
+	vsnprintf (text, sizeof (text), format, args);
+	sqlcode = code;
+	error (code, text);
 }
 
 void SQLError::error(int code, const char *string)
@@ -220,8 +199,8 @@ const char* SQLError::getObjectName()
 
 void SQLError::setObject(const char *schema, const char *name)
 {
-	objectName = name;
-	objectSchema = schema;
+	snprintf (objectName, sizeof (objectName), "%s", (name) ? name : "");
+	snprintf (objectSchema, sizeof (objectSchema), "%s", (schema) ? schema : "");
 }
 
 } // namespace Nfs

@@ -32,6 +32,7 @@
 #include "atomic64.h"
 #include "atomicfast.h"
 #include "MemMgr.h"
+#include "NfsMemMgr.h"
 #include "InfoTable.h"
 #include "SQLError.h"
 #include "Thread.h"
@@ -221,6 +222,13 @@ void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted, const char *file, int line
 void* MemMgrPoolAllocate(MemMgr *pool, size_t Wanted)
 #endif // MEM_DEBUG
 {
+	// Memory outside the record pools belongs to the collector, which has to
+	// search it for references. It has none to give until it has started.
+
+	if (pool == &generalMemoryPool)
+		if (void *unmanaged = NfsMemMgr::allocateUnmanaged(Wanted))
+			return (unmanaged);
+
 #ifdef MEM_DEBUG
 	return (pool->allocate(Wanted, NULL, 0));
 #else // MEM_DEBUG
@@ -235,6 +243,11 @@ void MemMgrPoolRelease(MemMgr *pool, void *releaseMemAddr, const char *file, int
 void MemMgrPoolRelease(MemMgr *pool, void *releaseMemAddr)
 #endif // MEM_DEBUG
 {
+	if (pool == &generalMemoryPool && NfsMemMgr::isOurs(releaseMemAddr)) {
+		NfsMemMgr::release(releaseMemAddr);
+		return;
+	}
+
 #ifdef MEM_DEBUG
 	pool->release(releaseMemAddr,NULL,0);
 #else // MEM_DEBUG

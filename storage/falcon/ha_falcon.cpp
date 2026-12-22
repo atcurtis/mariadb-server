@@ -40,6 +40,7 @@
 #include "StorageTable.h"
 #include "StorageTableShare.h"
 #include "StorageHandler.h"
+#include "NfsMemMgr.h"
 #include "CmdGen.h"
 #include "InfoTable.h"
 #include "Format.h"
@@ -204,6 +205,8 @@ void falcon_lock_deinit(void *lock)
 
 int StorageInterface::falcon_init(void *p)
 {
+	NfsMemMgr::start();
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("falcon_init");
 	falcon_hton = (handlerton *)p;
 	
@@ -288,6 +291,7 @@ int StorageInterface::falcon_init(void *p)
 
 int StorageInterface::falcon_deinit(void *p)
 {
+	NfsMemMgr::Scope gcScope;
 	if(storageHandler)
 		{
 		storageHandler->deleteNfsLogger(StorageInterface::mysqlLogger, NULL);
@@ -486,6 +490,8 @@ StorageInterface::StorageInterface(handlerton *hton, TABLE_SHARE *table_arg)
 
 StorageInterface::~StorageInterface(void)
 {
+	NfsMemMgr::Scope gcScope;
+
 	if (storageTable)
 		storageTable->clearCurrentIndex();
 
@@ -515,6 +521,7 @@ StorageInterface::~StorageInterface(void)
 
 int StorageInterface::rnd_init(bool scan)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::rnd_init");
 	nextRecord = 0;
 	lastRecord = -1;
@@ -525,6 +532,7 @@ int StorageInterface::rnd_init(bool scan)
 
 int StorageInterface::open(const char *name, int mode, uint test_if_locked)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::open");
 
 	// Temporarily comment out DTrace probes in Falcon, see bug #36403
@@ -602,6 +610,7 @@ StorageConnection* StorageInterface::getStorageConnection(THD* thd)
 
 int StorageInterface::close(void)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::close");
 
 	if (storageTable)
@@ -618,6 +627,7 @@ int StorageInterface::close(void)
 
 int StorageInterface::check(THD* thd, HA_CHECK_OPT* check_opt)
 {
+	NfsMemMgr::Scope gcScope;
 #ifdef VALIDATE
 	DBUG_ENTER("StorageInterface::check");
 
@@ -632,6 +642,7 @@ int StorageInterface::check(THD* thd, HA_CHECK_OPT* check_opt)
 
 int StorageInterface::repair(THD* thd, HA_CHECK_OPT* check_opt)
 {
+	NfsMemMgr::Scope gcScope;
 #ifdef VALIDATE
 	DBUG_ENTER("StorageInterface::repair");
 	
@@ -646,6 +657,7 @@ int StorageInterface::repair(THD* thd, HA_CHECK_OPT* check_opt)
 
 int StorageInterface::rnd_next(uchar *buf)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::rnd_next");
 
 	if (activeBlobs)
@@ -676,11 +688,13 @@ int StorageInterface::rnd_next(uchar *buf)
 
 void StorageInterface::unlock_row(void)
 {
+	NfsMemMgr::Scope gcScope;
 	storageTable->unlockRow();
 }
 
 int StorageInterface::rnd_pos(uchar *buf, uchar *pos)
 {
+	NfsMemMgr::Scope gcScope;
 	int recordNumber;
 	DBUG_ENTER("StorageInterface::rnd_pos");
 
@@ -706,6 +720,7 @@ int StorageInterface::rnd_pos(uchar *buf, uchar *pos)
 
 void StorageInterface::position(const uchar *record)
 {
+	NfsMemMgr::Scope gcScope;
   DBUG_ENTER("StorageInterface::position");
   memcpy(ref, &lastRecord, sizeof(lastRecord));
   DBUG_VOID_RETURN;
@@ -713,6 +728,7 @@ void StorageInterface::position(const uchar *record)
 
 int StorageInterface::info(uint what)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::info");
 
 #ifndef NO_OPTIMIZE
@@ -732,6 +748,7 @@ int StorageInterface::info(uint what)
 
 void StorageInterface::getDemographics(void)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::getDemographics");
 
 	stats.records = (ha_rows) storageShare->estimateCardinality();
@@ -767,6 +784,7 @@ void StorageInterface::getDemographics(void)
 
 int StorageInterface::optimize(THD* thd, HA_CHECK_OPT* check_opt)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::optimize");
 
 	int ret = storageTable->optimize();
@@ -791,6 +809,7 @@ const char *StorageInterface::table_type(void) const
 
 void StorageInterface::update_create_info(HA_CREATE_INFO* create_info)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::update_create_info");
 	if (!(create_info->used_fields & HA_CREATE_USED_AUTO)) 
 		{
@@ -817,6 +836,7 @@ ulong StorageInterface::index_flags(uint idx, uint part, bool all_parts) const
 
 int StorageInterface::create(const char *mySqlName, TABLE *form, HA_CREATE_INFO *info)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::create");
 	DDLGuard guard;
 	tempTable = (info->options & HA_LEX_CREATE_TMP_TABLE) ? true : false;
@@ -935,6 +955,7 @@ int StorageInterface::create(const char *mySqlName, TABLE *form, HA_CREATE_INFO 
 
 int StorageInterface::createIndex(const char *schemaName, const char *tableName, TABLE *srvTable, int indexId)
 {
+	NfsMemMgr::Scope gcScope;
 	int ret = 0;
 	CmdGen gen;
 	StorageIndexDesc indexDesc;
@@ -964,6 +985,7 @@ int StorageInterface::createIndex(const char *schemaName, const char *tableName,
 
 int StorageInterface::dropIndex(const char *schemaName, const char *tableName, TABLE *srvTable, int indexId, bool online)
 {
+	NfsMemMgr::Scope gcScope;
 	StorageIndexDesc indexDesc;
 	getKeyDesc(srvTable, indexId, &indexDesc);
 	
@@ -985,6 +1007,7 @@ bool StorageInterface::check_if_incompatible_data(HA_CREATE_INFO* create_info, u
 THR_LOCK_DATA **StorageInterface::store_lock(THD *thd, THR_LOCK_DATA **to,
                                             enum thr_lock_type lock_type)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::store_lock");
 	//lockForUpdate = (lock_type == TL_WRITE && thd->lex->sql_command == SQLCOM_SELECT);
 	lockForUpdate = (lock_type == TL_WRITE);
@@ -1038,6 +1061,7 @@ THR_LOCK_DATA **StorageInterface::store_lock(THD *thd, THR_LOCK_DATA **to,
 
 int StorageInterface::delete_table(const char *tableName)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::delete_table");
 	DDLGuard guard;
 
@@ -1091,6 +1115,7 @@ int StorageInterface::delete_table(const char *tableName)
 #ifdef TRUNCATE_ENABLED
 int StorageInterface::delete_all_rows()
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::delete_all_rows");
 
 	if (!mySqlThread)
@@ -1130,6 +1155,7 @@ uint StorageInterface::max_supported_keys(void) const
 
 int StorageInterface::write_row(const uchar *buff)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::write_row");
 
 	/*
@@ -1191,6 +1217,7 @@ int StorageInterface::write_row(const uchar *buff)
 
 int StorageInterface::update_row(const uchar* oldData, const uchar* newData)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::update_row");
 	DBUG_ASSERT (lastRecord >= 0);
 
@@ -1224,6 +1251,7 @@ int StorageInterface::update_row(const uchar* oldData, const uchar* newData)
 
 int StorageInterface::delete_row(const uchar* buf)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::delete_row");
 	DBUG_ASSERT (lastRecord >= 0);
 
@@ -1239,6 +1267,7 @@ int StorageInterface::delete_row(const uchar* buf)
 
 int StorageInterface::commit(THD* thd, bool all)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::commit");
 	StorageConnection *storageConnection = getStorageConnection(thd);
 	int ret = 0;
@@ -1268,6 +1297,7 @@ int StorageInterface::commit(THD* thd, bool all)
 
 int StorageInterface::prepare(THD* thd, bool all)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::prepare");
 
 	if (all || !thd_test_options(thd, OPTION_NOT_AUTOCOMMIT | OPTION_BEGIN))
@@ -1291,6 +1321,7 @@ int StorageInterface::prepare(THD* thd, bool all)
 
 int StorageInterface::rollback(THD *thd, bool all)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::rollback");
 	StorageConnection *storageConnection = getStorageConnection(thd);
 	int ret = 0;
@@ -1320,6 +1351,7 @@ int StorageInterface::rollback(THD *thd, bool all)
 
 int StorageInterface::commit_by_xid(XID* xid)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::commit_by_xid");
 	int ret = storageHandler->commitByXid(sizeof(XID), (const unsigned char*) xid);
 	DBUG_RETURN(ret);
@@ -1327,6 +1359,7 @@ int StorageInterface::commit_by_xid(XID* xid)
 
 int StorageInterface::rollback_by_xid(XID* xid)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::rollback_by_xid");
 	int ret = storageHandler->rollbackByXid(sizeof(XID), (const unsigned char*) xid);
 	DBUG_RETURN(ret);
@@ -1334,6 +1367,7 @@ int StorageInterface::rollback_by_xid(XID* xid)
 
 int StorageInterface::start_consistent_snapshot(THD *thd)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::start_consistent_snapshot");
 	int ret = storageHandler->startTransaction(thd, TRANSACTION_CONSISTENT_READ);
 	if (!ret)
@@ -1361,6 +1395,7 @@ const COND* StorageInterface::cond_push(const COND* cond)
 
 void StorageInterface::startTransaction(void)
 {
+	NfsMemMgr::Scope gcScope;
 	threadSwitch(table->in_use);
 
 	int isolation = getTransactionIsolation(mySqlThread);
@@ -1385,18 +1420,21 @@ void StorageInterface::startTransaction(void)
 
 int StorageInterface::savepointSet(THD *thd, void *savePoint)
 {
+	NfsMemMgr::Scope gcScope;
 	return storageHandler->savepointSet(thd, savePoint);
 }
 
 
 int StorageInterface::savepointRollback(THD *thd, void *savePoint)
 {
+	NfsMemMgr::Scope gcScope;
 	return storageHandler->savepointRollback(thd, savePoint);
 }
 
 
 int StorageInterface::savepointRelease(THD *thd, void *savePoint)
 {
+	NfsMemMgr::Scope gcScope;
 	return storageHandler->savepointRelease(thd, savePoint);
 }
 
@@ -1404,6 +1442,7 @@ int StorageInterface::savepointRelease(THD *thd, void *savePoint)
 int StorageInterface::index_read(uchar *buf, const uchar *keyBytes, uint key_len,
                                 enum ha_rkey_function find_flag)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::index_read");
 	int which = 0;
 
@@ -1472,6 +1511,7 @@ int StorageInterface::index_read(uchar *buf, const uchar *keyBytes, uint key_len
 
 int StorageInterface::index_init(uint idx, bool sorted)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::index_init");
 	active_index = idx;
 	nextRecord = 0;
@@ -1509,6 +1549,7 @@ int StorageInterface::index_init(uint idx, bool sorted)
 
 int StorageInterface::index_end(void)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::index_end");
 	
 	storageTable->indexEnd();
@@ -1518,6 +1559,7 @@ int StorageInterface::index_end(void)
 
 ha_rows StorageInterface::records_in_range(uint indexId, const key_range *lower, const key_range *upper, page_range *pages)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::records_in_range");
 
 #ifdef NO_OPTIMIZE
@@ -1691,6 +1733,7 @@ void StorageInterface::getKeyDesc(TABLE *srvTable, int indexId, StorageIndexDesc
 
 int StorageInterface::rename_table(const char *from, const char *to)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::rename_table");
 	DDLGuard guard;
 	//tempTable = storageHandler->isTempTable(from) > 0;
@@ -1718,6 +1761,7 @@ int StorageInterface::read_range_first(const key_range *start_key,
                                       const key_range *end_key,
                                       bool eq_range_arg, bool sorted)
 {
+	NfsMemMgr::Scope gcScope;
         int res;
 	DBUG_ENTER("StorageInterface::read_range_first");
 
@@ -1804,6 +1848,7 @@ int StorageInterface::scanRange(const key_range *start_key,
 
 int StorageInterface::index_first(uchar* buf)
 {
+	NfsMemMgr::Scope gcScope;
 	storageTable->indexScan(indexOrder);
 
 	return index_next(buf);
@@ -1811,6 +1856,7 @@ int StorageInterface::index_first(uchar* buf)
 
 int StorageInterface::index_next(uchar *buf)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::index_next");
 
 	if (activeBlobs)
@@ -1870,6 +1916,7 @@ int StorageInterface::index_next(uchar *buf)
 
 int StorageInterface::index_next_same(uchar *buf, const uchar *key, uint key_len)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::index_next_same");
 
 	for (;;)
@@ -1889,6 +1936,7 @@ int StorageInterface::index_next_same(uchar *buf, const uchar *key, uint key_len
 
 IO_AND_CPU_COST StorageInterface::scan_time(void)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::scan_time");
 	IO_AND_CPU_COST cost;
 
@@ -1900,6 +1948,7 @@ IO_AND_CPU_COST StorageInterface::scan_time(void)
 
 bool StorageInterface::threadSwitch(THD* newThread)
 {
+	NfsMemMgr::Scope gcScope;
 	if (newThread == mySqlThread)
 		return false;
 
@@ -2081,6 +2130,7 @@ int StorageInterface::getMySqlError(int storageError)
 
 int StorageInterface::start_stmt(THD *thd, thr_lock_type lock_type)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::start_stmt");
 	threadSwitch(thd);
 
@@ -2100,6 +2150,7 @@ int StorageInterface::reset()
 
 int StorageInterface::external_lock(THD *thd, int lock_type)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::external_lock");
 	threadSwitch(thd);
 
@@ -2194,6 +2245,7 @@ void StorageInterface::get_auto_increment(ulonglong offset, ulonglong increment,
                                          ulonglong *first_value,
                                          ulonglong *nb_reserved_values)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::get_auto_increment");
 	*first_value = storageShare->getSequenceValue(1);
 	*nb_reserved_values = 1;
@@ -2209,6 +2261,7 @@ const char *StorageInterface::index_type(uint key_number)
 
 void StorageInterface::dropDatabase(handlerton *hton, char *path)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::dropDatabase");
 	storageHandler->dropDatabase(path);
 
@@ -2228,16 +2281,19 @@ void StorageInterface::freeActiveBlobs(void)
 
 void StorageInterface::shutdown(handlerton *htons)
 {
+	NfsMemMgr::Scope gcScope;
 	falcon_deinit(0);
 }
 
 int StorageInterface::panic(handlerton* hton, ha_panic_function flag)
 {
+	NfsMemMgr::Scope gcScope;
 	return falcon_deinit(0);
 }
 
 int StorageInterface::closeConnection(THD *thd)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("NfsStorageEngine::closeConnection");
 	storageHandler->closeConnections(thd);
 	thd_set_ha_data(thd, falcon_hton, NULL);
@@ -2319,6 +2375,7 @@ int StorageInterface::setIndexes(TABLE *srvTable)
 
 int StorageInterface::remapIndexes(TABLE *srvTable)
 {
+	NfsMemMgr::Scope gcScope;
 	int ret = 0;
 	
 	storageShare->deleteIndexes();
@@ -2338,6 +2395,7 @@ int StorageInterface::remapIndexes(TABLE *srvTable)
 
 bool StorageInterface::validateIndexes(TABLE *srvTable, bool exclusiveLock)
 {
+	NfsMemMgr::Scope gcScope;
 	bool ret = true;
 	
 	if (!srvTable)
@@ -2989,6 +3047,7 @@ int StorageInterface::extra(ha_extra_function operation)
 
 bool StorageInterface::get_error_message(int error, String *buf)
 {
+	NfsMemMgr::Scope gcScope;
 	if (storageConnection)
 		{
 		const char *text = storageConnection->getLastErrorString();
@@ -3002,6 +3061,7 @@ bool StorageInterface::get_error_message(int error, String *buf)
 
 void StorageInterface::unlockTable(void)
 {
+	NfsMemMgr::Scope gcScope;
 	if (tableLocked)
 		{
 		storageShare->unlock();
@@ -3139,6 +3199,7 @@ int NfsPluginHandler::deinitPerfRecordMemorySummaryInfo(void *p)
 //*****************************************************************************
 int NfsPluginHandler::getSystemMemoryDetailInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3181,6 +3242,7 @@ int NfsPluginHandler::deinitSystemMemoryDetailInfo(void *p)
 
 int NfsPluginHandler::getSystemMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	//return(pluginHandler->fillSystemMemorySummaryTable(thd, tables, cond));
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
@@ -3227,6 +3289,7 @@ int NfsPluginHandler::deinitSystemMemorySummaryInfo(void *p)
 
 int NfsPluginHandler::getRecordCacheDetailInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3270,6 +3333,7 @@ int NfsPluginHandler::deinitRecordCacheDetailInfo(void *p)
 
 int NfsPluginHandler::getRecordCacheSummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
@@ -3315,6 +3379,7 @@ int NfsPluginHandler::deinitRecordCacheSummaryInfo(void *p)
 
 int NfsPluginHandler::getTableSpaceIOInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3360,6 +3425,7 @@ int NfsPluginHandler::deinitTableSpaceIOInfo(void *p)
 
 int NfsPluginHandler::getTransactionInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3407,6 +3473,7 @@ int NfsPluginHandler::deinitTransactionInfo(void *p)
 
 int NfsPluginHandler::getTransactionSummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3450,6 +3517,7 @@ int NfsPluginHandler::deinitTransactionSummaryInfo(void *p)
 
 int NfsPluginHandler::getSerialLogInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3492,6 +3560,7 @@ int NfsPluginHandler::deinitSerialLogInfo(void *p)
 
 int NfsPluginHandler::getFalconVersionInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3531,6 +3600,7 @@ int NfsPluginHandler::deinitFalconVersionInfo(void *p)
 
 int NfsPluginHandler::getSyncInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 {
+	NfsMemMgr::Scope gcScope;
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
 	if (storageHandler)
@@ -3569,6 +3639,7 @@ static void updateIndexChillThreshold(MYSQL_THD thd,
                                       struct st_mysql_sys_var *var,
                                       void *var_ptr, const void *save)
 {
+	NfsMemMgr::Scope gcScope;
 	falcon_index_chill_threshold = *(uint *)save;
 	if(storageHandler)
 		storageHandler->setIndexChillThreshold(falcon_index_chill_threshold);
@@ -3578,6 +3649,7 @@ static void updateRecordChillThreshold(MYSQL_THD thd,
                                       struct st_mysql_sys_var *var,
                                       void *var_ptr, const void *save)
 {
+	NfsMemMgr::Scope gcScope;
 	falcon_record_chill_threshold = *(uint *)save;
 	if(storageHandler)
 		storageHandler->setRecordChillThreshold(falcon_record_chill_threshold);
@@ -3586,22 +3658,26 @@ static void updateRecordChillThreshold(MYSQL_THD thd,
 static void updateErrorInject(MYSQL_THD thd, struct st_mysql_sys_var *var,
 	void *var_ptr, const void *save)
 {
+	NfsMemMgr::Scope gcScope;
 	ERROR_INJECTOR_PARSE(*(const char**)save);
 }
 void StorageInterface::updateRecordMemoryMax(MYSQL_THD thd, struct st_mysql_sys_var* variable, void* var_ptr, const void* save)
 {
+	NfsMemMgr::Scope gcScope;
 	falcon_record_memory_max = *(ulonglong*) save;
 	storageHandler->setRecordMemoryMax(falcon_record_memory_max);
 }
 
 void StorageInterface::updateRecordScavengeThreshold(MYSQL_THD thd, struct st_mysql_sys_var* variable, void* var_ptr, const void* save)
 {
+	NfsMemMgr::Scope gcScope;
 	falcon_record_scavenge_threshold = *(uint*) save;
 	storageHandler->setRecordScavengeThreshold(falcon_record_scavenge_threshold);
 }
 
 void StorageInterface::updateRecordScavengeFloor(MYSQL_THD thd, struct st_mysql_sys_var* variable, void* var_ptr, const void* save)
 {
+	NfsMemMgr::Scope gcScope;
 	falcon_record_scavenge_floor = *(uint*) save;
 	storageHandler->setRecordScavengeFloor(falcon_record_scavenge_floor);
 }
@@ -3609,6 +3685,7 @@ void StorageInterface::updateRecordScavengeFloor(MYSQL_THD thd, struct st_mysql_
 
 void StorageInterface::updateDebugMask(MYSQL_THD thd, struct st_mysql_sys_var* variable, void* var_ptr, const void* save)
 {
+	NfsMemMgr::Scope gcScope;
 	falcon_debug_mask = *(uint*) save;
 	falcon_debug_mask&= ~(LogMysqlInfo|LogMysqlWarning|LogMysqlError);
 	storageHandler->deleteNfsLogger(StorageInterface::logger, NULL);

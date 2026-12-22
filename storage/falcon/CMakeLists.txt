@@ -113,6 +113,7 @@ SET(FALCON_SOURCES
   MetaDataResultSet.cpp
   Module.cpp
   Mutex.cpp
+  NfsMemMgr.cpp
   MySQLCollation.cpp
   NAlias.cpp
   NBitmap.cpp
@@ -304,13 +305,24 @@ SET(FALCON_SOURCES
   TransformLib/TransformUtil.cpp
 )
 
-MYSQL_ADD_PLUGIN(falcon ${FALCON_SOURCES} STORAGE_ENGINE MODULE_ONLY)
+FIND_PATH(GC_INCLUDE_DIR gc/gc.h)
+FIND_LIBRARY(GC_LIBRARY gc)
+IF(NOT GC_INCLUDE_DIR OR NOT GC_LIBRARY)
+  MESSAGE_ONCE(falcon "Falcon needs the Boehm garbage collector (libgc-dev)")
+  RETURN()
+ENDIF()
+
+MYSQL_ADD_PLUGIN(falcon ${FALCON_SOURCES} STORAGE_ENGINE MODULE_ONLY
+  LINK_LIBRARIES ${GC_LIBRARY})
 
 IF(TARGET falcon)
   TARGET_INCLUDE_DIRECTORIES(falcon PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/TransformLib)
   TARGET_COMPILE_DEFINITIONS(falcon PRIVATE
     _REENTRANT _PTHREADS FALCONDB STORAGE_ENGINE MYSQL_SERVER)
+  TARGET_INCLUDE_DIRECTORIES(falcon PRIVATE ${GC_INCLUDE_DIR})
+  # The collector keeps addresses in the plugin, so never unload it
+  TARGET_LINK_OPTIONS(falcon PRIVATE -Wl,-z,nodelete)
   TARGET_COMPILE_OPTIONS(falcon PRIVATE -w -fexceptions -fpermissive -fno-sized-deallocation
     -fno-strict-aliasing -fno-delete-null-pointer-checks -fwrapv)
 ENDIF()

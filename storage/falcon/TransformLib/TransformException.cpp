@@ -17,6 +17,7 @@
 //
 //////////////////////////////////////////////////////////////////////
 
+#include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include "Transform.h"
@@ -41,7 +42,7 @@ TransformException::TransformException(const char *txt, ...)
 	if (vsnprintf (temp, sizeof (temp) - 1, txt, args) < 0)
 		temp [sizeof (temp) - 1] = 0;
 
-	text = temp;
+	strcpy (text, temp);
 }
 
 TransformException::~TransformException()

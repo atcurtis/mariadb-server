@@ -31,6 +31,7 @@
 #include <errno.h>
 #include "Engine.h"
 #include "Thread.h"
+#include "NfsMemMgr.h"
 #include "Threads.h"
 #include "SyncObject.h"
 #include "Sync.h"
@@ -162,6 +163,7 @@ Thread::~Thread()
 
 THREAD_RET Thread::thread(void * parameter)
 {
+	NfsMemMgr::Scope gcScope;
 	Thread *thread = (Thread*) parameter;
 	thread->thread();
 	lockExitMutex();

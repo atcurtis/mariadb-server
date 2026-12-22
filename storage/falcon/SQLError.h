@@ -24,6 +24,7 @@
 #ifndef __SQLERROR_H
 #define __SQLERROR_H
 
+#include <stdarg.h>
 #include "SQLException.h"
 #include "JString.h"
 
@@ -49,12 +50,16 @@ public:
 	operator	const char*();
 
 	int			sqlcode;
-	JString		text;
-	JString		stackTrace;
-	JString		objectSchema;
-	JString		objectName;
+
+	// The collector can't see into an exception, so keep the text here
+
+	char		text[1024];
+	char		stackTrace[1024];
+	char		objectSchema[256];
+	char		objectName[256];
 
 private:
+	void init (int sqlcode, const char *format, va_list args);
 	void error (int sqlcode, const char *string);
     };
 
