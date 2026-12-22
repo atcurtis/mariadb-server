@@ -53,6 +53,7 @@ struct charset_info_st;
 
 /* For row_field() */
 #define MYSQL_PSM_UNSIGNED 0x100
+#define MYSQL_PSM_JSON 0x200
 
 /*
   Services for a running routine.
@@ -100,7 +101,8 @@ struct st_mysql_psmcallbacks
     A result set: row_field() for each column, then the rows, then eof.
 
     The type is one of enum_field_types. MYSQL_PSM_UNSIGNED can be added to a
-    numeric one.
+    numeric one, and MYSQL_PSM_JSON to a text or blob one for a JSON column.
+    ENUM and SET columns are text, as a result's column has no members.
 
     A function with RETURNS TABLE sends one result set, the rows of the table.
     Its columns are declared, so row_field() can be left out and the types are
@@ -174,6 +176,13 @@ struct st_mysql_psmcontext
   char is_function;             /* there is a result to store */
   char no_sql;                  /* the routine was declared NO SQL */
   const struct charset_info_st *latin1; /* for store_string() */
+  /* For store_string(): utf8mb4, which a NULL character set also means */
+  const struct charset_info_st *utf8mb4;
+  /*
+    For store_string() of bytes: a type which holds only bytes, such as
+    VECTOR, takes no other character set
+  */
+  const struct charset_info_st *binary;
   /*
     db.name as the server's messages give it, the name in lower case; utf8,
     zero terminated; "" for a block
@@ -263,7 +272,8 @@ enum enum_mysql_psm_param_mode
 };
 
 /*
-  A parameter of a routine, for compile(). The names are given only there:
+  A parameter of a routine, for find() and compile(). The names are given
+  only there:
   entry i is index i of the context in execute(), and the RETURN entry, last
   for a function, is index -1 there. name and type are utf8mb4, not zero
   terminated; type is the SQL type as SHOW CREATE writes it, but json for
@@ -312,7 +322,17 @@ struct st_mysql_psmlanguage
     installed, one of them is used.
   */
   const char *language;
-  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
+  /*
+    The routine of an EXTERNAL NAME, with the parameters of the routine
+    which names it, as compile() gets them; release() follows. It is called
+    at the first call of each routine in a statement, so two routines with
+    the same EXTERNAL NAME each get a handle for their own parameters. On
+    failure it should report the error; else the server reports one that
+    names the routine.
+  */
+  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
+              const char *name, size_t name_length,
+              const struct st_mysql_psm_param *params, int param_count);
   /*
     Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
     Otherwise it is find() for the code after AS, which is in utf8mb4 and not

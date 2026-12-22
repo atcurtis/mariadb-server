@@ -43,6 +43,39 @@ SELECT conn() = CONNECTION_ID();
 conn() = CONNECTION_ID()
 1
 DROP FUNCTION conn;
+CREATE FUNCTION vec(h TEXT) RETURNS VECTOR(3)
+LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT VEC_ToText(vec(HEX(VEC_FromText('[1,2,3]'))));
+VEC_ToText(vec(HEX(VEC_FromText('[1,2,3]'))))
+[1,2,3]
+# The field still checks them
+SELECT vec('0000');
+ERROR 22007: Incorrect vector value: '\x00\x00' for column ``.``.`vec('0000')` at row 0
+CREATE FUNCTION bytes_of(h TEXT) RETURNS VARBINARY(10)
+LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT HEX(bytes_of('00ff41'));
+HEX(bytes_of('00ff41'))
+00FF41
+DROP FUNCTION vec;
+DROP FUNCTION bytes_of;
+CREATE FUNCTION utf8_of(h TEXT) RETURNS TEXT CHARACTER SET utf8mb4
+LANGUAGE Deep_Thought EXTERNAL NAME 'utf8mb4';
+CREATE FUNCTION latin1_of(h TEXT) RETURNS TEXT CHARACTER SET latin1
+LANGUAGE Deep_Thought EXTERNAL NAME 'utf8mb4';
+SELECT HEX(utf8_of('F09F90AC')) AS dolphin, HEX(latin1_of('C3BC')) AS u_umlaut;
+dolphin	u_umlaut
+F09F90AC	FC
+DROP FUNCTION utf8_of;
+DROP FUNCTION latin1_of;
+CREATE FUNCTION sig1(a JSON, b INT UNSIGNED) RETURNS JSON
+LANGUAGE Deep_Thought EXTERNAL NAME 'signature';
+CREATE FUNCTION sig2(c VARCHAR(10)) RETURNS TEXT
+LANGUAGE Deep_Thought EXTERNAL NAME 'signature';
+SELECT sig1('[1]', 2) AS one, sig2('x') AS two, sig1('[2]', 3) AS again;
+one	two	again
+a json, b int(10) unsigned -> json	c varchar(10) -> text	a json, b int(10) unsigned -> json
+DROP FUNCTION sig1;
+DROP FUNCTION sig2;
 DROP PROCEDURE sig;
 DROP FUNCTION tz;
 DROP FUNCTION untz;

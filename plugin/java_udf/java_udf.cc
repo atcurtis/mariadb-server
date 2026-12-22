@@ -207,7 +207,9 @@ static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 
 
 static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
-                         const char *name, size_t name_length)
+                         const char *name, size_t name_length,
+                         const struct st_mysql_psm_param *params __attribute__((unused)),
+                         int param_count __attribute__((unused)))
 {
   Java_call call(jvm, thd, NULL);
   JNIEnv *env= call.env();

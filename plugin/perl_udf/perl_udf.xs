@@ -717,7 +717,9 @@ static int udf_find_routine(st_perl_thread *thread,
 
 
 static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
-                         const char *name, size_t name_length)
+                         const char *name, size_t name_length,
+                         const struct st_mysql_psm_param *params __attribute__((unused)),
+                         int param_count __attribute__((unused)))
 {
   st_perl_thread *thread= acquire_perl(thd);
   int error;

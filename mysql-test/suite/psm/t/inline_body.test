@@ -71,4 +71,24 @@ SET NAMES utf8mb4;
 SELECT h(), HEX(h());
 DROP FUNCTION h;
 
+--echo # A KILL while the code compiles gives the KILL's error, not one of the
+--echo # code
+connect (con1, localhost, root,,);
+let $id= `SELECT CONNECTION_ID()`;
+send CREATE FUNCTION slow() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  AS $$wait for KILL$$;
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%wait for KILL%';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+disconnect con1;
+connection default;
+--error ER_SP_DOES_NOT_EXIST
+SHOW CREATE FUNCTION slow;
+
 UNINSTALL PLUGIN Deep_Thought;

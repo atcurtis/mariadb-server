@@ -1,10 +1,14 @@
 INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
 #
-# A routine is looked up once for each statement
+# A routine is looked up once for each statement, a handle made once
+# for each signature
 #
 CREATE FUNCTION half() RETURNS TEXT
 LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
 CREATE FUNCTION also_half() RETURNS TEXT
+LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+# The same EXTERNAL NAME with other parameters: a handle of its own
+CREATE FUNCTION half_arg(a INT) RETURNS TEXT
 LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
 CREATE FUNCTION echo_(a INT) RETURNS TEXT
 LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'echo';
@@ -18,6 +22,8 @@ WHILE i < 100 DO
 SET a= half(), i= i + 1;
 END WHILE;
 END|
+SELECT half(), also_half(), half_arg(seq) FROM seq_1_to_100;
+# find() was called: 2
 SELECT half() FROM seq_1_to_1000;
 # find() was called: 1
 SELECT half(), also_half(), echo_(seq) FROM seq_1_to_1000;
@@ -35,6 +41,7 @@ SELECT bad() FROM seq_1_to_10;
 # Nothing keeps the plugin after the statement
 DROP FUNCTION half;
 DROP FUNCTION also_half;
+DROP FUNCTION half_arg;
 DROP FUNCTION echo_;
 DROP FUNCTION bad;
 DROP PROCEDURE many;

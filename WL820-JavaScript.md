@@ -71,8 +71,9 @@ BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 41, t TEXT = 'v')
 AS $$ my ($n, $t) = @_; return [[ "$t " . ($n + 1) ]]; $$ END;
 ```
 
-- The form is `BEGIN NOT ATOMIC LANGUAGE lang [(name type = value, ...)]
-  AS code END`, with the code as after `AS` in `CREATE`. It is a statement by
+- The form is `BEGIN NOT ATOMIC LANGUAGE lang [([name type = value, ...])]
+  AS code END`, with the code as after `AS` in `CREATE`; `()` is the same as
+  no list. It is a statement by
   itself, like an SQL `BEGIN NOT ATOMIC` block: from a client, in `PREPARE`
   or `EXECUTE IMMEDIATE`, not inside a routine, and not in Oracle mode.
 - It runs as a procedure would: it can return result sets and run SQL. Each

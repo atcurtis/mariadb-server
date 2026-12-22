@@ -302,7 +302,9 @@ static int xmlrpc_plugin_release(MYSQL_THD thd __attribute__((unused)),
 
 
 static int xmlrpc_plugin_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
-                              const char *name, size_t name_length)
+                              const char *name, size_t name_length,
+                              const struct st_mysql_psm_param *params __attribute__((unused)),
+                              int param_count __attribute__((unused)))
 {
   MYSQL_PSM_ROUTINE routine=
     (MYSQL_PSM_ROUTINE) calloc(1, sizeof(struct st_mysql_psmroutine));

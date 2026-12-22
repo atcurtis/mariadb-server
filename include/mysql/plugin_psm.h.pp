@@ -760,6 +760,8 @@ struct st_mysql_psmcontext
   char is_function;
   char no_sql;
   const struct charset_info_st *latin1;
+  const struct charset_info_st *utf8mb4;
+  const struct charset_info_st *binary;
   const char *routine_name;
   unsigned long long connection_id;
 public:
@@ -835,7 +837,9 @@ struct st_mysql_psmlanguage
 {
   int interface_version;
   const char *language;
-  int (*find)(THD*, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
+  int (*find)(THD*, MYSQL_PSM_ROUTINE *handle,
+              const char *name, size_t name_length,
+              const struct st_mysql_psm_param *params, int param_count);
   int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
                  const char *body, size_t body_length,
                  const struct st_mysql_psm_param *params, int param_count);

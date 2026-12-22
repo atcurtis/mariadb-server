@@ -7,6 +7,10 @@ INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought AS $$row a; b$$ END;
 deep_thought
 row a; b
+# An empty list of parameters is the same as none
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought () AS $$row a; b$$ END;
+deep_thought
+row a; b
 # Parameters by name and type, with any expression as a value
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = 1+1, t TEXT = 'x') AS $$row$$ END;
 deep_thought

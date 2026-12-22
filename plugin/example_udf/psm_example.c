@@ -34,6 +34,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
 #include <mysqld_error.h>
+#ifndef _WIN32
+#include <time.h>
+#endif
 
 typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
@@ -44,6 +47,8 @@ struct st_mysql_psmroutine
   /* Code after AS, see simple_psm_compile() */
   char *code, *names, *returns;
   size_t code_length;
+  /* The parameters find() was given, as "name type, ... -> type" */
+  char *signature;
   int name_count;
 };
 
@@ -71,6 +76,7 @@ static int test_echo(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_fail_silently(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_no_result(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_more_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_numbers(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_misuse(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_param_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -90,6 +96,9 @@ static int test_tz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_untz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -103,6 +112,7 @@ static const struct
   {"fail_silently", test_fail_silently},
   {"no_result", test_no_result},
   {"types", test_types},
+  {"more_types", test_more_types},
   {"numbers", test_numbers},
   {"misuse", test_misuse},
   {"param_types", test_param_types},
@@ -119,7 +129,10 @@ static const struct
   {"tz", test_tz},
   {"untz", test_untz},
   {"name", test_name},
-  {"connection", test_connection}
+  {"connection", test_connection},
+  {"bytes", test_bytes},
+  {"utf8mb4", test_utf8mb4},
+  {"signature", test_signature}
 };
 
 
@@ -162,9 +175,37 @@ static int simple_psm_plugin_deinit(void *arg __attribute__((unused)))
 }
 
 
+/* "name type, ... -> type" of the parameters, malloc()ed */
+static char *make_signature(const struct st_mysql_psm_param *params,
+                            int param_count)
+{
+  size_t length= 1;
+  char *text, *to;
+  int i;
+  for (i= 0; i < param_count; i++)
+    length+= params[i].name_length + params[i].type_length + 6;
+  if (!(text= to= (char *) malloc(length)))
+    return NULL;
+  for (i= 0; i < param_count; i++)
+  {
+    if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
+      to+= sprintf(to, " -> %.*s", (int) params[i].type_length,
+                   params[i].type);
+    else
+      to+= sprintf(to, "%s%.*s %.*s", i ? ", " : "",
+                   (int) params[i].name_length, params[i].name,
+                   (int) params[i].type_length, params[i].type);
+  }
+  *to= 0;
+  return text;
+}
+
+
 static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
                            MYSQL_PSM_ROUTINE *handle,
-                           const char *name, size_t name_length)
+                           const char *name, size_t name_length,
+                           const struct st_mysql_psm_param *params,
+                           int param_count)
 {
   dispatch_ptr dispatch= NULL;
   size_t i;
@@ -184,6 +225,12 @@ static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
     snprintf((*handle)->answer, sizeof((*handle)->answer), "%s",
              ultimate_answer ? ultimate_answer : "");
 	(*handle)->dispatch= dispatch;
+    if (!((*handle)->signature= make_signature(params, param_count)))
+    {
+      free(*handle);
+      *handle= NULL;
+      return -1;
+    }
     return 0;
   }
   return -1;
@@ -207,6 +254,7 @@ static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
   free(handle->code);
   free(handle->names);
   free(handle->returns);
+  free(handle->signature);
   free(handle);
   return 0;
 }
@@ -216,9 +264,10 @@ static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
   Code in CREATE, for the tests: any text compiles, unless it has "error" in
   it. The routine returns the text, then " (name=value, ...)" for its
   arguments and " -> type" for the type of the result. A procedure does
-  nothing.
+  nothing. Code which says "wait for KILL" waits until the statement is
+  killed, at most 30 seconds, and fails without an error of its own.
 */
-static int simple_psm_compile(MYSQL_THD thd __attribute__((unused)),
+static int simple_psm_compile(MYSQL_THD thd,
                               MYSQL_PSM_ROUTINE *handle,
                               const char *body, size_t body_length,
                               const struct st_mysql_psm_param *params,
@@ -230,6 +279,25 @@ static int simple_psm_compile(MYSQL_THD thd __attribute__((unused)),
   char *to;
   number_of_finds++;
 
+  for (i= 0; i + 13 <= (int) body_length; i++)
+  {
+    if (!memcmp(body + i, "wait for KILL", 13))
+    {
+      int waited;
+      for (waited= 0; thd_kill_level(thd) == THD_IS_NOT_KILLED &&
+                      waited < 3000; waited++)
+      {
+        /* 10 ms; no service gives a plugin my_sleep() */
+#ifdef _WIN32
+        Sleep(10);
+#else
+        struct timespec pause= { 0, 10000000 };
+        nanosleep(&pause, NULL);
+#endif
+      }
+      return -1;
+    }
+  }
   for (i= 0; i + 5 <= (int) body_length; i++)
   {
     if (!memcmp(body + i, "error", 5))
@@ -277,10 +345,13 @@ err:
 
 /* Deep_Session has one routine more */
 static int session_psm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
-                            const char *name, size_t name_length)
+                            const char *name, size_t name_length,
+                            const struct st_mysql_psm_param *params __attribute__((unused)),
+                            int param_count __attribute__((unused)))
 {
   if (name_length != 6 || strncasecmp(name, "visits", 6))
-    return simple_psm_find(thd, handle, name, name_length);
+    return simple_psm_find(thd, handle, name, name_length, params,
+                           param_count);
   if (!(*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
     return -1;
   (*handle)->dispatch= test_visits;
@@ -428,6 +499,41 @@ static int test_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
          cb->row_send_eof(context) ||
          cb->row_field(context, "empty", MYSQL_TYPE_LONG, 11, 0) ||
          cb->row_send_eof(context);
+}
+
+
+/*
+  A result set of the column types beyond those of "types": YEAR, BIT,
+  ENUM, SET and JSON, a row of values and a row of NULLs
+*/
+static int test_more_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                           MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  int i;
+
+  if (cb->row_field(context, "y", MYSQL_TYPE_YEAR, 4, 0) ||
+      cb->row_field(context, "bit", MYSQL_TYPE_BIT, 8, 0) ||
+      cb->row_field(context, "e", MYSQL_TYPE_ENUM, 5, 0) ||
+      cb->row_field(context, "st", MYSQL_TYPE_SET, 10, 0) ||
+      cb->row_field(context, "j", MYSQL_TYPE_LONG_BLOB | MYSQL_PSM_JSON,
+                    0, 0))
+    return -1;
+  if (cb->row_prepare(context) ||
+      cb->store_integer(context, -1, 2026, 0) ||
+      cb->store_integer(context, -1, 5, 1) ||
+      cb->store_string(context, -1, "red", 3, NULL) ||
+      cb->store_string(context, -1, "a,c", 3, NULL) ||
+      cb->store_string(context, -1, "{\"k\": [1]}", 10, NULL) ||
+      cb->row_send(context) ||
+      cb->row_prepare(context))
+    return -1;
+  for (i= 0; i < 5; i++)
+  {
+    if (cb->store_null(context, -1))
+      return -1;
+  }
+  return cb->row_send(context) || cb->row_send_eof(context);
 }
 
 
@@ -607,6 +713,52 @@ static int test_connection(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 {
   return context->cb->store_integer(context, -1,
                                     (long long) context->connection_id, 1);
+}
+
+
+/* The bytes the hex digits of the first argument give, in cs */
+static int store_hex(MYSQL_PSM_CONTEXT context,
+                     const struct charset_info_st *cs)
+{
+  char hex[256], bytes[128];
+  size_t i, length;
+
+  if (param_text(context, 0, hex, sizeof(hex)))
+    return -1;
+  length= strlen(hex) / 2;
+  for (i= 0; i < length; i++)
+  {
+    unsigned int byte;
+    if (sscanf(hex + 2 * i, "%2x", &byte) != 1)
+      return context->cb->set_error(context, ER_WRONG_ARGUMENTS, "HY000",
+                                    "not hex digits");
+    bytes[i]= (char) byte;
+  }
+  return context->cb->store_string(context, -1, bytes, length, cs);
+}
+
+
+/* bytes(hex): the bytes in the binary character set */
+static int test_bytes(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  return store_hex(context, context->binary);
+}
+
+
+/* utf8mb4(hex): the bytes as utf8mb4 text */
+static int test_utf8mb4(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                        MYSQL_PSM_CONTEXT context)
+{
+  return store_hex(context, context->utf8mb4);
+}
+
+
+/* signature(...): the parameters find() was given */
+static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_string(context, -1, handle->signature,
+                                   strlen(handle->signature), NULL);
 }
 
 
@@ -1220,7 +1372,9 @@ static struct st_mysql_psmlanguage session_psm_descriptor=
 
 static int alias_psm_find(MYSQL_THD thd __attribute__((unused)),
                           MYSQL_PSM_ROUTINE *handle,
-                          const char *name, size_t name_length)
+                          const char *name, size_t name_length,
+                          const struct st_mysql_psm_param *params __attribute__((unused)),
+                          int param_count __attribute__((unused)))
 {
   if (name_length != 5 || strncasecmp(name, "alias", 5))
   {

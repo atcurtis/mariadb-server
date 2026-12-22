@@ -37,6 +37,38 @@ CREATE FUNCTION conn() RETURNS BIGINT UNSIGNED
 SELECT conn() = CONNECTION_ID();
 DROP FUNCTION conn;
 
+# Bytes in the binary character set, which a VECTOR takes
+CREATE FUNCTION vec(h TEXT) RETURNS VECTOR(3)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT VEC_ToText(vec(HEX(VEC_FromText('[1,2,3]'))));
+--echo # The field still checks them
+--error ER_TRUNCATED_WRONG_VALUE
+SELECT vec('0000');
+CREATE FUNCTION bytes_of(h TEXT) RETURNS VARBINARY(10)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT HEX(bytes_of('00ff41'));
+DROP FUNCTION vec;
+DROP FUNCTION bytes_of;
+
+# Text in utf8mb4, converted to the character set of the result
+CREATE FUNCTION utf8_of(h TEXT) RETURNS TEXT CHARACTER SET utf8mb4
+  LANGUAGE Deep_Thought EXTERNAL NAME 'utf8mb4';
+CREATE FUNCTION latin1_of(h TEXT) RETURNS TEXT CHARACTER SET latin1
+  LANGUAGE Deep_Thought EXTERNAL NAME 'utf8mb4';
+SELECT HEX(utf8_of('F09F90AC')) AS dolphin, HEX(latin1_of('C3BC')) AS u_umlaut;
+DROP FUNCTION utf8_of;
+DROP FUNCTION latin1_of;
+
+# find() gets the parameters, as compile() does; two routines with the
+# same EXTERNAL NAME each get a handle for their own
+CREATE FUNCTION sig1(a JSON, b INT UNSIGNED) RETURNS JSON
+  LANGUAGE Deep_Thought EXTERNAL NAME 'signature';
+CREATE FUNCTION sig2(c VARCHAR(10)) RETURNS TEXT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'signature';
+SELECT sig1('[1]', 2) AS one, sig2('x') AS two, sig1('[2]', 3) AS again;
+DROP FUNCTION sig1;
+DROP FUNCTION sig2;
+
 DROP PROCEDURE sig;
 DROP FUNCTION tz;
 DROP FUNCTION untz;
