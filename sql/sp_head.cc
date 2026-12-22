@@ -903,18 +903,24 @@ sp_head::set_stmt_end(THD *thd, const char *cpp_body_end)
 
 
 /*
-  mysql.proc has no column for DYNAMIC RESULT SETS of an external routine.
-  Keep it in front of the body, where the parser finds it again.
+  mysql.proc has no column for DYNAMIC RESULT SETS of an external routine,
+  nor for FENCED or NOT FENCED. Keep them in front of the body, where the
+  parser finds them again.
 */
 
 bool
-sp_head::add_result_sets_to_body(THD *thd)
+sp_head::add_chistics_to_body(THD *thd)
 {
   char buff[64];
-  LEX_CSTRING prefix= { buff,
-                        (size_t) my_snprintf(buff, sizeof(buff),
-                                             "DYNAMIC RESULT SETS %u ",
-                                             m_chistics.result_sets) };
+  size_t length= 0;
+  if (m_chistics.result_sets)
+    length= my_snprintf(buff, sizeof(buff), "DYNAMIC RESULT SETS %u ",
+                        m_chistics.result_sets);
+  if (m_chistics.fence)
+    length+= my_snprintf(buff + length, sizeof(buff) - length, "%s",
+                         m_chistics.fence == SP_FENCED ? "FENCED "
+                                                       : "NOT FENCED ");
+  LEX_CSTRING prefix= { buff, length };
   for (LEX_CSTRING *body : { &m_body, &m_body_utf8 })
   {
     char *to= (char*) thd->alloc(prefix.length + body->length + 1);
@@ -3076,10 +3082,12 @@ sp_head::set_info(longlong created, longlong modified,
 {
   m_created= created;
   m_modified= modified;
-  // This one comes from the parser, not from mysql.proc
+  // These come from the parser, not from mysql.proc
   uint save_result_sets= m_chistics.result_sets;
+  enum_sp_fence save_fence= m_chistics.fence;
   set_chistics(chistics);
   m_chistics.result_sets= save_result_sets;
+  m_chistics.fence= save_fence;
   m_sql_mode= sql_mode;
 }
 

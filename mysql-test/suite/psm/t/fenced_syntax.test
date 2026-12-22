@@ -1,0 +1,92 @@
+--source include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Alias SONAME '$PSM_EXAMPLE_SO';
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Fenced SONAME '$PSM_EXAMPLE_SO';
+
+--echo # FENCED and NOT FENCED are kept with the routine
+CREATE FUNCTION f_fenced() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_not() RETURNS TEXT NO SQL NOT FENCED
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE FUNCTION f_default() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE PROCEDURE p_both() DYNAMIC RESULT SETS 1 FENCED
+  LANGUAGE Deep_Thought EXTERNAL NAME 'compute';
+SHOW CREATE FUNCTION f_fenced;
+SHOW CREATE FUNCTION f_not;
+SHOW CREATE PROCEDURE p_both;
+SELECT name, body FROM mysql.proc WHERE db = 'test' ORDER BY name;
+--echo # ALTER keeps it
+ALTER FUNCTION f_fenced COMMENT 'still fenced';
+SHOW CREATE FUNCTION f_fenced;
+
+--echo # A fenced call can't run yet; the others run in the server
+--error ER_NOT_SUPPORTED_YET
+SELECT f_fenced();
+--error ER_NOT_SUPPORTED_YET
+CALL p_both();
+SELECT f_not(), f_default();
+--echo # The same in a new connection, which reads them from mysql.proc
+connect (con1,localhost,root,,test);
+--error ER_NOT_SUPPORTED_YET
+SELECT f_fenced();
+SELECT f_not();
+disconnect con1;
+connection default;
+
+--echo # An SQL routine can't be fenced
+--error ER_WRONG_USAGE
+CREATE FUNCTION f_sql() RETURNS INT FENCED RETURN 1;
+--error ER_WRONG_USAGE
+CREATE PROCEDURE p_sql() NOT FENCED SELECT 1;
+
+--echo # A language which can't be fenced
+--error ER_WRONG_USAGE
+CREATE FUNCTION f_alias() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Alias FENCED EXTERNAL NAME 'alias';
+CREATE FUNCTION f_alias() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Alias NOT FENCED EXTERNAL NAME 'alias';
+SELECT f_alias();
+DROP FUNCTION f_alias;
+
+--echo # A language which only runs fenced, also without FENCED
+--error ER_WRONG_USAGE
+CREATE FUNCTION f_only() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Fenced NOT FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_only() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Fenced EXTERNAL NAME 'answer';
+--error ER_NOT_SUPPORTED_YET
+SELECT f_only();
+DROP FUNCTION f_only;
+
+--echo # The code of a fenced routine isn't compiled in the server at CREATE
+CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED AS $$an error$$;
+--error ER_NOT_SUPPORTED_YET
+SELECT f_inline();
+DROP FUNCTION f_inline;
+--error ER_CANT_INITIALIZE_UDF
+CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED AS $$an error$$;
+
+--echo # Blocks
+--error ER_NOT_SUPPORTED_YET
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row a$$ END;
+--error ER_NOT_SUPPORTED_YET
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED (n INT = 1) AS $$row$$ END;
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED () AS $$row a$$ END;
+--error ER_WRONG_USAGE
+BEGIN NOT ATOMIC LANGUAGE Deep_Fenced NOT FENCED AS $$row a$$ END;
+
+--echo # FENCED is still a name
+CREATE TABLE fenced (fenced INT);
+DROP TABLE fenced;
+
+DROP FUNCTION f_fenced;
+DROP FUNCTION f_not;
+DROP FUNCTION f_default;
+DROP PROCEDURE p_both;
+UNINSTALL PLUGIN Deep_Fenced;
+UNINSTALL PLUGIN Deep_Alias;
+UNINSTALL PLUGIN Deep_Thought;

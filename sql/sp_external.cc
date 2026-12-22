@@ -112,6 +112,53 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 
 
 /*
+  Whether a routine of a language runs fenced, in a process of its own: as
+  the routine says, else as the language does by default. It is an error for
+  the routine to say what its language can't do.
+*/
+
+static bool psm_is_fenced(const st_sp_chistics &chistics,
+                          const st_mysql_psmlanguage *descriptor,
+                          bool *fenced)
+{
+  ulong fence= descriptor->psm_flags & PSM_FLAGS_FENCE_MASK;
+  switch (chistics.fence) {
+  case SP_FENCED:
+    if (!fence)
+    {
+      my_error(ER_WRONG_USAGE, MYF(0), "FENCED",
+               "a language which can't be fenced");
+      return true;
+    }
+    *fenced= true;
+    return false;
+  case SP_NOT_FENCED:
+    if (fence & PSM_FLAGS_FENCE_REQUIRED)
+    {
+      my_error(ER_WRONG_USAGE, MYF(0), "NOT FENCED",
+               "a language which is only run fenced");
+      return true;
+    }
+    *fenced= false;
+    return false;
+  case SP_FENCE_DEFAULT:
+    break;
+  }
+  *fenced= (fence & PSM_FLAGS_FENCE_REQUIRED) != 0;
+  return false;
+}
+
+
+/* Fenced routines can be declared, but not run yet */
+
+static bool psm_refuse_fenced()
+{
+  my_error(ER_NOT_SUPPORTED_YET, MYF(0), "FENCED");
+  return true;
+}
+
+
+/*
   WITH COMMIT OR ROLLBACK, WITH FLUSH and WITH RESET say what a routine does
   by other means than SQL, so it must be NO SQL. A table function too, as the
   tables it would use must be opened and locked before the statement starts,
@@ -339,7 +386,10 @@ bool sp_external_block_compile(THD *thd, sp_head *sp)
   const st_mysql_psmlanguage *descriptor=
     (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
   MYSQL_PSM_ROUTINE handle= NULL;
-  if ((descriptor->close_session && psm_open_session(thd, plugin)) ||
+  bool fenced;
+  if (psm_is_fenced(sp->chistics(), descriptor, &fenced) ||
+      (fenced && psm_refuse_fenced()) ||
+      (descriptor->close_session && psm_open_session(thd, plugin)) ||
       psm_compile(thd, descriptor, &handle, instr->m_name, sp))
   {
     plugin_unlock(NULL, plugin);
@@ -381,16 +431,22 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   plugin_ref plugin= lock_language(thd, &chistics.language);
   if (!plugin)
     return true;
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  bool fenced;
+  if (psm_is_fenced(chistics, descriptor, &fenced))
+    return true;
   const sp_instr_external *instr= external_instr(sp);
   if (!instr || !instr->m_inline)
     return false;
-  const st_mysql_psmlanguage *descriptor=
-    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
   if (!descriptor->compile)
   {
     my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
     return true;
   }
+  /* Fenced code is compiled in its fence process, at the call */
+  if (fenced)
+    return false;
   /* A compile error fails the CREATE */
   MYSQL_PSM_ROUTINE handle= NULL;
   if ((descriptor->close_session && psm_open_session(thd, plugin)) ||
@@ -1172,6 +1228,7 @@ struct Psm_routine
   LEX_CSTRING signature;        // the code, then the parameters
   Psm_routine *owner;           // whose handle this is, NULL for its own
   bool is_inline;
+  bool fenced;                  // run in a fence process, see psm_is_fenced()
 
   const st_mysql_psmlanguage *descriptor() const
   { return (const st_mysql_psmlanguage *) plugin_decl(plugin)->info; }
@@ -1253,6 +1310,9 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
 
   if (!(routine->plugin= lock_language(NULL, &language)))
     goto err;
+  if (psm_is_fenced(sp->chistics(), routine->descriptor(), &routine->fenced) ||
+      (routine->fenced && psm_refuse_fenced()))
+    goto err_unlock;
   if (routine->descriptor()->close_session &&
       psm_open_session(thd, routine->plugin))
   {
@@ -1264,6 +1324,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
     for (Psm_routine *other= thd->psm_routines; other; other= other->next)
     {
       if (!other->owner && other->is_inline == is_inline &&
+          other->fenced == routine->fenced &&
           same_text(other->signature, routine->signature) &&
           same_text(other->language, language))
       {

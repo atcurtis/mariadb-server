@@ -1663,6 +1663,9 @@ inline bool st_select_lex_unit::is_unit_op ()
 }
 
 
+/* FENCED or NOT FENCED, or neither for the language's default */
+enum enum_sp_fence { SP_FENCE_DEFAULT= 0, SP_FENCED, SP_NOT_FENCED };
+
 struct st_sp_chistics
 {
   LEX_CSTRING comment;
@@ -1672,6 +1675,7 @@ struct st_sp_chistics
   enum enum_sp_aggregate_type agg_type;
   LEX_CSTRING language;         // A PSM LANGUAGE plugin, or {NULL,0} for SQL
   uint result_sets;             // DYNAMIC RESULT SETS, is not in mysql.proc
+  enum enum_sp_fence fence;     // is not in mysql.proc either
   void init() { bzero(this, sizeof(*this)); }
   void set(const st_sp_chistics &other) { *this= other; }
   bool is_external() const { return language.str != NULL; }
@@ -4032,6 +4036,7 @@ public:
                       uint flags);
   bool sp_block_external_start(THD *thd, const Lex_spblock_st &decls,
                                const LEX_CSTRING &language);
+  void sp_block_external_fence(enum enum_sp_fence fence);
   bool sp_block_external_param(THD *thd, sp_variable *param, Item *value,
                                const LEX_CSTRING &expr_str);
   bool sp_body_finalize_trigger(THD *);

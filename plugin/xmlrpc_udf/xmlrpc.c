@@ -1513,6 +1513,7 @@ static struct st_mysql_psmlanguage xmlrpc_plugin_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version      */
   NULL,                             /* language: the plugin's name */
+  0,                                /* psm_flags              */
   xmlrpc_plugin_find,               /* function resolution function */
   NULL,                             /* compile function */
   xmlrpc_plugin_release,            /* function release function   */

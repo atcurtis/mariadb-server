@@ -51,6 +51,16 @@ typedef unsigned long long MYSQL_PSM_SQL;
 struct st_mysql_time;
 struct charset_info_st;
 
+/*
+  For the descriptor's psm_flags: whether the language's routines can run in
+  a fence process of their own, outside the server, and whether they must.
+  0 is neither: a language that needs the server beyond this interface and
+  its services can't be fenced.
+*/
+#define PSM_FLAGS_FENCE_SUPPORTED 1UL
+#define PSM_FLAGS_FENCE_REQUIRED 2UL
+#define PSM_FLAGS_FENCE_MASK (PSM_FLAGS_FENCE_SUPPORTED | PSM_FLAGS_FENCE_REQUIRED)
+
 /* For row_field() */
 #define MYSQL_PSM_UNSIGNED 0x100
 #define MYSQL_PSM_JSON 0x200
@@ -322,6 +332,11 @@ struct st_mysql_psmlanguage
     installed, one of them is used.
   */
   const char *language;
+  /*
+    PSM_FLAGS_xxx. A routine says FENCED or NOT FENCED; without either it is
+    fenced only if PSM_FLAGS_FENCE_REQUIRED is set.
+  */
+  unsigned long psm_flags;
   /*
     The routine of an EXTERNAL NAME, with the parameters of the routine
     which names it, as compile() gets them; release() follows. It is called
