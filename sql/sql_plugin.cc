@@ -3938,6 +3938,83 @@ void plugin_opt_set_limits(struct my_option *options,
     options->arg_type= OPT_ARG;
 }
 
+/*
+  For a process which loads the plugin's library for the server, a fence
+  process of an external language (sql/psm_fence.cc): the plugin's
+  variables, global or of the session, as options "--name=value", so that it
+  can set them as the server sets them from its command line. The name is
+  the one the plugin declares, without the prefix of the plugin's name; a
+  string which is NULL is "--name". Opaque variables are not variables of the
+  server, so they are not here.
+*/
+
+void plugin_vars_to_options(THD *thd, st_plugin_int *p, bool session,
+                            std::vector<std::string> *options)
+{
+  size_t prefix= p->name.length + 1;
+
+  options->clear();
+  for (sys_var *var= p->system_vars; var; var= var->next)
+  {
+    sys_var_pluginvar *pv= var->cast_pluginvar();
+    if (!pv || var->name.length <= prefix ||
+        ((pv->plugin_var->flags & PLUGIN_VAR_THDLOCAL) != 0) != session)
+      continue;
+    char buff[STRING_BUFFER_USUAL_SIZE];
+    String str(buff, sizeof(buff), system_charset_info);
+    String *value= var->val_str(&str, thd, session ? OPT_SESSION : OPT_GLOBAL,
+                                &null_clex_str);
+    std::string option("--");
+    option.append(var->name.str + prefix, var->name.length - prefix);
+    if (value)
+    {
+      option+= '=';
+      option.append(value->ptr(), value->length());
+    }
+    options->push_back(option);
+  }
+}
+
+
+/*
+  Sets a session variable of the plugin from such an option, as SET SESSION
+  does, for a value which the plugin changed in a fence process. Read-only
+  variables are not set.
+*/
+
+bool plugin_var_set_option(THD *thd, st_plugin_int *p, const char *option,
+                           size_t length)
+{
+  size_t prefix= p->name.length + 1;
+
+  if (length < 3 || memcmp(option, "--", 2))
+    return true;
+  option+= 2;
+  length-= 2;
+  const char *eq= (const char *) memchr(option, '=', length);
+  size_t name_length= eq ? (size_t) (eq - option) : length;
+
+  for (sys_var *var= p->system_vars; var; var= var->next)
+  {
+    sys_var_pluginvar *pv= var->cast_pluginvar();
+    if (!pv || !(pv->plugin_var->flags & PLUGIN_VAR_THDLOCAL) ||
+        pv->is_readonly() || var->name.length != prefix + name_length ||
+        my_strnncoll(system_charset_info, (const uchar *) var->name.str + prefix,
+                     name_length, (const uchar *) option, name_length))
+      continue;
+    Item *value= eq ? (Item *) new (thd->mem_root)
+                        Item_string_sys(thd, eq + 1,
+                                        (uint) (length - name_length - 1))
+                    : (Item *) new (thd->mem_root) Item_null(thd);
+    if (!value)
+      return true;
+    set_var set(thd, OPT_SESSION, var, &null_clex_str, value);
+    return var->check(thd, &set) || var->update(thd, &set);
+  }
+  return true;
+}
+
+
 /**
   Creates a set of my_option objects associated with a specified plugin-
   handle.

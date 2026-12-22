@@ -1,0 +1,321 @@
+/*
+  Copyright (c) 2007-2026 Antony T Curtis
+
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; version 2 of the License.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program; if not, write to the Free Software
+  Foundation, Inc., 31 Milk Street, # 960789, Boston, MA 02196 USA
+*/
+
+/*
+  mariadbfmp --leader: the fmp leader
+
+  The server starts it once, with a socket on fd 3, and asks it for fence
+  processes (SPAWN, END and STATUS in psm_fence_protocol.h). The leader
+  forks each one, passes the server its end of the new process's socket,
+  and waits for its children: one the server has let go (END) is killed if
+  it hasn't ended after psm_fence_kill_timeout. So the server starts no
+  process but the leader, and waits for none but it.
+
+  The leader stays single threaded, and loads no plugin: a fork copies one
+  thread, and a language's init may start threads (Java's JVM). A child
+  loads its plugin after the fork, as a fence process does. When the
+  server's socket closes, the children have 2 seconds to end; then those
+  left are killed, and the leader ends.
+*/
+
+#include "fmp.h"
+#include <mysql_com.h>
+#include <violite.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+#ifdef HAVE_BSD_SETPROCTITLE
+#include <bsd/unistd.h>
+#endif
+#include <map>
+#include <string>
+
+/* A child, until it has ended and the server has let it go */
+struct Fmp_child
+{
+  std::string plugin;
+  bool ending= false;           // END came: the server let it go
+  bool exited= false;           // waited for: status is how it ended
+  bool killed= false;
+  int status= 0;
+  ulonglong deadline= 0;        // my_interval_timer(), when ending
+};
+
+static std::map<pid_t, Fmp_child> children;
+
+
+/*
+  What ps and top show: the process's name, and with libbsd its command
+  line too, which a child would otherwise have as the leader's: the name and
+  the plugin, if it has one. A title shorter than the program's argv[0] is
+  padded with spaces, as libbsd would otherwise end it with a '.'.
+*/
+static void fmp_set_title(const char *name, const char *plugin)
+{
+  my_thread_set_name(name);
+#ifdef HAVE_BSD_SETPROCTITLE
+  std::string title(name);
+  if (plugin)
+    title.append(" ").append(plugin);
+  if (title.size() < fmp_argv0_length)
+    title.resize(fmp_argv0_length, ' ');
+  setproctitle("-%s", title.c_str());
+#else
+  (void) plugin;
+#endif
+}
+
+
+/* A line in the server's error log, which is the leader's stderr */
+static void log_warning(const char *format, ...)
+{
+  char text[256], when[32];
+  va_list args;
+  time_t now= time(NULL);
+  struct tm tm;
+  localtime_r(&now, &tm);
+  strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &tm);
+  va_start(args, format);
+  vsnprintf(text, sizeof(text), format, args);
+  va_end(args);
+  fprintf(stderr, "%s 0 [Warning] %s\n", when, text);
+  fflush(stderr);
+}
+
+
+/* The children which ended are waited for; those past their time killed */
+static void reap()
+{
+  int status;
+  pid_t pid;
+  while ((pid= waitpid(-1, &status, WNOHANG)) > 0)
+  {
+    auto it= children.find(pid);
+    if (it == children.end())
+      continue;
+    if (it->second.ending)
+      children.erase(it);
+    else
+    {
+      it->second.exited= true;
+      it->second.status= status;
+    }
+  }
+  ulonglong now= my_interval_timer();
+  for (auto &c : children)
+  {
+    Fmp_child &child= c.second;
+    if (child.ending && !child.exited && !child.killed &&
+        now >= child.deadline)
+    {
+      log_warning("The fence process %d of %s did not end in "
+                  "psm_fence_kill_timeout, and is killed", (int) c.first,
+                  child.plugin.c_str());
+      kill(c.first, SIGKILL);
+      child.killed= true;
+    }
+  }
+}
+
+
+/*
+  A new fence process: a socket pair, and a fork whose fd 3 is its end.
+  The reply, then the server's end, apart from the message.
+*/
+static void spawn(Psm_fence_channel *control, my_socket control_socket,
+                  uint64 id, Psm_fence_reader *r)
+{
+  const char *library, *plugin;
+  size_t library_length, plugin_length;
+  Psm_fence_writer w;
+  int fd[2];
+  if (r->bytes(&library, &library_length) ||
+      r->bytes(&plugin, &plugin_length) ||
+      socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fd))
+  {
+    w.u32(1);
+    control->send(PSM_FENCE_REPLY, id, w);
+    return;
+  }
+  std::string library_name(library, library_length);
+  std::string plugin_name(plugin, plugin_length);
+  pid_t leader= getpid();
+  pid_t pid= fork();
+  if (pid == 0)
+  {
+    /* Not to be taken for the leader, from the start */
+    fmp_set_title("(fmp)", plugin_name.c_str());
+    /* fd 3, the leader's socket, becomes the process's own */
+    if (dup2(fd[1], 3) < 0)
+      _exit(1);
+    close(fd[0]);
+    close(fd[1]);
+#ifdef __linux__
+    /* It ends with the leader, as the leader ends with the server */
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
+    if (getppid() != leader)
+      _exit(1);
+    exit(fmp_run(library_name.c_str(), plugin_name.c_str()));
+  }
+  close(fd[1]);
+  if (pid < 0)
+  {
+    close(fd[0]);
+    w.u32(1);
+    control->send(PSM_FENCE_REPLY, id, w);
+    return;
+  }
+  children[pid].plugin= plugin_name;
+  w.u32(0);
+  w.u64((uint64) pid);
+  if (!control->send(PSM_FENCE_REPLY, id, w))
+    psm_fence_send_fd(control_socket, fd[0]);
+  close(fd[0]);
+}
+
+
+/* The server has let it go: it is waited for, and killed if it doesn't end */
+static void end(Psm_fence_channel *control, uint64 id, Psm_fence_reader *r)
+{
+  uint64 pid;
+  uint32 timeout;
+  Psm_fence_writer w;
+  if (!r->u64(&pid) && !r->u32(&timeout))
+  {
+    auto it= children.find((pid_t) pid);
+    if (it != children.end())
+    {
+      if (it->second.exited)
+        children.erase(it);
+      else
+      {
+        it->second.ending= true;
+        it->second.deadline= my_interval_timer() + timeout * 1000000000ULL;
+      }
+    }
+  }
+  w.u32(0);
+  control->send(PSM_FENCE_REPLY, id, w);
+}
+
+
+/* How a process ended, which the server tells the caller */
+static void status(Psm_fence_channel *control, uint64 id,
+                   Psm_fence_reader *r)
+{
+  uint64 pid;
+  Psm_fence_writer w;
+  bool known= false;
+  int how= 0;
+  if (!r->u64(&pid))
+  {
+    for (int waited= 0; waited < 100; waited++)
+    {
+      reap();
+      auto it= children.find((pid_t) pid);
+      if (it == children.end())
+        break;
+      if (it->second.exited)
+      {
+        known= true;
+        how= it->second.status;
+        break;
+      }
+      my_sleep(1000);
+    }
+  }
+  w.u32(known ? 1 : 0);
+  w.u32((uint32) how);
+  control->send(PSM_FENCE_REPLY, id, w);
+}
+
+
+int fmp_leader()
+{
+  fmp_set_title("(fmp leader)", NULL);
+  signal(SIGPIPE, SIG_IGN);
+  Vio *vio= vio_new(3, VIO_TYPE_SOCKET, 0);
+  if (!vio)
+    return 1;
+  Psm_fence_channel *control= new Psm_fence_channel(vio);
+  for (;;)
+  {
+    Psm_fence_msg type;
+    uint64 id;
+    std::string body;
+    reap();
+    int wait= control->receive(&type, &id, &body, 100);
+    if (wait == 1)
+      continue;
+    if (wait < 0)
+      break;                    // the server has ended, or let the leader go
+    Psm_fence_reader r(body);
+    switch (type) {
+    case PSM_FENCE_HELLO:
+    {
+      uint32 version;
+      Psm_fence_writer w;
+      w.u32(r.u32(&version) || version != PSM_FENCE_PROTOCOL_VERSION);
+      control->send(PSM_FENCE_REPLY, id, w);
+      break;
+    }
+    case PSM_FENCE_SPAWN:
+      spawn(control, 3, id, &r);
+      break;
+    case PSM_FENCE_END:
+      end(control, id, &r);
+      break;
+    case PSM_FENCE_STATUS:
+      status(control, id, &r);
+      break;
+    default:
+    {
+      Psm_fence_writer w;
+      w.u32(1);
+      control->send(PSM_FENCE_REPLY, id, w);
+    }
+    }
+  }
+
+  /* The children left have 2 seconds, then they are killed */
+  ulonglong deadline= my_interval_timer() + 2000000000ULL;
+  for (auto &c : children)
+  {
+    if (!c.second.ending || c.second.deadline > deadline)
+      c.second.deadline= deadline;
+    c.second.ending= true;
+  }
+  for (auto it= children.begin(); it != children.end(); )
+    it= it->second.exited ? children.erase(it) : std::next(it);
+  while (!children.empty())
+  {
+    reap();
+    if (!children.empty())
+      my_sleep(50000);
+  }
+  delete control;
+  vio_delete(vio);
+  my_end(0);
+  return 0;
+}

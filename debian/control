@@ -19,6 +19,7 @@ Build-Depends:
  libboost-filesystem-dev [amd64 arm64],
  libboost-regex-dev [amd64 arm64],
  libboost-thread-dev [amd64 arm64],
+ libbsd-dev [linux-any],
  libbz2-dev,
  libcrack2-dev (>= 2.9.0),
  libcurl4-openssl-dev | libcurl4-dev,

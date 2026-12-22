@@ -1,0 +1,37 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= 1;
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+# The session's process ends between calls: the next call works at
+# the first try, with a new one
+SELECT test.pid() INTO @old;
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	1
+SELECT test.pid() <> @old AS new_process;
+new_process
+1
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	1
+# The same for a process idle in the pool
+connect  con1,localhost,root,,test;
+SELECT test.pid() INTO @idle;
+disconnect con1;
+connection default;
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+connect  con2,localhost,root,,test;
+new_process
+1
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+disconnect con2;
+connection default;
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP FUNCTION test.pid;
+UNINSTALL PLUGIN Deep_Thought;

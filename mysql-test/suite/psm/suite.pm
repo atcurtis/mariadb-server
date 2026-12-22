@@ -2,6 +2,8 @@ package My::Suite::Psm;
 
 @ISA = qw(My::Suite);
 
+use File::Basename;
+
 # The modules of the Perl language: for the server, and for the tests
 my $source = "$::glob_mysql_test_dir/../plugin/perl_udf";
 $ENV{PSMPERL_PLUGIN} = $ENV{PSM_PERL_SO} || '';
@@ -19,6 +21,14 @@ $ENV{PSMJAVA_PLUGIN_OPT} = '--plugin-maturity=experimental';
 $ENV{PSMJS_PLUGIN} = $ENV{PSM_QUICKJS_SO} || '';
 $ENV{PSMJS_PLUGIN_OPT} = '--plugin-maturity=experimental';
 
+# The fence program, beside mariadbd or where it was built; none on Windows
+$ENV{PSM_FENCE} = ::mtr_exe_maybe_exists(
+  "$::bindir/extra/mariadbfmp/mariadbfmp",
+  $::exe_mysqld ? File::Basename::dirname($::exe_mysqld) . "/mariadbfmp" : ())
+  || '';
+# Fencing is off by default: the suite turns it on where there is mariadbfmp
+$ENV{PSM_FENCE_ON} = $ENV{PSM_FENCE} ? '--psm-fence' : '--skip-psm-fence';
+
 sub skip_combinations {
   my %skip;
   $skip{'include/have_psmperl_plugin.inc'} = 'Needs the psm_perl plugin'
@@ -27,6 +37,8 @@ sub skip_combinations {
     unless $ENV{PSM_JAVA_SO};
   $skip{'include/have_psmjavascript_plugin.inc'} =
     'Needs the psm_quickjs plugin' unless $ENV{PSM_QUICKJS_SO};
+  # The tests run in the server, and fenced where there is mariadbfmp
+  $skip{'combinations'} = [ 'fenced' ] unless $ENV{PSM_FENCE};
   %skip;
 }
 

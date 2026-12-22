@@ -45,6 +45,8 @@ extern ulong dlopen_count;
 
 #include <my_sys.h>
 #include "sql_list.h"
+#include <string>
+#include <vector>
 
 #ifdef DBUG_OFF
 #define plugin_ref_to_int(A) A
@@ -198,6 +200,16 @@ extern void sync_dynamic_session_variables(THD* thd, bool global_lock);
 
 extern bool plugin_dl_foreach(THD *thd, const LEX_CSTRING *dl,
                               plugin_foreach_func *func, void *arg);
+
+/*
+  The variables of a plugin for a fence process, see sql_plugin.cc. The
+  plugin, not a lock of it, as one lock can go before another: one must be
+  held.
+*/
+void plugin_vars_to_options(THD *thd, st_plugin_int *plugin, bool session,
+                            std::vector<std::string> *options);
+bool plugin_var_set_option(THD *thd, st_plugin_int *plugin,
+                           const char *option, size_t length);
 
 extern void sync_dynamic_session_variables(THD* thd, bool global_lock);
 #endif

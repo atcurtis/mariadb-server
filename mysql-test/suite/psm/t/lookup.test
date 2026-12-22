@@ -1,3 +1,4 @@
+--source suite/psm/include/not_fenced.inc
 --source suite/psm/include/have_deep_thought.inc
 --source include/have_sequence.inc
 

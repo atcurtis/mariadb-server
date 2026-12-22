@@ -1,0 +1,30 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+call mtr.add_suppression("Fenced routines are not available");
+# A program which doesn't answer
+SELECT @@psm_fence;
+@@psm_fence
+0
+FOUND 1 /Fenced routines are not available: the fmp leader /bin/true did not answer/ in mysqld.1.err
+CREATE FUNCTION test.f_fenced() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+SELECT test.f_fenced();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+# A program which isn't there
+# restart: --psm-fence --psm-fence-program=MYSQLTEST_VARDIR/no-such-mariadbfmp
+SELECT @@psm_fence;
+@@psm_fence
+0
+FOUND 1 /Fenced routines are not available: the fmp leader \S+no-such-mariadbfmp can't be started \(errno: 2\)/ in mysqld.1.err
+SELECT test.f_fenced();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+# The program that is there
+# restart: with restart_parameters
+SELECT @@psm_fence;
+@@psm_fence
+1
+SELECT test.f_fenced();
+test.f_fenced()
+Forty-Two
+DROP FUNCTION test.f_fenced;
+UNINSTALL PLUGIN Deep_Thought;
+# restart

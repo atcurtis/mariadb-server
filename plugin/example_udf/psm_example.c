@@ -37,6 +37,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef _WIN32
 #include <time.h>
 #endif
+#ifdef _WIN32
+#include <process.h>              /* _getpid() */
+#else
+#include <unistd.h>               /* getpid() */
+#include <sys/resource.h>         /* setrlimit() */
+#endif
+#include <stdlib.h>               /* abort() */
 
 typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
@@ -100,6 +107,12 @@ static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_in_fence(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_raise(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_warn(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_pid(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_calls(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_crash(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_hang(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -134,7 +147,13 @@ static const struct
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
   {"signature", test_signature},
-  {"in_fence", test_in_fence}
+  {"in_fence", test_in_fence},
+  {"raise", test_raise},
+  {"warn", test_warn},
+  {"pid", test_pid},
+  {"calls", test_calls},
+  {"crash", test_crash},
+  {"hang", test_hang}
 };
 
 
@@ -769,6 +788,97 @@ static int test_in_fence(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
                          MYSQL_PSM_CONTEXT context)
 {
   return context->cb->store_integer(context, -1, psm_in_fence(), 0);
+}
+
+
+/* An error with a message of the server, as my_error() formats it */
+static int test_raise(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  my_error(ER_NO_SUCH_TABLE, MYF(0), "db", "t");
+  return -1;
+}
+
+
+/* A warning, and the result 1 */
+static int test_warn(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context)
+{
+  my_printf_error(ER_UNKNOWN_ERROR, "Deep_Thought: a warning",
+                  MYF(ME_WARNING));
+  return context->cb->store_integer(context, -1, 1, 0);
+}
+
+
+/* The process the routine runs in */
+static int test_pid(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                    MYSQL_PSM_CONTEXT context)
+{
+#ifdef _WIN32
+  return context->cb->store_integer(context, -1, (long long) _getpid(), 0);
+#else
+  return context->cb->store_integer(context, -1, (long long) getpid(), 0);
+#endif
+}
+
+
+/*
+  crash() and hang() are for the tests of fence processes, and run only in
+  one, as in the server they would end it or hold its thread for ever.
+*/
+static int only_fenced(const char *name)
+{
+  if (psm_in_fence())
+    return 0;
+  my_printf_error(ER_UNKNOWN_ERROR, "Deep_Thought: %s only runs fenced",
+                  MYF(0), name);
+  return 1;
+}
+
+
+/* Ends its process with abort(), without a core file */
+static int test_crash(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  if (only_fenced("crash"))
+    return -1;
+#ifndef _WIN32
+  {
+    struct rlimit none= { 0, 0 };
+    setrlimit(RLIMIT_CORE, &none);
+  }
+#endif
+  abort();
+  return -1;
+}
+
+
+/* Sleeps a second at a time for ever, and never looks for a KILL */
+static int test_hang(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  if (only_fenced("hang"))
+    return -1;
+  for (;;)
+  {
+#ifdef _WIN32
+    Sleep(1000);
+#else
+    struct timespec pause= { 1, 0 };
+    nanosleep(&pause, NULL);
+#endif
+  }
+  return -1;
+}
+
+
+/* The session's call_count, which this call has counted */
+static int test_calls(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_integer(context, -1,
+                                    (long long) THDVAR(context->thd,
+                                                       call_count), 1);
 }
 
 

@@ -1,3 +1,4 @@
+--source suite/psm/include/not_fenced.inc
 --source include/count_sessions.inc
 --source suite/psm/include/have_deep_thought.inc
 --replace_regex /\.dll/.so/

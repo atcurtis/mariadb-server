@@ -1,0 +1,92 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+# Errors are the same fenced and not fenced
+CREATE FUNCTION test.no_such() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'no_such_routine';
+CREATE FUNCTION test.no_such_here() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'no_such_routine';
+SELECT test.no_such();
+ERROR HY000: Error when executing command Deep_Thought: no_such_routine
+SELECT test.no_such_here();
+ERROR HY000: Error when executing command Deep_Thought: no_such_routine
+CREATE FUNCTION test.silent() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'fail_silently';
+SELECT test.silent();
+ERROR HY000: Error when executing command Deep_Thought: fail_silently
+# my_error() in the plugin, with the server's message
+CREATE FUNCTION test.raise_error() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'raise';
+SELECT test.raise_error();
+ERROR 42S02: Table 'db.t' doesn't exist
+# A warning
+CREATE FUNCTION test.warn() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'warn';
+CREATE FUNCTION test.warn_here() RETURNS INT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'warn';
+SELECT test.warn();
+test.warn()
+1
+Warnings:
+Warning	1105	Deep_Thought: a warning
+SHOW WARNINGS;
+Level	Code	Message
+Warning	1105	Deep_Thought: a warning
+SELECT test.warn_here();
+test.warn_here()
+1
+Warnings:
+Warning	1105	Deep_Thought: a warning
+SHOW WARNINGS;
+Level	Code	Message
+Warning	1105	Deep_Thought: a warning
+# SIGNAL from the routine
+CREATE PROCEDURE test.sig(state TEXT, nr INT, message TEXT)
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'signal';
+CALL test.sig('45001', 1644, 'my own error');
+ERROR 45001: my own error
+GET DIAGNOSTICS CONDITION 1 @state= RETURNED_SQLSTATE, @text= MESSAGE_TEXT;
+SELECT @state, @text;
+@state	@text
+45001	my own error
+# A conversion of a result is the server's, as not fenced
+CREATE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+CALL test.echo('300', @b);
+ERROR 22003: Out of range value for column 'b' at row 0
+SET @old_mode= @@sql_mode;
+SET sql_mode= '';
+CREATE OR REPLACE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+CALL test.echo('300', @b);
+Warnings:
+Warning	1264	Out of range value for column 'b' at row 0
+SHOW WARNINGS;
+Level	Code	Message
+Warning	1264	Out of range value for column 'b' at row 0
+SELECT @b;
+@b
+127
+SET sql_mode= @old_mode;
+# An argument which isn't there is the server's error, as not fenced
+CREATE PROCEDURE test.misuse(rule INT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'misuse';
+CALL test.misuse(1);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+CALL test.misuse(2);
+ERROR HY000: Error when executing command Deep_Thought: no such parameter
+# A conversion of an argument warns only when the routine makes it
+CREATE FUNCTION test.echo_double(a DOUBLE) RETURNS DOUBLE NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+SELECT test.echo_double(1.5e100);
+test.echo_double(1.5e100)
+1.5e100
+DROP PROCEDURE test.misuse;
+DROP FUNCTION test.echo_double;
+DROP FUNCTION test.no_such;
+DROP FUNCTION test.no_such_here;
+DROP FUNCTION test.silent;
+DROP FUNCTION test.raise_error;
+DROP FUNCTION test.warn;
+DROP FUNCTION test.warn_here;
+DROP PROCEDURE test.sig;
+DROP PROCEDURE test.echo;
+UNINSTALL PLUGIN Deep_Thought;

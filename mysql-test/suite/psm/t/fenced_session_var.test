@@ -1,0 +1,31 @@
+--source include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+
+CREATE FUNCTION test.answer() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION test.calls() RETURNS BIGINT UNSIGNED NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'calls';
+
+--echo # The plugin counts its calls in a session variable: it comes back
+# The calls are counted: each statement runs once
+--disable_ps2_protocol
+--disable_view_protocol
+SELECT @@session.Deep_Thought_call_count INTO @before;
+SELECT test.answer();
+SELECT test.answer(), test.answer();
+SELECT @@session.Deep_Thought_call_count - @before;
+
+--echo # A session value is seen by the plugin
+SET SESSION Deep_Thought_call_count= 100;
+SELECT test.calls();
+SELECT @@session.Deep_Thought_call_count;
+
+--echo # And a global one, after the process has started
+SET GLOBAL Deep_Thought_response= 'Six by nine';
+SELECT test.answer();
+SET GLOBAL Deep_Thought_response= DEFAULT;
+SELECT test.answer();
+
+DROP FUNCTION test.answer;
+DROP FUNCTION test.calls;
+UNINSTALL PLUGIN Deep_Thought;

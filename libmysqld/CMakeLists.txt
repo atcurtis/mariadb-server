@@ -155,7 +155,8 @@ SET(SQL_EMBEDDED_SOURCES emb_qcache.cc libmysqld.c lib_sql.cc
            ../sql/xa.cc
            ../sql/json_table.cc ../sql/psm_table_function.cc
            ../sql/opt_histogram_json.cc
-           ../sql/sp_instr.cc ../sql/sp_external.cc
+           ../sql/sp_instr.cc ../sql/sp_external.cc ../sql/psm_fence.cc
+           ../sql/psm_fence_protocol.cc
            ../sql/sp_cursor.cc
            ../sql/opt_hints_parser.cc ../sql/opt_hints_parser.h
            ../sql/scan_char.h

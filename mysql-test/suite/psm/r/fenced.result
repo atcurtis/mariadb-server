@@ -1,0 +1,169 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET NAMES utf8mb4;
+# No fence process is left from another test
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	0
+SET GLOBAL psm_fence_pool_size= @pool;
+#
+# Values in and out
+#
+CREATE FUNCTION test.answer() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+SELECT test.answer();
+test.answer()
+Forty-Two
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	1
+CREATE FUNCTION test.echo_text(a TEXT) RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+CREATE FUNCTION test.echo_big(a BIGINT UNSIGNED) RETURNS BIGINT UNSIGNED NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+CREATE FUNCTION test.echo_time(a DATETIME(6)) RETURNS DATETIME(6) NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+SELECT test.echo_text('grüße'), test.echo_text(NULL),
+test.echo_big(18446744073709551615),
+test.echo_time('2026-12-21 10:11:12.123456');
+test.echo_text('grüße')	test.echo_text(NULL)	test.echo_big(18446744073709551615)	test.echo_time('2026-12-21 10:11:12.123456')
+grüße	NULL	18446744073709551615	2026-12-21 10:11:12.123456
+CREATE PROCEDURE test.numbers(a DECIMAL(5,1), OUT b INT, OUT c DOUBLE)
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'numbers';
+CALL test.numbers(1.4, @b, @c);
+SELECT @b, @c;
+@b	@c
+2	2.4
+CALL test.numbers(1.6, @b, @c);
+SELECT @b, @c;
+@b	@c
+3	2.6
+#
+# Result sets, as in execute.test
+#
+CREATE PROCEDURE test.types()
+DYNAMIC RESULT SETS 2 LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'types';
+CREATE PROCEDURE test.more_types()
+DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'more_types';
+CALL test.types();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				s	s	253	40	8	Y	0	0	224
+def				i	i	3	11	3	Y	32768	0	63
+def				ll	ll	8	20	19	Y	32768	0	63
+def				d	d	5	0	3	Y	32768	31	63
+def				dec	dec	246	12	5	Y	32768	2	63
+def				dt	dt	12	26	26	Y	128	6	63
+def				dd	dd	10	10	10	Y	128	0	63
+def				b	b	252	65535	3	Y	144	0	63
+def				txt	txt	252	4294967295	4	Y	16	0	224
+s	i	ll	d	dec	dt	dd	b	txt
+grü🐬	-42	9223372036854775807	4.2	42.42	1979-10-12 13:14:15.678901	1979-10-12	bin	1.23
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				empty	empty	3	11	0	Y	32768	0	63
+empty
+Warnings:
+Note	1265	Data truncated for column 'dd' at row 0
+CALL test.more_types();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				y	y	13	4	4	Y	32864	0	63
+def				bit	bit	16	8	1	Y	32	0	63
+def				e	e	253	20	3	Y	0	0	224
+def				st	st	253	40	3	Y	0	0	224
+def				j	j	252	4294967295	10	Y	144	0	224
+y	bit	e	st	j
+2026		red	a,c	{"k": [1]}
+NULL	NULL	NULL	NULL	NULL
+# A table function, as in table_function.test
+CREATE FUNCTION test.series(a INT, b INT) RETURNS TABLE(n INT) NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'series';
+SELECT * FROM TABLE(test.series(1, 3)) AS s;
+n
+1
+2
+3
+SELECT COUNT(*), SUM(n) FROM TABLE(test.series(1, 100000)) AS s;
+COUNT(*)	SUM(n)
+100000	5000050000
+#
+# SQL in the caller's session and transaction
+#
+CREATE TABLE test.t1 (a INT) ENGINE=InnoDB;
+CREATE PROCEDURE test.run2(a TEXT, b TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'command';
+CALL test.run2('SELECT 1', 'SELECT * FROM test.no_such_table');
+reply
+columns 1
+row 1
+end
+error 1146 #42S02Table 'test.no_such_table' doesn't exist
+BEGIN;
+CALL test.run2('INSERT INTO test.t1 VALUES (1)', 'SELECT * FROM test.t1');
+reply
+ok affected=1 id=0 warnings=0
+columns a
+row 1
+end
+ROLLBACK;
+SELECT * FROM test.t1;
+a
+#
+# Where it runs
+#
+CREATE FUNCTION test.in_fence() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'in_fence';
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.pid_here() RETURNS INT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'pid';
+SELECT test.in_fence();
+test.in_fence()
+1
+SELECT test.pid() INTO @fenced;
+SELECT test.pid() = @fenced AS same_process, test.pid_here() <> @fenced AS not_the_server;
+same_process	not_the_server
+1	1
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	1
+# The cost of a call, see the ledger
+SELECT BENCHMARK(10000, test.answer());
+#
+# A session's process goes back to the pool when it ends
+#
+connect  con1,localhost,root,,;
+SELECT test.answer();
+test.answer()
+Forty-Two
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+disconnect con1;
+connection default;
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+connect  con2,localhost,root,,;
+SELECT test.answer();
+test.answer()
+Forty-Two
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+disconnect con2;
+connection default;
+DROP TABLE test.t1;
+DROP PROCEDURE test.run2;
+DROP FUNCTION test.series;
+DROP PROCEDURE test.types;
+DROP PROCEDURE test.more_types;
+DROP PROCEDURE test.numbers;
+DROP FUNCTION test.answer;
+DROP FUNCTION test.echo_text;
+DROP FUNCTION test.echo_big;
+DROP FUNCTION test.echo_time;
+DROP FUNCTION test.in_fence;
+DROP FUNCTION test.pid;
+DROP FUNCTION test.pid_here;
+UNINSTALL PLUGIN Deep_Thought;

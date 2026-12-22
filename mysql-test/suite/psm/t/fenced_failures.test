@@ -1,0 +1,169 @@
+--source include/have_psm_fence.inc
+--source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+
+SET @pool= @@psm_fence_pool_size;
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+SET GLOBAL psm_fence_kill_timeout= 3;
+
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.session_pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.crash() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+CREATE FUNCTION test.crash_here() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'crash';
+CREATE FUNCTION test.hang() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'hang';
+CREATE FUNCTION test.hang_here() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'hang';
+CREATE FUNCTION test.wait_kill() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED AS $$wait for KILL$$;
+
+--echo #
+--echo # A crash fails the call; the next one has a new process
+--echo #
+SELECT test.pid() INTO @old;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.crash();
+SELECT test.pid() <> @old AS new_process;
+SHOW STATUS LIKE 'Psm_fence_processes';
+--echo # Not fenced, crash and hang refuse to run
+--error ER_UNKNOWN_ERROR
+SELECT test.crash_here();
+--error ER_UNKNOWN_ERROR
+SELECT test.hang_here();
+
+--echo #
+--echo # KILL QUERY of a call which never looks at it ends the call at once;
+--echo # the process is killed after psm_fence_kill_timeout
+--echo #
+connect (con1,localhost,root,,test);
+SELECT test.pid() INTO @old;
+let $old_pid= `SELECT @old`;
+let $con1_id= `SELECT CONNECTION_ID()`;
+send SELECT test.hang();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE info = 'SELECT test.hang()';
+--source include/wait_condition.inc
+--sleep 0.5
+let $t0= `SELECT UNIX_TIMESTAMP(NOW(6))`;
+--replace_result $con1_id con1
+eval KILL QUERY $con1_id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+--disable_query_log
+eval SELECT UNIX_TIMESTAMP(NOW(6)) - $t0 < 2 AS at_once;
+--enable_query_log
+SELECT test.pid() <> @old AS new_process;
+connection default;
+--let FENCE_PID= $old_pid
+--perl
+my $pid= $ENV{FENCE_PID};
+for (1..40) { last unless -d "/proc/$pid"; select(undef, undef, undef, 0.1); }
+print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+EOF
+let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err;
+let SEARCH_PATTERN= The fence process $old_pid of Deep_Thought did not end;
+--replace_result $old_pid PID
+--source include/search_pattern_in_file.inc
+
+--echo # max_statement_time is a KILL too
+connection con1;
+SELECT test.pid() INTO @old;
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time=1 FOR SELECT test.hang();
+SELECT test.pid() <> @old AS new_process;
+
+--echo # A routine which stops at the KILL: its process is let go all the same,
+--echo # and ends by itself
+SELECT test.pid() INTO @old;
+let $old_pid= `SELECT @old`;
+send SELECT test.wait_kill();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE info = 'SELECT test.wait_kill()';
+--source include/wait_condition.inc
+--sleep 0.5
+--replace_result $con1_id con1
+eval KILL QUERY $con1_id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+SELECT test.pid() <> @old AS new_process;
+connection default;
+--let FENCE_PID= $old_pid
+--perl
+my $pid= $ENV{FENCE_PID};
+for (1..20) { last unless -d "/proc/$pid"; select(undef, undef, undef, 0.1); }
+print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+EOF
+let SEARCH_PATTERN= The fence process $old_pid of Deep_Thought did not end;
+--replace_result $old_pid PID
+--source include/search_pattern_in_file.inc
+disconnect con1;
+connection default;
+
+--echo #
+--echo # At most psm_fence_max_processes, idle ones included
+--echo #
+SET @max= @@psm_fence_max_processes;
+SET @wait= @@psm_fence_wait_timeout;
+SET GLOBAL psm_fence_pool_size= 0;
+let $wait_condition= SELECT VARIABLE_VALUE = 1 FROM information_schema.global_status
+  WHERE VARIABLE_NAME = 'Psm_fence_processes';
+--source include/wait_condition.inc
+SET GLOBAL psm_fence_max_processes= 1, psm_fence_wait_timeout= 1;
+--echo # This session has one: another session waits, then fails
+connect (con2,localhost,root,,test);
+--error ER_TOO_MANY_CONCURRENT_TRXS
+SELECT test.session_pid();
+disconnect con2;
+connection default;
+--echo # An idle one of another language makes room
+SET GLOBAL psm_fence_pool_size= 1, psm_fence_max_processes= 2;
+connect (con3,localhost,root,,test);
+SELECT test.pid() > 0 AS ran;
+disconnect con3;
+connection default;
+--source include/wait_until_count_sessions.inc
+SHOW STATUS LIKE 'Psm_fence_processes';
+connect (con4,localhost,root,,test);
+SELECT test.session_pid() > 0 AS ran;
+SHOW STATUS LIKE 'Psm_fence_processes';
+disconnect con4;
+connection default;
+SET GLOBAL psm_fence_max_processes= @max, psm_fence_wait_timeout= @wait;
+
+--echo #
+--echo # At shutdown the fence processes end
+--echo #
+SELECT test.pid() INTO @old;
+let $old_pid= `SELECT @old`;
+--source include/restart_mysqld.inc
+--let FENCE_PID= $old_pid
+--perl
+my $pid= $ENV{FENCE_PID};
+print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+EOF
+SHOW STATUS LIKE 'Psm_fence_processes';
+SELECT test.pid() > 0 AS ran;
+
+# The restart has put the variables back
+DROP FUNCTION test.pid;
+DROP FUNCTION test.session_pid;
+DROP FUNCTION test.crash;
+DROP FUNCTION test.crash_here;
+DROP FUNCTION test.hang;
+DROP FUNCTION test.hang_here;
+DROP FUNCTION test.wait_kill;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

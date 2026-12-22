@@ -1,0 +1,34 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SELECT @@psm_fence;
+@@psm_fence
+0
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= '';
+# No fmp leader runs
+fmp leaders: 0
+CREATE FUNCTION test.f_fenced() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION test.f_unfenced() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT test.f_fenced();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+SELECT test.f_unfenced();
+test.f_unfenced()
+Forty-Two
+# A routine fenced only by psm_fenced runs in the server
+SET GLOBAL psm_fenced= 'Deep_Thought';
+SELECT test.f_unfenced();
+test.f_unfenced()
+Forty-Two
+SET GLOBAL psm_fenced= @fenced;
+# A language which only runs fenced can't run
+INSTALL PLUGIN Deep_Fenced SONAME 'psm_example.so';
+CREATE FUNCTION test.f_only() RETURNS TEXT NO SQL
+LANGUAGE Deep_Fenced EXTERNAL NAME 'answer';
+SELECT test.f_only();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+DROP FUNCTION test.f_only;
+UNINSTALL PLUGIN Deep_Fenced;
+DROP FUNCTION test.f_fenced;
+DROP FUNCTION test.f_unfenced;
+UNINSTALL PLUGIN Deep_Thought;

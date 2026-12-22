@@ -1,0 +1,38 @@
+# psm_fence is on, but the fence program doesn't answer, or isn't there:
+# fenced routines are not available
+--source include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+call mtr.add_suppression("Fenced routines are not available");
+
+--echo # A program which doesn't answer
+SELECT @@psm_fence;
+--let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err
+--let SEARCH_PATTERN= Fenced routines are not available: the fmp leader /bin/true did not answer
+--source include/search_pattern_in_file.inc
+CREATE FUNCTION test.f_fenced() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+--error ER_OPTION_PREVENTS_STATEMENT
+SELECT test.f_fenced();
+
+--echo # A program which isn't there
+--let $restart_parameters= --psm-fence --psm-fence-program=$MYSQLTEST_VARDIR/no-such-mariadbfmp
+--replace_result $MYSQLTEST_VARDIR VARDIR
+--source include/restart_mysqld.inc
+SELECT @@psm_fence;
+--let SEARCH_PATTERN= Fenced routines are not available: the fmp leader \S+no-such-mariadbfmp can't be started \(errno: 2\)
+--source include/search_pattern_in_file.inc
+--error ER_OPTION_PREVENTS_STATEMENT
+SELECT test.f_fenced();
+
+--echo # The program that is there
+--let $restart_parameters= --psm-fence --psm-fence-program=$PSM_FENCE
+--let $restart_noprint= 1
+--source include/restart_mysqld.inc
+--let $restart_noprint=
+SELECT @@psm_fence;
+SELECT test.f_fenced();
+
+DROP FUNCTION test.f_fenced;
+UNINSTALL PLUGIN Deep_Thought;
+--let $restart_parameters=
+--source include/restart_mysqld.inc

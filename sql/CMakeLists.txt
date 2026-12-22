@@ -166,7 +166,7 @@ SET (SQL_SOURCE
                rpl_gtid.cc gtid_index.cc rpl_parallel.cc
                semisync.cc semisync_master.cc semisync_slave.cc
                semisync_master_ack_receiver.cc
-               sp_instr.cc sp_external.cc
+               sp_instr.cc sp_external.cc psm_fence.cc psm_fence_protocol.cc
                sql_schema.cc
                lex_charset.cc charset_collations.cc
                sql_type.cc sql_mode.cc sql_type_json.cc
@@ -329,6 +329,11 @@ ENDIF()
 
 ADD_LIBRARY(sql_builtins STATIC ${CMAKE_CURRENT_BINARY_DIR}/sql_builtin.cc)
 TARGET_LINK_LIBRARIES(sql_builtins ${MYSQLD_STATIC_PLUGIN_LIBS})
+
+# The protocol of fence processes, for mariadbfmp and the tests; the server
+# has it in its sources
+ADD_CONVENIENCE_LIBRARY(psm_fence_protocol psm_fence_protocol.cc)
+TARGET_LINK_LIBRARIES(psm_fence_protocol vio mysys)
 
 # The client library in an external routine gets its connection from here. Not
 # in the library sql: nothing in the server refers to it.

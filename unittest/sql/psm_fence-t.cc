@@ -1,0 +1,422 @@
+/*
+  Copyright (c) 2007-2026 Antony T Curtis
+
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; version 2 of the License.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program; if not, write to the Free Software
+  Foundation, Inc., 31 Milk Street, # 960789, Boston, MA 02196 USA
+*/
+
+/*
+  mariadbfmp, driven as the server drives it: over a socket pair which is
+  its fd 3, with the messages of psm_fence_protocol.h. The language is
+  Deep_Thought, from the example plugin.
+*/
+
+#include <my_global.h>
+#include <my_sys.h>
+#include <mysql_com.h>
+#include <mysqld_error.h>
+#include <mysql/plugin_psm.h>
+#include <tap.h>
+#include <spawn.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <string.h>
+#include <string>
+#include <vector>
+#include "psm_fence_protocol.h"
+
+extern char **environ;
+
+/* What a reply said */
+struct Reply
+{
+  int rc;
+  std::string body;             /* all of it, from the start */
+  std::vector<std::string> vars;        /* session variables changed */
+  uint64 handle;                /* FIND, COMPILE */
+  uint64 psm_flags;             /* HELLO */
+  std::string language;         /* HELLO */
+  /* From the operations */
+  bool stored;
+  Psm_fence_value value;        /* the last one stored */
+  std::string value_text;       /* a copy of its string */
+  uint message_nr;
+  std::string message;
+  int messages;
+  int extra_messages;           /* OPS before the reply */
+};
+
+struct Fence
+{
+  pid_t pid;
+  Vio *vio;
+  Psm_fence_channel *channel;
+};
+
+static bool start(Fence *f, const char *plugin)
+{
+  Vio *parent;
+  my_socket child;
+  if (psm_fence_pair(&parent, &child))
+    return true;
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_adddup2(&actions, child, 3);
+  char *argv[]= { (char *) "mariadbfmp", (char *) FMP_PLUGIN_LIBRARY,
+                  (char *) plugin, NULL };
+  int error= posix_spawn(&f->pid, FMP_PROGRAM, &actions, NULL, argv, environ);
+  posix_spawn_file_actions_destroy(&actions);
+  close(child);
+  if (error)
+    return true;
+  f->vio= parent;
+  f->channel= new Psm_fence_channel(parent);
+  return false;
+}
+
+/* The exit status, or -1 if it has not ended within the time */
+static int wait_end(Fence *f, int ms)
+{
+  for (int waited= 0; waited < ms; waited+= 10)
+  {
+    int status;
+    if (waitpid(f->pid, &status, WNOHANG) == f->pid)
+      return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    my_sleep(10000);
+  }
+  return -1;
+}
+
+static void stop(Fence *f)
+{
+  delete f->channel;
+  vio_delete(f->vio);
+  if (wait_end(f, 2000) < 0)
+  {
+    kill(f->pid, SIGKILL);
+    waitpid(f->pid, NULL, 0);
+  }
+}
+
+static bool read_ops(Psm_fence_reader *r, Reply *reply)
+{
+  uint32 count;
+  if (r->u32(&count))
+    return true;
+  for (uint32 i= 0; i < count; i++)
+  {
+    uint8 op;
+    if (r->u8(&op))
+      return true;
+    switch (op) {
+    case PSM_FENCE_OP_STORE:
+    {
+      uint32 idx, precision;
+      if (r->u32(&idx) || r->value(&reply->value) || r->u32(&precision))
+        return true;
+      reply->stored= true;
+      if (reply->value.kind == PSM_FENCE_VALUE_STRING)
+        reply->value_text.assign(reply->value.str, reply->value.length);
+      break;
+    }
+    case PSM_FENCE_OP_MESSAGE:
+    {
+      uint32 nr;
+      uint64 flags;
+      const char *text;
+      size_t length;
+      if (r->u32(&nr) || r->u64(&flags) || r->bytes(&text, &length))
+        return true;
+      reply->message_nr= nr;
+      reply->message.assign(text, length);
+      reply->messages++;
+      break;
+    }
+    default:
+      return true;                /* not in these tests */
+    }
+  }
+  return false;
+}
+
+/* Sends a request and reads its reply; the routine does no SQL here */
+static bool request(Fence *f, Psm_fence_msg type, const Psm_fence_writer &w,
+                    Reply *reply, int timeout_ms= 5000)
+{
+  *reply= Reply();
+  reply->rc= -999;
+  if (f->channel->send(type, 1, w))
+    return true;
+  for (;;)
+  {
+    Psm_fence_msg got;
+    uint64 call_id;
+    std::string body;
+    if (f->channel->receive(&got, &call_id, &body, timeout_ms))
+      return true;
+    Psm_fence_reader r(body);
+    if (got == PSM_FENCE_OPS)
+    {
+      reply->extra_messages++;
+      if (read_ops(&r, reply))
+        return true;
+      continue;
+    }
+    if (got != PSM_FENCE_REPLY)
+      return true;
+    uint32 rc;
+    if (r.u32(&rc))
+      return true;
+    reply->rc= (int) rc;
+    reply->body= body;
+    if (type == PSM_FENCE_HELLO && !rc)
+    {
+      const char *s;
+      size_t length;
+      uint8 a, b;
+      if (r.u64(&reply->psm_flags) || r.bytes(&s, &length) || r.u8(&a) ||
+          r.u8(&b))
+        return true;
+      reply->language.assign(s, length);
+    }
+    if ((type == PSM_FENCE_FIND || type == PSM_FENCE_COMPILE) && !rc &&
+        r.u64(&reply->handle))
+      return true;
+    if (type == PSM_FENCE_SESSION || type == PSM_FENCE_FIND ||
+        type == PSM_FENCE_COMPILE || type == PSM_FENCE_EXECUTE ||
+        type == PSM_FENCE_RELEASE)
+    {
+      uint32 count;
+      if (r.u32(&count))
+        return true;
+      for (uint32 i= 0; i < count; i++)
+      {
+        const char *s;
+        size_t length;
+        if (r.bytes(&s, &length))
+          return true;
+        reply->vars.push_back(std::string(s, length));
+      }
+    }
+    return read_ops(&r, reply) || !r.at_end();
+  }
+}
+
+static bool hello(Fence *f, const char *option, Reply *reply)
+{
+  Psm_fence_writer w;
+  w.u32(PSM_FENCE_PROTOCOL_VERSION);
+  w.bytes(FMP_MESSAGES, strlen(FMP_MESSAGES));
+  w.bytes("english", 7);
+  w.bytes("", 0);
+  w.u32(option ? 1 : 0);
+  if (option)
+    w.bytes(option, strlen(option));
+  return request(f, PSM_FENCE_HELLO, w, reply);
+}
+
+static bool session(Fence *f, uint64 id, Psm_fence_msg type= PSM_FENCE_SESSION)
+{
+  Psm_fence_writer w;
+  Reply reply;
+  w.u64(id);
+  if (type == PSM_FENCE_SESSION)
+    w.u32(0);
+  return request(f, type, w, &reply) || reply.rc != 0;
+}
+
+/* FIND or COMPILE, with no parameters, or one TEXT parameter */
+static uint64 find(Fence *f, uint64 id, const char *name,
+                   Psm_fence_msg type= PSM_FENCE_FIND, bool param= false,
+                   Reply *out= NULL)
+{
+  Psm_fence_writer w;
+  Reply reply;
+  w.u64(id);
+  w.u32(0);                     /* global variables */
+  w.u32(0);                     /* session variables */
+  w.bytes(name, strlen(name));
+  w.u32(param ? 2 : 1);
+  if (param)
+  {
+    w.bytes("a", 1);
+    w.u32(MYSQL_PSM_PARAM_IN);
+    w.bytes("text", 4);
+  }
+  w.bytes("", 0);
+  w.u32(MYSQL_PSM_PARAM_RETURN);
+  w.bytes("text", 4);
+  if (request(f, type, w, &reply))
+    reply.rc= -998;
+  if (out)
+    *out= reply;
+  return reply.rc ? 0 : reply.handle;
+}
+
+static bool execute(Fence *f, uint64 id, uint64 handle, Reply *reply,
+                    const char *arg= NULL)
+{
+  Psm_fence_writer w;
+  w.u64(id);
+  w.u32(0);                     /* global variables */
+  w.u32(0);                     /* session variables */
+  w.u64(handle);
+  w.u8(1);                      /* is_function */
+  w.u8(1);                      /* no_sql */
+  w.bytes("test.f", 6);
+  w.u64(42);
+  w.u32(arg ? 1 : 0);
+  if (arg)
+  {
+    Psm_fence_value v;
+    memset((void *) &v, 0, sizeof(v));
+    v.kind= PSM_FENCE_VALUE_STRING;
+    v.type= MYSQL_TYPE_STRING;
+    v.str= arg;
+    v.length= strlen(arg);
+    v.charset_number= 45;       /* utf8mb4_general_ci */
+    w.u32(MYSQL_TYPE_VARCHAR);
+    w.value(v);
+    w.u8(0);
+  }
+  return request(f, PSM_FENCE_EXECUTE, w, reply);
+}
+
+static bool has_var(const Reply &reply, const char *option)
+{
+  for (const std::string &v : reply.vars)
+    if (v == option)
+      return true;
+  return false;
+}
+
+int main(int argc __attribute__((unused)), char **argv)
+{
+  MY_INIT(argv[0]);
+  plan(19);
+  Fence f;
+  Reply reply;
+
+  if (start(&f, "Deep_Thought"))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+
+  ok(!hello(&f, NULL, &reply) && reply.rc == 0 &&
+     reply.psm_flags == PSM_FLAGS_FENCE_SUPPORTED &&
+     reply.language == "Deep_Thought",
+     "HELLO: Deep_Thought can be fenced");
+  ok(!session(&f, 1), "SESSION 1");
+
+  uint64 answer= find(&f, 1, "answer");
+  ok(answer != 0, "FIND answer gives a handle");
+  ok(!execute(&f, 1, answer, &reply) && reply.rc == 0 && reply.stored &&
+     reply.value_text == "Forty-Two",
+     "EXECUTE answer: the default of its variable response (got '%s')",
+     reply.value_text.c_str());
+  ok(reply.extra_messages == 0, "the result comes in the reply alone");
+  ok(has_var(reply, "--call_count=1"),
+     "the reply has the session variable which the call changed");
+
+  uint64 raise= find(&f, 1, "raise");
+  bool raised= raise && !execute(&f, 1, raise, &reply) && reply.rc != 0 &&
+               reply.message_nr == ER_NO_SUCH_TABLE &&
+               reply.message == "Table 'db.t' doesn't exist";
+  ok(raised, "my_error() is formatted with the server's messages (got '%s')",
+     reply.message.c_str());
+
+  uint64 echo= find(&f, 1, "echo", PSM_FENCE_FIND, true);
+  ok(echo && !execute(&f, 1, echo, &reply, "gr\xC3\xBC") && reply.rc == 0 &&
+     reply.value_text == "gr\xC3\xBC" && reply.value.charset_number == 45,
+     "EXECUTE echo: the argument comes back as it went");
+
+  uint64 in_fence= find(&f, 1, "in_fence");
+  ok(in_fence && !execute(&f, 1, in_fence, &reply) && reply.rc == 0 &&
+     reply.value.kind == PSM_FENCE_VALUE_INTEGER && reply.value.integer == 1,
+     "psm_in_fence() is 1 in a fence process");
+
+  Reply not_found;
+  ok(!find(&f, 1, "no_such_routine", PSM_FENCE_FIND, false, &not_found) &&
+     not_found.rc != 0 && not_found.rc != -998 && not_found.messages == 0,
+     "FIND of an unknown name fails, without a message, as in the server");
+
+  Reply compiled;
+  uint64 code= find(&f, 1, "some code", PSM_FENCE_COMPILE, false, &compiled);
+  bool compiled_ok= code && !execute(&f, 1, code, &reply) &&
+                    reply.value_text == "some code -> text";
+  ok(compiled_ok, "COMPILE, and EXECUTE of compiled code (got '%s')",
+     reply.value_text.c_str());
+
+  ok(!session(&f, 1, PSM_FENCE_CLOSE_SESSION) && !session(&f, 2) &&
+     (answer= find(&f, 2, "answer")) &&
+     !execute(&f, 2, answer, &reply) && has_var(reply, "--call_count=1"),
+     "a new session has its own session variables, at their defaults");
+
+  /* KILL reaches a routine while it runs */
+  {
+    Psm_fence_writer w;
+    w.u64(2);
+    w.u32(0);
+    w.u32(0);
+    w.bytes("wait for KILL", 13);
+    w.u32(0);
+    ulonglong start_time= my_interval_timer();
+    bool sent= !f.channel->send(PSM_FENCE_COMPILE, 9, w);
+    my_sleep(200000);
+    Psm_fence_writer k;
+    k.u64(2);
+    k.u32(100);                 /* THD_ABORT_ASAP */
+    sent= sent && !f.channel->send(PSM_FENCE_KILL, 0, k);
+    Psm_fence_msg type;
+    uint64 call_id;
+    std::string body;
+    int rc= f.channel->receive(&type, &call_id, &body, 10000);
+    ulonglong took= (my_interval_timer() - start_time) / 1000000;
+    ok(sent && rc == 0 && type == PSM_FENCE_REPLY && took < 5000,
+       "KILL stops a routine which waits for it (took %llu ms)", took);
+  }
+
+  /* The channel closes: the program ends */
+  delete f.channel;
+  vio_delete(f.vio);
+  ok(wait_end(&f, 1000) == 0, "the program exits 0 when fd 3 closes");
+
+  /* Global variables come with HELLO */
+  if (start(&f, "Deep_Thought"))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  ok(!hello(&f, "--response=Six by nine", &reply) && reply.rc == 0,
+     "HELLO with a global variable");
+  ok(!session(&f, 1) && (answer= find(&f, 1, "answer")) &&
+     !execute(&f, 1, answer, &reply) && reply.value_text == "Six by nine",
+     "the plugin sees the server's value of its variable");
+  ok(!hello(&f, NULL, &reply) && reply.rc != 0,
+     "a second HELLO is refused");
+  stop(&f);
+
+  /* A plugin which isn't there */
+  if (start(&f, "No_Such_Plugin"))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  delete f.channel;
+  vio_delete(f.vio);
+  ok(wait_end(&f, 2000) == 2, "a plugin which isn't in the library: exit 2");
+
+  /* An unknown variable */
+  if (start(&f, "Deep_Thought"))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  bool refused= !hello(&f, "--no_such_variable=1", &reply) && reply.rc != 0 &&
+                reply.messages == 1;
+  ok(refused, "HELLO with an unknown variable fails with a message (got '%s')",
+     reply.message.c_str());
+  stop(&f);
+
+  my_end(0);
+  return exit_status();
+}

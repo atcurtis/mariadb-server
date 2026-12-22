@@ -1,0 +1,53 @@
+# Fencing is off: no leader, and the calls of routines which say FENCED
+# fail
+--source include/not_embedded.inc
+--source suite/psm/include/have_deep_thought.inc
+
+SELECT @@psm_fence;
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= '';
+
+--echo # No fmp leader runs
+--let SERVER_PID_FILE= `SELECT @@pid_file`
+--perl
+open(my $p, '<', $ENV{SERVER_PID_FILE}) or die; my $server= <$p>; chomp $server;
+my $leaders= 0;
+for my $children (glob("/proc/$server/task/*/children"))
+{
+  open(my $c, '<', $children) or next;
+  for my $pid (split ' ', (<$c> // ''))
+  {
+    open(my $n, '<', "/proc/$pid/comm") or next;
+    my $comm= <$n>; chomp $comm;
+    $leaders++ if $comm eq '(fmp leader)';
+  }
+}
+print "fmp leaders: $leaders\n";
+EOF
+
+CREATE FUNCTION test.f_fenced() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION test.f_unfenced() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+--error ER_OPTION_PREVENTS_STATEMENT
+SELECT test.f_fenced();
+SELECT test.f_unfenced();
+
+--echo # A routine fenced only by psm_fenced runs in the server
+SET GLOBAL psm_fenced= 'Deep_Thought';
+SELECT test.f_unfenced();
+SET GLOBAL psm_fenced= @fenced;
+
+--echo # A language which only runs fenced can't run
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Fenced SONAME '$PSM_EXAMPLE_SO';
+CREATE FUNCTION test.f_only() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Fenced EXTERNAL NAME 'answer';
+--error ER_OPTION_PREVENTS_STATEMENT
+SELECT test.f_only();
+DROP FUNCTION test.f_only;
+UNINSTALL PLUGIN Deep_Fenced;
+
+DROP FUNCTION test.f_fenced;
+DROP FUNCTION test.f_unfenced;
+UNINSTALL PLUGIN Deep_Thought;

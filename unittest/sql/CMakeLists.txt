@@ -34,3 +34,13 @@ MY_ADD_TEST(mf_iocache)
 ADD_EXECUTABLE(my_json_writer-t my_json_writer-t.cc dummy_builtins.cc)
 TARGET_LINK_LIBRARIES(my_json_writer-t sql mytap)
 MY_ADD_TEST(my_json_writer)
+
+# Fence processes are not on Windows yet
+IF(NOT WIN32)
+  ADD_EXECUTABLE(psm_fence_protocol-t psm_fence_protocol-t.cc)
+  TARGET_LINK_LIBRARIES(psm_fence_protocol-t psm_fence_protocol vio mysys mytap)
+  ADD_DEPENDENCIES(psm_fence_protocol-t GenError)
+  MY_ADD_TEST(psm_fence_protocol)
+
+  # psm_fence-t is in extra/mariadbfmp: it needs that program and a plugin
+ENDIF()

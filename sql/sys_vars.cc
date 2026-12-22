@@ -53,6 +53,7 @@
 #include "debug_sync.h"                         // DEBUG_SYNC
 #include "sql_show.h"
 #include "sp_external.h"                       // psm_fenced_languages
+#include "psm_fence.h"
 #include "opt_trace_context.h"
 #include "log_event.h"
 #include "optimizer_defaults.h"
@@ -1422,6 +1423,55 @@ static Sys_var_charptr Sys_psm_fenced(
        "is not fenced by this",
        GLOBAL_VAR(psm_fenced_languages), CMD_LINE(REQUIRED_ARG),
        DEFAULT(""), NO_MUTEX_GUARD, NOT_IN_BINLOG);
+
+static Sys_var_mybool Sys_psm_fence(
+       "psm_fence", "Fenced routines can run. The server starts the fmp "
+       "leader, psm_fence_program, at its start; if it can't, or the leader "
+       "doesn't answer, fenced routines are not available and this is OFF "
+       "until the server starts again",
+       READ_ONLY GLOBAL_VAR(psm_fence), CMD_LINE(OPT_ARG), DEFAULT(FALSE));
+
+static Sys_var_charptr Sys_psm_fence_program(
+       "psm_fence_program", "The program which runs fenced routines, "
+       "mariadbfmp; by default the one in the directory of the server's "
+       "program",
+       READ_ONLY GLOBAL_VAR(psm_fence_program), CMD_LINE(REQUIRED_ARG),
+       DEFAULT(0));
+
+/* Idle processes above the new size end: not under the lock */
+static bool fix_psm_fence_pool_size(sys_var *, THD *, enum_var_type)
+{
+  mysql_mutex_unlock(&LOCK_global_system_variables);
+  psm_fence_trim_pool();
+  mysql_mutex_lock(&LOCK_global_system_variables);
+  return false;
+}
+
+static Sys_var_ulong Sys_psm_fence_pool_size(
+       "psm_fence_pool_size", "How many idle fence processes are kept for "
+       "each language, for the sessions to come",
+       GLOBAL_VAR(psm_fence_pool_size), CMD_LINE(REQUIRED_ARG),
+       VALID_RANGE(0, 100000), DEFAULT(1), BLOCK_SIZE(1), NO_MUTEX_GUARD,
+       NOT_IN_BINLOG, ON_CHECK(0), ON_UPDATE(fix_psm_fence_pool_size));
+
+static Sys_var_ulong Sys_psm_fence_max_processes(
+       "psm_fence_max_processes", "How many fence processes there can be, "
+       "idle ones included. A session which needs one more waits for one at "
+       "most psm_fence_wait_timeout seconds",
+       GLOBAL_VAR(psm_fence_max_processes), CMD_LINE(REQUIRED_ARG),
+       VALID_RANGE(1, 100000), DEFAULT(151), BLOCK_SIZE(1));
+
+static Sys_var_ulong Sys_psm_fence_wait_timeout(
+       "psm_fence_wait_timeout", "How many seconds a session waits for a "
+       "fence process when there are psm_fence_max_processes",
+       GLOBAL_VAR(psm_fence_wait_timeout), CMD_LINE(REQUIRED_ARG),
+       VALID_RANGE(0, 31536000), DEFAULT(10), BLOCK_SIZE(1));
+
+static Sys_var_ulong Sys_psm_fence_kill_timeout(
+       "psm_fence_kill_timeout", "How many seconds a fence process which is "
+       "told to stop has to end, before it is killed",
+       GLOBAL_VAR(psm_fence_kill_timeout), CMD_LINE(REQUIRED_ARG),
+       VALID_RANGE(0, 3600), DEFAULT(5), BLOCK_SIZE(1));
 
 static Sys_var_charptr Sys_ft_boolean_syntax(
        "ft_boolean_syntax", "List of operators for "
