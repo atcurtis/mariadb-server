@@ -225,7 +225,8 @@ static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
 {
   if (!descriptor->compile(thd, handle, code.str, code.length, params, count))
     return false;
-  if (!thd->is_error())
+  /* A KILL can be why it failed: then its error, as for execute() */
+  if (!thd->is_error() && !thd->check_killed())
     my_error(ER_CANT_INITIALIZE_UDF, MYF(0), sp->m_name.str,
              "the code after AS does not compile");
   return true;

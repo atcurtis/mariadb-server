@@ -108,4 +108,17 @@ SELECT h(), HEX(h());
 h()	HEX(h())
 café -> text	636166C3A9202D3E2074657874
 DROP FUNCTION h;
+# A KILL while the code compiles gives the KILL's error, not one of the
+# code
+connect  con1, localhost, root,,;
+CREATE FUNCTION slow() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+AS $$wait for KILL$$;
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+disconnect con1;
+connection default;
+SHOW CREATE FUNCTION slow;
+ERROR 42000: FUNCTION slow does not exist
 UNINSTALL PLUGIN Deep_Thought;

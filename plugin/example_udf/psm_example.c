@@ -34,6 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
 #include <mysqld_error.h>
+#include <time.h>
 
 typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
@@ -259,9 +260,10 @@ static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
   Code in CREATE, for the tests: any text compiles, unless it has "error" in
   it. The routine returns the text, then " (name=value, ...)" for its
   arguments and " -> type" for the type of the result. A procedure does
-  nothing.
+  nothing. Code which says "wait for KILL" waits until the statement is
+  killed, at most 30 seconds, and fails without an error of its own.
 */
-static int simple_psm_compile(MYSQL_THD thd __attribute__((unused)),
+static int simple_psm_compile(MYSQL_THD thd,
                               MYSQL_PSM_ROUTINE *handle,
                               const char *body, size_t body_length,
                               const struct st_mysql_psm_param *params,
@@ -273,6 +275,18 @@ static int simple_psm_compile(MYSQL_THD thd __attribute__((unused)),
   char *to;
   number_of_finds++;
 
+  for (i= 0; i + 13 <= (int) body_length; i++)
+  {
+    if (!memcmp(body + i, "wait for KILL", 13))
+    {
+      struct timespec pause= { 0, 10000000 };
+      int waited;
+      for (waited= 0; thd_kill_level(thd) == THD_IS_NOT_KILLED &&
+                      waited < 3000; waited++)
+        nanosleep(&pause, NULL);
+      return -1;
+    }
+  }
   for (i= 0; i + 5 <= (int) body_length; i++)
   {
     if (!memcmp(body + i, "error", 5))
