@@ -141,7 +141,7 @@ jobs:
               apt-get update
               languages=$(cd "$PACKAGES" &&
                 ls mariadb-plugin-psm-*_*.deb | sed "s/_.*//")
-              # What some of the tests need besides: DBI's driver for the
+              # What some of the tests need besides: the DBI driver for the
               # Perl tests, Python for the XML-RPC server, and a locale
               # with a decimal comma for perl_safety
               apt-get install -y --no-install-recommends mariadb-server \
