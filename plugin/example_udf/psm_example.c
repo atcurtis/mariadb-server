@@ -76,6 +76,7 @@ static int test_echo(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_fail_silently(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_no_result(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_more_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_numbers(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_misuse(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_param_types(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -111,6 +112,7 @@ static const struct
   {"fail_silently", test_fail_silently},
   {"no_result", test_no_result},
   {"types", test_types},
+  {"more_types", test_more_types},
   {"numbers", test_numbers},
   {"misuse", test_misuse},
   {"param_types", test_param_types},
@@ -497,6 +499,41 @@ static int test_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
          cb->row_send_eof(context) ||
          cb->row_field(context, "empty", MYSQL_TYPE_LONG, 11, 0) ||
          cb->row_send_eof(context);
+}
+
+
+/*
+  A result set of the column types beyond those of "types": YEAR, BIT,
+  ENUM, SET and JSON, a row of values and a row of NULLs
+*/
+static int test_more_types(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                           MYSQL_PSM_CONTEXT context)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  int i;
+
+  if (cb->row_field(context, "y", MYSQL_TYPE_YEAR, 4, 0) ||
+      cb->row_field(context, "bit", MYSQL_TYPE_BIT, 8, 0) ||
+      cb->row_field(context, "e", MYSQL_TYPE_ENUM, 5, 0) ||
+      cb->row_field(context, "st", MYSQL_TYPE_SET, 10, 0) ||
+      cb->row_field(context, "j", MYSQL_TYPE_LONG_BLOB | MYSQL_PSM_JSON,
+                    0, 0))
+    return -1;
+  if (cb->row_prepare(context) ||
+      cb->store_integer(context, -1, 2026, 0) ||
+      cb->store_integer(context, -1, 5, 1) ||
+      cb->store_string(context, -1, "red", 3, NULL) ||
+      cb->store_string(context, -1, "a,c", 3, NULL) ||
+      cb->store_string(context, -1, "{\"k\": [1]}", 10, NULL) ||
+      cb->row_send(context) ||
+      cb->row_prepare(context))
+    return -1;
+  for (i= 0; i < 5; i++)
+  {
+    if (cb->store_null(context, -1))
+      return -1;
+  }
+  return cb->row_send(context) || cb->row_send_eof(context);
 }
 
 

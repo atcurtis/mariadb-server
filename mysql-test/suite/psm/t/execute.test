@@ -14,6 +14,12 @@ CREATE PROCEDURE test.types()
 --disable_cursor_protocol
 --enable_metadata
 CALL test.types();
+--echo # YEAR, BIT and JSON as themselves; ENUM and SET as text, as a
+--echo # result's column has no list of members
+CREATE PROCEDURE test.more_types()
+  DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'more_types';
+CALL test.more_types();
+DROP PROCEDURE test.more_types;
 --disable_metadata
 --enable_cursor_protocol
 --enable_ps_protocol

@@ -29,6 +29,21 @@ def				empty	empty	3	11	0	Y	32768	0	63
 empty
 Warnings:
 Note	1265	Data truncated for column 'dd' at row 0
+# YEAR, BIT and JSON as themselves; ENUM and SET as text, as a
+# result's column has no list of members
+CREATE PROCEDURE test.more_types()
+DYNAMIC RESULT SETS 1 LANGUAGE Deep_Thought EXTERNAL NAME 'more_types';
+CALL test.more_types();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				y	y	13	4	4	Y	32864	0	63
+def				bit	bit	16	8	1	Y	32	0	63
+def				e	e	253	20	3	Y	0	0	224
+def				st	st	253	40	3	Y	0	0	224
+def				j	j	252	4294967295	10	Y	144	0	224
+y	bit	e	st	j
+2026		red	a,c	{"k": [1]}
+NULL	NULL	NULL	NULL	NULL
+DROP PROCEDURE test.more_types;
 # In a binary protocol
 PREPARE s1 FROM 'CALL test.types()';
 EXECUTE s1;

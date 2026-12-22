@@ -868,11 +868,14 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
   def->charset= &my_charset_bin;
 
   bool is_unsigned= field_type & MYSQL_PSM_UNSIGNED;
-  field_type&= ~MYSQL_PSM_UNSIGNED;
+  bool is_json= field_type & MYSQL_PSM_JSON;
+  field_type&= ~(MYSQL_PSM_UNSIGNED | MYSQL_PSM_JSON);
   switch (field_type) {
   case MYSQL_TYPE_STRING:
   case MYSQL_TYPE_VAR_STRING:
   case MYSQL_TYPE_VARCHAR:
+  case MYSQL_TYPE_ENUM:
+  case MYSQL_TYPE_SET:
     def->charset= &my_charset_utf8mb4_general_ci;
     if (size && size <= MAX_FIELD_VARCHARLENGTH / def->charset->mbmaxlen)
     {
@@ -894,6 +897,7 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
   case MYSQL_TYPE_FLOAT:
   case MYSQL_TYPE_DOUBLE:
   case MYSQL_TYPE_DATE:
+  case MYSQL_TYPE_YEAR:
     def->set_handler(Type_handler::get_handler_by_field_type(
                                      (enum_field_types) field_type));
     if (field_type == MYSQL_TYPE_FLOAT || field_type == MYSQL_TYPE_DOUBLE)
@@ -912,8 +916,23 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
     def->length= size;
     def->decimals= MY_MIN(precision, NOT_FIXED_DEC);
     break;
+  case MYSQL_TYPE_BIT:
+    def->set_handler(&type_handler_bit);
+    def->length= size ? MY_MIN(size, 64) : 1;
+    break;
   default:
     return misuse("unsupported type of column");
+  }
+  if (is_json)
+  {
+    /* JSON is a text of utf8mb4, as a declared JSON column is */
+    if (def->type_handler()->result_type() != STRING_RESULT ||
+        def->type_handler()->cmp_type() != STRING_RESULT ||
+        field_type == MYSQL_TYPE_ENUM || field_type == MYSQL_TYPE_SET)
+      return misuse("unsupported type of column");
+    def->charset= &my_charset_utf8mb4_bin;
+    def->set_handler(&type_handler_long_blob);
+    def->length= 0;
   }
   if (is_unsigned)
   {
@@ -925,7 +944,15 @@ bool Psm_context::add_column(const char *title, int field_type, uint size,
     def->set_handler(def->type_handler()->type_handler_unsigned());
   }
 
-  if (def->check(thd) || def->sp_prepare_create_field(thd, thd->mem_root) ||
+  if (def->check(thd))
+    return true;
+  /*
+    A JSON column is checked as a LONGTEXT: check() of JSON would give it the
+    JSON_VALID() check of a table's column, which names it
+  */
+  if (is_json)
+    def->set_handler(&type_handler_long_blob_json);
+  if (def->sp_prepare_create_field(thd, thd->mem_root) ||
       m_columns.push_back(def, thd->mem_root))
     return true;
   m_state= COLUMNS;

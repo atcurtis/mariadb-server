@@ -53,6 +53,7 @@ struct charset_info_st;
 
 /* For row_field() */
 #define MYSQL_PSM_UNSIGNED 0x100
+#define MYSQL_PSM_JSON 0x200
 
 /*
   Services for a running routine.
@@ -100,7 +101,8 @@ struct st_mysql_psmcallbacks
     A result set: row_field() for each column, then the rows, then eof.
 
     The type is one of enum_field_types. MYSQL_PSM_UNSIGNED can be added to a
-    numeric one.
+    numeric one, and MYSQL_PSM_JSON to a text or blob one for a JSON column.
+    ENUM and SET columns are text, as a result's column has no members.
 
     A function with RETURNS TABLE sends one result set, the rows of the table.
     Its columns are declared, so row_field() can be left out and the types are
