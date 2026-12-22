@@ -17,6 +17,7 @@
 #define _STORAGE_CONNECTION_H_
 
 #include "JString.h"
+#include "NfsMemMgr.h"
 
 class THD;
 class THD;
@@ -37,7 +38,13 @@ class StorageHandler;
 class SQLException;
 class Transaction;
 
-class StorageConnection
+/*
+	The collector manages the memory. A handler which the server keeps open can
+	still refer to a connection after its session has gone, so close() only gives
+	up what the session was using.
+*/
+
+class StorageConnection : public NfsMemMgr
 {
 public:
 	//StorageConnection(StorageHandler *handler, const char* path, THD *mySqlThread);
@@ -64,8 +71,6 @@ public:
 	virtual int		markVerb();
 	virtual int	    rollbackVerb();
 	virtual void	releaseVerb();
-	virtual void	addRef(void);
-	virtual void	release(void);
 	virtual void	dropDatabase(void);
 	virtual void	expunge(void);
 	virtual void	validate(void);
@@ -78,7 +83,6 @@ public:
 	void			connect(void);
 	void			create(void);
 	bool			matches(const char* pathname);
-	void			remove(StorageTable* storageTable);
 	void			databaseDropped(StorageDatabase *database);
 	void			disconnect(void);
 	void			setMySqlThread(THD* thd);
@@ -98,7 +102,6 @@ public:
 	JString			lastErrorText;
 	Stream			*traceStream;
 	int				transactionActive;
-	int				useCount;
 	int				implicitTransactionCount;
     int				verbMark;
     int				mySqlThreadId;

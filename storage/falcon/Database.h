@@ -303,7 +303,7 @@ public:
 	bool				panicShutdown;
 	bool				shuttingDown;
 	bool				longSync;
-	int					useCount;
+	volatile INTERLOCK_TYPE	useCount;
 	int					sequence;
 	int					stepNumber;
 	Java				*java;

@@ -94,7 +94,6 @@ StorageDatabase::StorageDatabase(StorageHandler *handler, const char *dbName, co
 	masterConnection = NULL;
 	user = NULL;
 	lookupIndexAlias = NULL;
-	useCount = 1;
 	insertTrace	= NULL;
 	
 	if (!threads)
@@ -967,17 +966,6 @@ void StorageDatabase::getBlob(Table* table, int recordNumber, StorageBlob* blob)
 Sequence* StorageDatabase::findSequence(const char* name, const char *schemaName)
 {
 	return masterConnection->findSequence(schemaName, name);
-}
-
-void StorageDatabase::addRef(void)
-{
-	++useCount;
-}
-
-void StorageDatabase::release(void)
-{
-	if (--useCount == 0)
-		delete this;
 }
 
 void StorageDatabase::close(void)

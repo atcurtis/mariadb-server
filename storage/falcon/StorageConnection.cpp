@@ -58,13 +58,11 @@ StorageConnection::StorageConnection(StorageHandler* handler, StorageDatabase* d
 	mySqlThread = mySqlThd;
 	connection = NULL;
 	transactionActive = false;
-	useCount = 1;
 	implicitTransactionCount = 0;
 	verbMark = 0;
 	prepared = false;
 	storageDatabase = db;
 	mySqlThreadId = mySqlThdId;
-	storageDatabase->addRef();
 
 #ifdef TRACE_TRANSACTIONS
 	traceStream = new Stream;
@@ -126,14 +124,21 @@ bool StorageConnection::matches(const char* pathname)
 	return *q == 0 && *p == '/';	
 }
 
-void StorageConnection::remove(StorageTable* storageTable)
-{
-	release();
-}
+// The session has ended. The next one, which may well have the same THD, starts afresh.
 
 void StorageConnection::close(void)
 {
-	release();
+	storageHandler->remove(this);
+	mySqlThread = NULL;
+
+	if (connection)
+		{
+		connection->release();
+		connection = NULL;
+		}
+
+	delete traceStream;
+	traceStream = NULL;
 }
 
 
@@ -239,30 +244,6 @@ int StorageConnection::savepointRollback(int savePoint)
 }
 
 
-void StorageConnection::addRef(void)
-{
-	++useCount;
-}
-
-void StorageConnection::release(void)
-{
-	if (--useCount == 0)
-		{
-		/*
-		Temporary: Do not always delete the StorageConnection.  It may have a 
-		transaction object that is associated with a particular MySqlThread.
-		But Falcon does not have a session object yet,  so if MySQL reuses the
-		NfsStorageConnection for a different MySqlThread, which happens often,
-		then Falcon may not have any pointers to the StorageConnection object.
-		So let these leak for now, until we have a storageSession class.
-		*/
-		
-		if (mySqlThread == NULL)
-			delete this;
-		}
-}
-
-
 void StorageConnection::dropDatabase(void)
 {
 	storageHandler->databaseDropped(storageDatabase, this);
@@ -316,11 +297,7 @@ void StorageConnection::disconnect(void)
 {
 	storageHandler->remove(this);
 
-	if (storageDatabase)
-		{
-		storageDatabase->release();
-		storageDatabase = NULL;
-		}
+	storageDatabase = NULL;
 
 	if (connection)
 		{

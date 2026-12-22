@@ -232,7 +232,6 @@ void StorageHandler::databaseDropped(StorageDatabase *storageDatabase, StorageCo
 				}
 
 		syncHash.unlock();
-		storageDatabase->release();
 		}
 
 	Sync sync(&syncObject, "StorageHandler::databaseDropped(2)");
@@ -436,7 +435,6 @@ StorageDatabase* StorageHandler::getStorageDatabase(const char* dbName, const ch
 	storageDatabase->load();
 	storageDatabase->collision = storageDatabases[slot];
 	storageDatabases[slot] = storageDatabase;
-	storageDatabase->addRef();
 	storageDatabase->next = databaseList;
 	databaseList = storageDatabase;
 
@@ -454,7 +452,6 @@ void StorageHandler::closeDatabase(const char* path)
 			{
 			*ptr = storageDatabase->collision;
 			storageDatabase->close();
-			storageDatabase->release();
 			break;
 			}
 }
@@ -722,7 +719,6 @@ StorageConnection* StorageHandler::getStorageConnection(StorageTableShare* table
 		for (storageConnection = connections[slot]; storageConnection; storageConnection = storageConnection->collision)
 			if (storageConnection->mySqlThread == mySqlThread) // && storageConnection->storageDatabase == tableShare->storageDatabase)
 				{
-				storageConnection->addRef();
 
 				if (!tableShare->storageDatabase)
 					tableShare->setDatabase(storageDatabase);
@@ -738,7 +734,6 @@ StorageConnection* StorageHandler::getStorageConnection(StorageTableShare* table
 	for (storageConnection = connections[slot]; storageConnection; storageConnection = storageConnection->collision)
 		if (storageConnection->mySqlThread == mySqlThread) // && storageConnection->storageDatabase == tableShare->storageDatabase)
 			{
-			storageConnection->addRef();
 
 			if (!tableShare->storageDatabase)
 				tableShare->setDatabase(storageDatabase);
@@ -794,7 +789,6 @@ StorageDatabase* StorageHandler::findDatabase(const char* dbName)
 	for (StorageDatabase *storageDatabase = storageDatabases[slot]; storageDatabase; storageDatabase = storageDatabase->collision)
 		if (storageDatabase->name == dbName)
 			{
-			storageDatabase->addRef();
 
 			return storageDatabase;
 			}
@@ -828,27 +822,24 @@ void StorageHandler::removeConnection(StorageConnection* storageConnection)
 int StorageHandler::closeConnections(THD* thd)
 {
 	int slot = HASH(thd, connectionHashSize);
-	Sync sync(&syncObject, "StorageHandler::closeConnections");
-	sync.lock(Shared);
 
-	for (StorageConnection *storageConnection = connections[slot], *next; storageConnection; storageConnection = next)
+	for (;;)
 		{
-		next = storageConnection->collision;
+		Sync sync(&syncObject, "StorageHandler::closeConnections");
+		sync.lock(Shared);
+		StorageConnection *storageConnection;
 
-		if (storageConnection->mySqlThread == thd)
-			{
-			sync.unlock();
+		for (storageConnection = connections[slot]; storageConnection; storageConnection = storageConnection->collision)
+			if (storageConnection->mySqlThread == thd)
+				break;
 
-			storageConnection->close();
+		sync.unlock();
 
-			if (storageConnection->mySqlThread)
-				storageConnection->release();	// This is for thd->ha_data[falcon_hton->slot]
+		if (!storageConnection)
+			return 0;
 
-			storageConnection->release();	// This is for storageConn
-			}
+		storageConnection->close();
 		}
-
-	return 0;
 }
 
 int StorageHandler::dropDatabase(const char* path)

@@ -1130,12 +1130,12 @@ PreparedStatement* Database::prepareStatement(const char * sqlStr)
 
 void Database::addRef()
 {
-	++useCount;
+	INTERLOCKED_INCREMENT(useCount);
 }
 
 void Database::release()
 {
-	int n = --useCount;
+	int n = INTERLOCKED_DECREMENT(useCount);
 
 	if (n == 1 && systemConnection)
 		{

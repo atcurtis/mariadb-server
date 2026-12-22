@@ -42,10 +42,6 @@ static const char THIS_FILE[]=__FILE__;
 StorageTable::StorageTable(StorageConnection *connection, StorageTableShare *tableShare)
 {
 	storageConnection = connection;
-	
-	if (storageConnection)
-		storageConnection->addRef();
-		
 	storageDatabase = (storageConnection) ? storageConnection->storageDatabase : NULL;
 	share = tableShare;
 	name = share->name;
@@ -69,7 +65,6 @@ StorageTable::~StorageTable(void)
 	if (record)
 		clearRecord();
 		
-	storageConnection->remove(this);
 	delete indexWalker;
 }
 
@@ -431,15 +426,6 @@ void StorageTable::setConnection(StorageConnection* newStorageConn)
 
 	if (record)
 		clearRecord();
-
-	if (storageConnection == newStorageConn)
-		return;
-
-	if (newStorageConn)
-		newStorageConn->addRef();
-
-	if (storageConnection)
-		storageConnection->release();
 
 	storageConnection = newStorageConn;
 }

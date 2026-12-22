@@ -166,7 +166,6 @@ Configuration::Configuration(const char *configFile)
 	maxThreads = 0;
 	schedulerEnabled = true;
 	gcSchedule = "0,30 * * * * *";
-	useCount = 1;
 
 #ifndef STORAGE_ENGINE
 	// Handle initialization file
@@ -377,17 +376,6 @@ uint64 Configuration::getPhysicalMemory(uint64 *available, uint64 *total)
 	return totalMemory;
 }
 
-
-void Configuration::addRef()
-{
-	++useCount;
-}
-
-void Configuration::release()
-{
-	if (--useCount == 0)
-		delete this;
-}
 
 bool Configuration::enabled(JString string)
 {

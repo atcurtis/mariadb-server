@@ -144,7 +144,6 @@ Connection::Connection(Database *db, User *usr)
 void Connection::init(Configuration *config)
 {
 	configuration = config;
-	configuration->addRef();
 	database = NULL;
 	transaction = NULL;
 	metaData = NULL;
@@ -184,8 +183,6 @@ Connection::~Connection()
 
 	if (database)
 		detachDatabase();
-
-	configuration->release();
 }
 
 
@@ -193,7 +190,6 @@ Connection* createLocalConnection()
 {
 	Configuration *configuration = new Configuration(NULL);
 	Connection *connection = new Connection(configuration);
-	configuration->release();
 
 	return connection;
 }

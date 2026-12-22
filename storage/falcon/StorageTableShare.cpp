@@ -158,9 +158,6 @@ StorageTableShare::~StorageTableShare(void)
 
 	falcon_lock_deinit(impure);
 	delete [] impure;
-	
-	if (storageDatabase)
-		storageDatabase->release();
 }
 
 void StorageTableShare::lock(bool exclusiveLock)
@@ -753,11 +750,7 @@ const char* StorageTableShare::getDefaultRoot(void)
 
 void StorageTableShare::setDatabase(StorageDatabase* db)
 {
-	if (storageDatabase)
-		storageDatabase->release();
-	
-	if ( (storageDatabase = db) )
-		storageDatabase->addRef();
+	storageDatabase = db;
 }
 
 uint64 StorageTableShare::estimateCardinality(void)

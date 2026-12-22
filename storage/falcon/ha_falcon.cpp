@@ -510,12 +510,7 @@ StorageInterface::~StorageInterface(void)
 		storageTable = NULL;
 		}
 
-	if (storageConnection)
-		{
-		storageConnection->release();
-		storageConnection = NULL;
-		}
-
+	storageConnection = NULL;
 	unmapFields();
 }
 
@@ -550,7 +545,6 @@ int StorageInterface::open(const char *name, int mode, uint test_if_locked)
 			DBUG_RETURN(HA_ERR_NO_CONNECTION);
 
 		thd_set_ha_data(mySqlThread, falcon_hton, storageConnection);
-		storageConnection->addRef();
 		storageTable = storageConnection->getStorageTable(storageShare);
 
 		if (!storageShare->initialized)
@@ -1073,8 +1067,12 @@ int StorageInterface::delete_table(const char *tableName)
 			DBUG_RETURN(0);
 
 	if (!storageConnection)
+		{
 		if ( !(storageConnection = storageHandler->getStorageConnection(storageShare, mySqlThread, mySqlThread->thread_id, OpenDatabase)) )
 			DBUG_RETURN(0);
+
+		thd_set_ha_data(mySqlThread, falcon_hton, storageConnection);
+		}
 
 	if (!storageTable)
 		storageTable = storageConnection->getStorageTable(storageShare);
@@ -1135,8 +1133,12 @@ int StorageInterface::delete_all_rows()
 			DBUG_RETURN(0);
 
 	if (!storageConnection)
+		{
 		if ( !(storageConnection = storageHandler->getStorageConnection(storageShare, mySqlThread, mySqlThread->thread_id, OpenDatabase)) )
 			DBUG_RETURN(0);
+
+		thd_set_ha_data(mySqlThread, falcon_hton, storageConnection);
+		}
 
 	if (!storageTable)
 		storageTable = storageConnection->getStorageTable(storageShare);
@@ -1949,23 +1951,23 @@ IO_AND_CPU_COST StorageInterface::scan_time(void)
 bool StorageInterface::threadSwitch(THD* newThread)
 {
 	NfsMemMgr::Scope gcScope;
-	if (newThread == mySqlThread)
+
+	// The server uses a THD again for a later session. The connection of a
+	// session which has ended does not belong to any THD.
+
+	if (newThread == mySqlThread && storageConnection && storageConnection->mySqlThread == newThread)
 		return false;
 
-	if (storageConnection)
+	storageConnection = getStorageConnection(newThread);
+
+	if (!storageConnection || !storageShare->storageDatabase)
 		{
-		if (!storageConnection->mySqlThread && !mySqlThread)
-			{
-			storageConnection->setMySqlThread(newThread);
-			mySqlThread = newThread;
+		storageConnection = storageHandler->getStorageConnection(storageShare, newThread, newThread->thread_id, OpenDatabase);
 
-			return false;
-			}
+		// The server only calls closeConnection() for a session which has this set
 
-		storageConnection->release();
+		thd_set_ha_data(newThread, falcon_hton, storageConnection);
 		}
-
-	storageConnection = storageHandler->getStorageConnection(storageShare, newThread, newThread->thread_id, OpenDatabase);
 
 	if (storageTable)
 		storageTable->setConnection(storageConnection);

@@ -17,6 +17,7 @@
 #define _STORAGE_DATABASE_H_
 
 #include "SyncObject.h"
+#include "NfsMemMgr.h"
 
 //#define TRACE_TRANSACTIONS
 
@@ -47,7 +48,7 @@ struct StorageKey;
 struct StorageBlob;
 struct StorageSegment;
 
-class StorageDatabase
+class StorageDatabase : public NfsMemMgr
 {
 public:
 	StorageDatabase(StorageHandler *handler, const char *dbName, const char* path);
@@ -69,8 +70,6 @@ public:
 	int					makeKey(StorageIndexDesc* index, const UCHAR* key, int keyLength, StorageKey* storageKey, bool highKey);
 	int					storeBlob(Connection* connection, Table* table, StorageBlob* blob);
 	void				getBlob(Table* table, int recordNumber, StorageBlob* blob);
-	void				addRef(void);
-	void				release(void);
 	void				dropDatabase(void);
 	void				freeBlob(StorageBlob *blob);
 	void				close(void);
@@ -115,7 +114,6 @@ public:
 	User				*user;
 	PreparedStatement	*lookupIndexAlias;
 	PreparedStatement	*insertTrace;
-	int					useCount;
 };
 
 } // namespace Nfs

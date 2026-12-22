@@ -33,6 +33,7 @@
 #include "Parameters.h"
 #include "SyncObject.h"
 #include "Log.h"
+#include "NfsMemMgr.h"
 
 #define SERVER_PRODUCT			"NetfraServer"
 #define SERVER_PRODUCT_UNITS	2
@@ -132,7 +133,10 @@ struct RegisteredStatement {
 	RegisteredStatement	*next;
 	};
 	
-class Connection
+// Closed when the last reference is released. The memory stays valid for a
+// thread which is reporting on another session's transaction.
+
+class Connection : public NfsMemMgr
 {
 protected:
 	virtual ~Connection();

@@ -69,7 +69,6 @@ Server::Server(Server *server, Protocol *proto)
 	useCount = 1;
 	parent = server;
 	configuration = parent->configuration;
-	configuration->addRef();
 	connection = new Connection (configuration);
 
 	protocol = proto;
@@ -154,8 +153,6 @@ Server::~Server()
 		threads->release();
 		}
 
-	if (configuration)
-		configuration->release();
 }
 
 void Server::getConnections()

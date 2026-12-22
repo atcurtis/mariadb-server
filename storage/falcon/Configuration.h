@@ -24,17 +24,17 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+#include "NfsMemMgr.h"
+
 namespace Nfs {
 
-class Configuration  
+class Configuration : public NfsMemMgr
 {
 public:
 	Configuration(const char *fileName);
 	virtual ~Configuration();
 
 	bool		enabled(JString string);
-	void		release();
-	void		addRef();
 	int64		getMemorySize(const char *string);
 	uint64		getPhysicalMemory(uint64 *available = NULL, uint64 *total = NULL);
 	bool		getLine(void *file, int length, char *line);
@@ -59,7 +59,6 @@ public:
 	JString		serialLogDir;
 	uint		indexChillThreshold;
 	uint		recordChillThreshold;
-	int			useCount;
 	int			maxThreads;
 	uint		maxTransactionBacklog;
 	short		serialLogBlockSize;

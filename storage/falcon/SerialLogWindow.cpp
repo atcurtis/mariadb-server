@@ -308,12 +308,12 @@ void SerialLogWindow::deactivateWindow()
 
 void SerialLogWindow::addRef(void)
 {
-	++useCount;
+	INTERLOCKED_INCREMENT(useCount);
 }
 
 void SerialLogWindow::release(void)
 {
-	--useCount;
+	INTERLOCKED_DECREMENT(useCount);
 }
 
 void SerialLogWindow::setLastBlock(SerialLogBlock* block)

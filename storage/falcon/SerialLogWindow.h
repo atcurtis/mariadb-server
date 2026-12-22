@@ -79,7 +79,7 @@ public:
 	uint64			lastBlockNumber;
 	int				lastBlockOffset;
 	int				inUse;
-	int				useCount;
+	volatile INTERLOCK_TYPE	useCount;
 	uint64			virtualOffset;
 	volatile INTERLOCK_TYPE	interestCount;
 };
