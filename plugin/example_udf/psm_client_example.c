@@ -427,11 +427,11 @@ static int client_psm_execute(MYSQL_PSM_ROUTINE handle,
 static struct st_mysql_psmlanguage client_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
+  NULL,
   client_psm_find,
+  NULL,
   client_psm_release,
   client_psm_execute,
-  NULL,
-  NULL,
   NULL,
   NULL
 };

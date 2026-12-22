@@ -304,7 +304,26 @@ struct st_mysql_psm_param
 struct st_mysql_psmlanguage
 {
   int interface_version;
+  /*
+    Can be NULL: the language is called by the name of the plugin. Otherwise
+    LANGUAGE with this name, without regard to case, finds this plugin
+    when no plugin has that name, so one language can have more than one
+    implementation, a plugin of its own each. If more than one is
+    installed, one of them is used.
+  */
+  const char *language;
   int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
+  /*
+    Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
+    Otherwise it is find() for the code after AS, which is in utf8mb4 and not
+    zero terminated, without the $$ or quotes around it. It is called at
+    CREATE, to check the code, and at the first call of the routine in a
+    statement; release() follows as after find(). On failure it reports the
+    error, and the routine is not created or not run.
+  */
+  int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
+                 const char *body, size_t body_length,
+                 const struct st_mysql_psm_param *params, int param_count);
   int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(MYSQL_THD);
@@ -318,25 +337,6 @@ struct st_mysql_psmlanguage
     and the connection is closed nevertheless.
   */
   void (*sql_hook)(MYSQL_THD, enum enum_mysql_psm_sql_event);
-  /*
-    Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
-    Otherwise it is find() for the code after AS, which is in utf8mb4 and not
-    zero terminated, without the $$ or quotes around it. It is called at
-    CREATE, to check the code, and at the first call of the routine in a
-    statement; release() follows as after find(). On failure it reports the
-    error, and the routine is not created or not run.
-  */
-  int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
-                 const char *body, size_t body_length,
-                 const struct st_mysql_psm_param *params, int param_count);
-  /*
-    Can be NULL: the language is called by the name of the plugin. Otherwise
-    LANGUAGE with this name, without regard to case, finds this plugin
-    when no plugin has that name, so one language can have more than one
-    implementation, a plugin of its own each. If more than one is
-    installed, one of them is used.
-  */
-  const char *language;
 };
 
 #endif

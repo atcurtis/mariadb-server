@@ -834,13 +834,13 @@ struct st_mysql_psm_param
 struct st_mysql_psmlanguage
 {
   int interface_version;
+  const char *language;
   int (*find)(THD*, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
+  int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
+                 const char *body, size_t body_length,
+                 const struct st_mysql_psm_param *params, int param_count);
   int (*release)(THD*, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(THD*);
   void (*sql_hook)(THD*, enum enum_mysql_psm_sql_event);
-  int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
-                 const char *body, size_t body_length,
-                 const struct st_mysql_psm_param *params, int param_count);
-  const char *language;
 };

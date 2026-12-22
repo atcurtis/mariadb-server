@@ -1187,13 +1187,13 @@ static int test_unsigned(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 static struct st_mysql_psmlanguage simple_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version           */
+  NULL,                             /* language: the plugin's name */
   simple_psm_find,                  /* function resolution function */
+  simple_psm_compile,               /* compile function */
   simple_psm_release,               /* function release function   */
   simple_psm_execute,               /* execute function */
   NULL,                             /* close session function */
-  NULL,
-  simple_psm_compile,               /* compile function */
-  NULL                              /* language: the plugin's name */
+  NULL
 };
 
 /*
@@ -1203,13 +1203,13 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
 static struct st_mysql_psmlanguage session_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version           */
+  NULL,                             /* language: the plugin's name */
   session_psm_find,                 /* function resolution function */
+  NULL,                             /* compile function */
   simple_psm_release,               /* function release function   */
   session_psm_execute,              /* execute function */
   session_psm_close,                /* close session function */
-  NULL,
-  NULL,                             /* compile function */
-  NULL                              /* language: the plugin's name */
+  NULL
 };
 
 /*
@@ -1245,13 +1245,13 @@ static int alias_psm_execute(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 static struct st_mysql_psmlanguage alias_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
+  "Deep_Session",
   alias_psm_find,
+  NULL,
   simple_psm_release,
   alias_psm_execute,
   NULL,
-  NULL,
-  NULL,
-  "Deep_Session"
+  NULL
 };
 
 /*
