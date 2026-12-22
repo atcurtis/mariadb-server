@@ -1,7 +1,9 @@
 --source suite/psm/include/not_fenced.inc
 --source include/have_psmperl_plugin.inc
---source suite/psm/include/have_deep_thought.inc
+# Skips first: a test that skips after installing Deep_Thought leaves it
+# installed for the next
 --source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
 
 --echo #
 --echo # What a Perl routine does must not hurt the server
