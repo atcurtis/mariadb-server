@@ -191,6 +191,41 @@ $$;
 # The existing check for SQL with tables in a function
 SELECT js_count();
 ERROR 0A000: SQL of an external routine with tables or routines is not allowed in stored function or trigger
+# A SqlError changed after it was made: the SQLSTATE and the number
+# fall back to SIGNAL's
+CREATE PROCEDURE js_forged(n INT) LANGUAGE JAVASCRIPT AS $$
+const e = new SqlError('45001', 'forged', 1700);
+if (n === 1) delete e.sqlState;
+if (n === 2) e.sqlState = 'x';
+if (n === 3) { e.sqlState = null; e.code = 70000; }
+if (n === 4) throw Object.create(SqlError.prototype);
+throw e;
+$$;
+CALL js_forged(1);
+ERROR 45000: forged
+SHOW WARNINGS;
+Level	Code	Message
+Error	1700	forged
+Note	4094	At line 10 in test.js_forged
+CALL js_forged(2);
+ERROR 45000: forged
+SHOW WARNINGS;
+Level	Code	Message
+Error	1700	forged
+Note	4094	At line 10 in test.js_forged
+CALL js_forged(3);
+ERROR 45000: forged
+SHOW WARNINGS;
+Level	Code	Message
+Error	1644	forged
+Note	4094	At line 10 in test.js_forged
+CALL js_forged(4);
+ERROR 45000: 
+SHOW WARNINGS;
+Level	Code	Message
+Error	1644	
+Note	4094	At line 10 in test.js_forged
+DROP PROCEDURE js_forged;
 DROP PROCEDURE js_row;
 DROP PROCEDURE js_all;
 DROP PROCEDURE js_columns;

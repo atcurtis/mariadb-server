@@ -154,6 +154,14 @@ $$;
   PREPARE`, so globals carry from one `EXECUTE` to the next.
 - A routine that reaches itself again through SQL runs in the context of
   its outer call, sharing its globals.
+- The promises of a session wait in one queue. A JavaScript routine reached
+  through SQL while its caller has promises waiting fails with "a routine
+  called while its caller has promises waiting to run", so that it never
+  runs the caller's promises with its own connection and rights. Call SQL
+  that reaches JavaScript after the caller's promises have run, as after an
+  `await`.
+- There is no `FinalizationRegistry`: its callbacks would run in whichever
+  routine of the session collects the garbage.
 - MySQL says that `globalThis` lasts only for one call. A new context for
   each call would make a function over many rows pay to set up a context
   for each row, so this follows the Perl language instead.

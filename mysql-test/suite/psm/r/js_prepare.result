@@ -87,6 +87,24 @@ session.sql('SELECT 1', { integerType: 'HUGE' }).execute();
 $$;
 CALL js_bad_option();
 ERROR HY000: JavaScript: TypeError: HUGE is not a value of the option integerType
+# Values of a prepared statement's row, each to its own end
+CREATE TABLE ty (y YEAR, n INT);
+INSERT INTO ty VALUES (2026, 5);
+CREATE PROCEDURE js_ends(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const D = mariadb.DecimalType;
+const a = session.runSql('SELECT ? + 0.5e0 AS d, 3 AS n', [1]).fetchOne();
+const b = session.runSql('SELECT y, n FROM ty WHERE n = ?', [5]).fetchOne();
+const c = session.runSql('SELECT 1.25 AS d, 7 AS n FROM ty WHERE n = ?', [5],
+{ decimalType: D.NUMBER }).fetchOne();
+const d = session.runSql('SELECT ? * 2e0', [1.25]).fetchOne();
+r = [a.d, a.n, b.y, b.n, c.d, c.n, d[0]].join(',');
+$$;
+CALL js_ends(@r);
+SELECT @r;
+@r
+1.5,3,2026,5,1.25,7,2.5
+DROP PROCEDURE js_ends;
+DROP TABLE ty;
 # The result for the caller
 CREATE TABLE t1 (a INT, b VARCHAR(10));
 INSERT INTO t1 VALUES (1, 'one'), (2, 'two');

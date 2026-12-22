@@ -292,6 +292,39 @@ static int parse_time(const char *str, size_t length, MYSQL_TIME *ltime)
 }
 
 
+/*
+  A number's text ends at length, not at a NUL: the values of a prepared
+  statement's row follow one another. Copied to end with a NUL for strtod()
+  and atoi(); NULL when out of memory.
+*/
+static char *number_text(const char *str, size_t length, char *buffer,
+                         size_t size)
+{
+  char *text= length < size ? buffer : (char *) malloc(length + 1);
+  if (text)
+  {
+    memcpy(text, str, length);
+    text[length]= 0;
+  }
+  return text;
+}
+
+
+static JSValue number_value(JSContext *ctx, const char *str, size_t length,
+                            int is_year)
+{
+  char buffer[64], *text= number_text(str, length, buffer, sizeof(buffer));
+  JSValue value;
+  if (!text)
+    return JS_ThrowOutOfMemory(ctx);
+  value= is_year ? JS_NewInt32(ctx, atoi(text))
+                 : JS_NewFloat64(ctx, strtod(text, NULL));
+  if (text != buffer)
+    free(text);
+  return value;
+}
+
+
 JSValue js_from_sql(JSContext *ctx, int field_type, unsigned int flags,
                     const char *str, size_t length,
                     const struct charset_info_st *cs,
@@ -311,12 +344,12 @@ JSValue js_from_sql(JSContext *ctx, int field_type, unsigned int flags,
         integer_value(ctx, strtoll(text, NULL, 10), 0, options);
     }
   case MYSQL_TYPE_YEAR:
-    return JS_NewInt32(ctx, atoi(str));
+    return number_value(ctx, str, length, 1);
   case MYSQL_TYPE_FLOAT: case MYSQL_TYPE_DOUBLE:
-    return JS_NewFloat64(ctx, strtod(str, NULL));
+    return number_value(ctx, str, length, 0);
   case MYSQL_TYPE_DECIMAL: case MYSQL_TYPE_NEWDECIMAL:
     if (options->decimal_type == JS_DEC_NUMBER)
-      return JS_NewFloat64(ctx, strtod(str, NULL));
+      return number_value(ctx, str, length, 0);
     return JS_NewStringLen(ctx, str, length);
   case MYSQL_TYPE_DATE: case MYSQL_TYPE_NEWDATE: case MYSQL_TYPE_DATETIME:
   case MYSQL_TYPE_DATETIME2: case MYSQL_TYPE_TIMESTAMP:

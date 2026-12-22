@@ -27,6 +27,12 @@
 
   const LOG_NOTE = 0, LOG_WARNING = 1, LOG_ERROR = 2;
 
+  /*
+    The callbacks of a FinalizationRegistry run when the garbage is
+    collected, in whichever routine of the session that is
+  */
+  delete globalThis.FinalizationRegistry;
+
   /* Taken now, before a routine can replace them */
   const parse = JSON.parse, stringify = JSON.stringify;
   const SetClass = Set, DateClass = Date, ArrayBufferClass = ArrayBuffer;

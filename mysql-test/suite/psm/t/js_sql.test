@@ -180,6 +180,30 @@ $$;
 --error ER_STMT_NOT_ALLOWED_IN_SF_OR_TRG
 SELECT js_count();
 
+--echo # A SqlError changed after it was made: the SQLSTATE and the number
+--echo # fall back to SIGNAL's
+CREATE PROCEDURE js_forged(n INT) LANGUAGE JAVASCRIPT AS $$
+  const e = new SqlError('45001', 'forged', 1700);
+  if (n === 1) delete e.sqlState;
+  if (n === 2) e.sqlState = 'x';
+  if (n === 3) { e.sqlState = null; e.code = 70000; }
+  if (n === 4) throw Object.create(SqlError.prototype);
+  throw e;
+$$;
+--error 1700
+CALL js_forged(1);
+SHOW WARNINGS;
+--error 1700
+CALL js_forged(2);
+SHOW WARNINGS;
+--error 1644
+CALL js_forged(3);
+SHOW WARNINGS;
+--error 1644
+CALL js_forged(4);
+SHOW WARNINGS;
+DROP PROCEDURE js_forged;
+
 DROP PROCEDURE js_row;
 DROP PROCEDURE js_all;
 DROP PROCEDURE js_columns;

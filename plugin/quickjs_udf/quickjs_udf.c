@@ -167,7 +167,16 @@ static void report_exception(JSContext *ctx, JSValue exception,
     if (JS_ToUint32(ctx, &code, value))
       JS_FreeValue(ctx, JS_GetException(ctx));
     JS_FreeValue(ctx, value);
-    session->context->cb->set_error(session->context, code, state,
+    /*
+      The constructor checked them, but the routine can change or delete
+      them after, or make one without the constructor: what SIGNAL gives
+      without them
+    */
+    if (code < 1 || code > 65535)
+      code= 1644;
+    session->context->cb->set_error(session->context, code,
+                                    state && strlen(state) == 5 ? state
+                                                                : "45000",
                                     message ? message : "");
     JS_FreeCString(ctx, state);
     JS_FreeCString(ctx, message);
@@ -703,6 +712,18 @@ static int js_execute(MYSQL_PSM_ROUTINE routine, MYSQL_PSM_CONTEXT context)
   enter(session, context, &outer);
   session->mysql= NULL;
   session->calls++;
+
+  /*
+    The jobs are the runtime's, so this call would run the promises its
+    caller left waiting, in this routine's context and with its rights
+  */
+  if (session->depth > 1 && JS_IsJobPending(session->rt))
+  {
+    report("a routine called while its caller has promises waiting to run");
+    argc= 0;
+    failed= 1;
+    goto end;
+  }
 
   for (i= 0; i < argc; i++)
   {

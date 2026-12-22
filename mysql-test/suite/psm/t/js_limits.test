@@ -98,6 +98,36 @@ SET max_sp_recursion_depth= 5;
 CALL js_again(3, @r);
 SET max_sp_recursion_depth= DEFAULT;
 SELECT @r;
+--echo # A call reached through SQL while its caller has promises waiting
+--echo # fails: the promises of one routine are never run by another
+CREATE FUNCTION js_inner() RETURNS INT NO SQL LANGUAGE JAVASCRIPT AS $$
+  return 1;
+$$;
+CREATE PROCEDURE js_pending(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  Promise.resolve().then(() => { globalThis.ran = 1; });
+  try { session.sql('SELECT js_inner()').execute(); r = 'ran'; }
+  catch (e) { r = e.code + ': ' + e.message; }
+$$;
+CALL js_pending(@r);
+SELECT @r;
+--echo # Without promises waiting, the same call runs
+CREATE PROCEDURE js_no_pending(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  await Promise.resolve();
+  r = String(session.sql('SELECT js_inner()').execute().fetchOne()[0]);
+$$;
+CALL js_no_pending(@r);
+SELECT @r;
+--echo # FinalizationRegistry is not there: its callbacks would run in
+--echo # whichever routine collects the garbage
+CREATE FUNCTION js_no_registry() RETURNS TEXT NO SQL LANGUAGE JAVASCRIPT AS $$
+  return typeof FinalizationRegistry;
+$$;
+SELECT js_no_registry();
+DROP FUNCTION js_no_registry;
+DROP PROCEDURE js_pending;
+DROP PROCEDURE js_no_pending;
+DROP FUNCTION js_inner;
+
 DROP PROCEDURE js_again;
 
 DROP FUNCTION js_pow;
