@@ -130,12 +130,45 @@ SELECT @r;
 1.100000023841858,1.1,18446744073709551615,-9223372036854775808,2026,number,-5,bigint,18446744073709551615,bigint,-9223372036854775808,5,RangeError,RangeError
 CREATE PROCEDURE js_binary_send() DYNAMIC RESULT SETS 1 LANGUAGE JAVASCRIPT
 AS $$
-session.runSql('SELECT f, u, s, t FROM tn WHERE ? = 1', [1],
+session.runSql('SELECT f, u, s, y, t FROM tn WHERE ? = 1', [1],
 { passResultToClient: true });
 $$;
 CALL js_binary_send();
-f	u	s	t
-1.1	18446744073709551615	-9223372036854775808	-5
+f	u	s	y	t
+1.1	18446744073709551615	-9223372036854775808	2026	-5
+# YEAR, BIT, ENUM, SET, TEXT and JSON columns pass to the caller, TEXT
+# as text and JSON as JSON
+CREATE TABLE tm (y YEAR, b BIT(8), e ENUM('red','blue'), st SET('a','b','c'),
+j JSON, t TEXT);
+INSERT INTO tm VALUES (2026, 5, 'red', 'a,c', '{"k": [1]}', 'grü');
+CREATE PROCEDURE js_more_send() DYNAMIC RESULT SETS 2 LANGUAGE JAVASCRIPT
+AS $$
+session.runSql('SELECT y, b + 0 AS b, e, st, j, t FROM tm', [],
+{ passResultToClient: true });
+session.runSql('SELECT y, b + 0 AS b, e, st, j, t FROM tm WHERE ? = 1', [1],
+{ passResultToClient: true });
+$$;
+CALL js_more_send();
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				y	y	13	4	4	Y	32864	0	63
+def				b	b	3	10	1	Y	32800	0	63
+def				e	e	253	64	3	Y	0	0	224
+def				st	st	253	80	3	Y	0	0	224
+def				j	j	252	4294967295	10	Y	144	0	224
+def				t	t	252	4294967295	4	Y	16	0	224
+y	b	e	st	j	t
+2026	5	red	a,c	{"k": [1]}	grü
+Catalog	Database	Table	Table_alias	Column	Column_alias	Type	Length	Max length	Is_null	Flags	Decimals	Charsetnr
+def				y	y	13	4	4	Y	32864	0	63
+def				b	b	3	10	1	Y	32800	0	63
+def				e	e	253	64	3	Y	0	0	224
+def				st	st	253	80	3	Y	0	0	224
+def				j	j	252	4294967295	10	Y	144	0	224
+def				t	t	252	4294967295	4	Y	16	0	224
+y	b	e	st	j	t
+2026	5	red	a,c	{"k": [1]}	grü
+DROP PROCEDURE js_more_send;
+DROP TABLE tm;
 DROP PROCEDURE js_binary;
 DROP PROCEDURE js_binary_send;
 DROP TABLE tn;

@@ -126,10 +126,34 @@ CALL js_binary(@r);
 SELECT @r;
 CREATE PROCEDURE js_binary_send() DYNAMIC RESULT SETS 1 LANGUAGE JAVASCRIPT
 AS $$
-  session.runSql('SELECT f, u, s, t FROM tn WHERE ? = 1', [1],
+  session.runSql('SELECT f, u, s, y, t FROM tn WHERE ? = 1', [1],
                  { passResultToClient: true });
 $$;
 CALL js_binary_send();
+--echo # YEAR, BIT, ENUM, SET, TEXT and JSON columns pass to the caller, TEXT
+--echo # as text and JSON as JSON
+CREATE TABLE tm (y YEAR, b BIT(8), e ENUM('red','blue'), st SET('a','b','c'),
+                 j JSON, t TEXT);
+INSERT INTO tm VALUES (2026, 5, 'red', 'a,c', '{"k": [1]}', 'grü');
+CREATE PROCEDURE js_more_send() DYNAMIC RESULT SETS 2 LANGUAGE JAVASCRIPT
+AS $$
+  session.runSql('SELECT y, b + 0 AS b, e, st, j, t FROM tm', [],
+                 { passResultToClient: true });
+  session.runSql('SELECT y, b + 0 AS b, e, st, j, t FROM tm WHERE ? = 1', [1],
+                 { passResultToClient: true });
+$$;
+# The maximum length is different in these protocols
+--disable_ps_protocol
+--disable_cursor_protocol
+--disable_view_protocol
+--enable_metadata
+CALL js_more_send();
+--disable_metadata
+--enable_view_protocol
+--enable_cursor_protocol
+--enable_ps_protocol
+DROP PROCEDURE js_more_send;
+DROP TABLE tm;
 DROP PROCEDURE js_binary;
 DROP PROCEDURE js_binary_send;
 DROP TABLE tn;

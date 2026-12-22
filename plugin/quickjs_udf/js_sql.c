@@ -1413,10 +1413,25 @@ static JSValue native_send(JSContext *ctx,
     for (i= 0; i < count; i++)
     {
       int type= fields[i].type;
+      unsigned int size= (unsigned int) fields[i].length;
+      int is_blob= type == MYSQL_TYPE_TINY_BLOB || type == MYSQL_TYPE_BLOB ||
+                   type == MYSQL_TYPE_MEDIUM_BLOB ||
+                   type == MYSQL_TYPE_LONG_BLOB;
       if (fields[i].flags & UNSIGNED_FLAG)
         type|= MYSQL_PSM_UNSIGNED;
-      if (context->cb->row_field(context, fields[i].name, type,
-                                 (unsigned int) fields[i].length,
+      /*
+        The client has a TEXT or a JSON column as a BLOB of a character set,
+        which row_field() would take as bytes: a text of no size is one of
+        any length
+      */
+      if (field_flags(&fields[i]) & JS_TYPE_JSON)
+        type= MYSQL_TYPE_LONG_BLOB | MYSQL_PSM_JSON;
+      else if (is_blob && fields[i].charsetnr != BINARY_CHARSET)
+      {
+        type= MYSQL_TYPE_STRING;
+        size= 0;
+      }
+      if (context->cb->row_field(context, fields[i].name, type, size,
                                  fields[i].decimals))
         goto server;
     }
