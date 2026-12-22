@@ -51,6 +51,8 @@ public:
   std::vector<Fmp_arg> args;
   Fmp_ops *ops;
   bool in_command;
+  /* The SQL connections the call opened, which the server closes after it */
+  std::vector<uint64> opened;
 };
 
 Fmp_context *fmp_call;
@@ -352,6 +354,8 @@ int fmp_sql_open(Fmp_context *call, bool client, unsigned long long flags,
   int rc= ask(call, PSM_FENCE_SQL_OPEN, w, &body, &r);
   if (rc == 0 && r->u64(sql))
     rc= -1;
+  if (rc == 0)
+    call->opened.push_back(*sql);
   if (rc == 0 && client)
   {
     const char *s;
@@ -422,6 +426,8 @@ int fmp_sql_command(Fmp_context *call, uint64 sql,
       *reply_length= kept_reply.size();
     }
   }
+  if (rc >= 0 && r && r->u32(&call->session->server_status))
+    rc= -1;
   delete r;
   return rc;
 }
@@ -513,6 +519,12 @@ static int fmp_seconds_to_time(MYSQL_PSM_CONTEXT context, long long seconds,
   return rc;
 }
 
+/* As the server last said, see Fmp_session::server_status */
+static unsigned int fmp_session_status(MYSQL_PSM_CONTEXT context)
+{
+  return ctx(context)->session->server_status;
+}
+
 static const st_mysql_psmcallbacks callbacks=
 {
   fmp_store_null,
@@ -534,7 +546,8 @@ static const st_mysql_psmcallbacks callbacks=
   fmp_sql_close_cb,
   fmp_set_error,
   fmp_time_to_seconds,
-  fmp_seconds_to_time
+  fmp_seconds_to_time,
+  fmp_session_status
 };
 
 
@@ -562,7 +575,8 @@ int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
   call.ops= ops;
   call.in_command= false;
   if (r->u8(&is_function) || r->u8(&no_sql) || r->bytes(&name, &name_length) ||
-      r->u64(&call.connection_id) || r->u32(&count))
+      r->u64(&call.connection_id) || r->u32(&session->server_status) ||
+      r->u32(&count))
     return -1;
   std::string routine_name(name, name_length);
   call.routine_name= routine_name.c_str();
@@ -587,6 +601,9 @@ int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
   fmp_call= &call;
   int rc= fmp_language->execute(handle, &call);
   fmp_call= outer;
+  /* The server closes what the routine left open, without a word to us */
+  for (uint64 sql : call.opened)
+    session->replies.erase(sql);
   return rc;
 }
 

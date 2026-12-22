@@ -1,0 +1,47 @@
+# A fence process forgets the replies of the connections a call left open
+# when the call ends, as the server closes them. It reads /proc
+--source include/linux.inc
+# ASan keeps what is freed in its quarantine: the size shows nothing
+--source include/not_asan.inc
+--source include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+# An even number of parameters: the connection is left open, and its last
+# reply is the 10 MB row, as =status sends no command
+CREATE PROCEDURE test.cmd2(a TEXT, b TEXT) READS SQL DATA DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'command';
+
+--let FENCE_PID= `SELECT test.pid()`
+--perl
+sub rss { open(my $f, '<', "/proc/$ENV{FENCE_PID}/status") or die;
+          for (<$f>) { return $1 if /^VmRSS:\s+(\d+)/ } die "no VmRSS"; }
+open(my $o, '>', "$ENV{MYSQLTEST_VARDIR}/tmp/fmp_rss"); print $o rss();
+EOF
+
+--disable_result_log
+let $i= 10;
+while ($i)
+{
+  CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+  dec $i;
+}
+--enable_result_log
+--replace_result $FENCE_PID PID
+eval SELECT test.pid() = $FENCE_PID AS same_process;
+
+--echo # Ten calls, each leaving a 10 MB reply: the process grew by far less
+--perl
+sub rss { open(my $f, '<', "/proc/$ENV{FENCE_PID}/status") or die;
+          for (<$f>) { return $1 if /^VmRSS:\s+(\d+)/ } die "no VmRSS"; }
+open(my $i, '<', "$ENV{MYSQLTEST_VARDIR}/tmp/fmp_rss") or die;
+my $before= <$i>;
+unlink("$ENV{MYSQLTEST_VARDIR}/tmp/fmp_rss");
+my $grew= rss() - $before;
+print "grew by less than 50 MB: ", ($grew < 50000 ? "yes" : "no, by $grew kB"), "\n";
+EOF
+
+DROP PROCEDURE test.cmd2;
+DROP FUNCTION test.pid;
+UNINSTALL PLUGIN Deep_Thought;

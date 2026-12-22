@@ -1,0 +1,23 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE PROCEDURE test.cmd2(a TEXT, b TEXT) READS SQL DATA DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'command';
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+CALL test.cmd2('SELECT REPEAT(\'x\', 10000000)', '=status');
+SELECT test.pid() = PID AS same_process;
+same_process
+1
+# Ten calls, each leaving a 10 MB reply: the process grew by far less
+grew by less than 50 MB: yes
+DROP PROCEDURE test.cmd2;
+DROP FUNCTION test.pid;
+UNINSTALL PLUGIN Deep_Thought;

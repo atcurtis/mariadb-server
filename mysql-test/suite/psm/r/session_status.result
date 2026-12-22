@@ -1,0 +1,47 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION st() RETURNS INT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'status';
+CREATE PROCEDURE cmd(a TEXT, b TEXT, c TEXT, d TEXT) DYNAMIC RESULT SETS 1
+MODIFIES SQL DATA LANGUAGE Deep_Thought EXTERNAL NAME 'command';
+CREATE PROCEDURE ac0() SET autocommit= 0;
+CREATE TABLE t1 (a INT) ENGINE=InnoDB;
+# At the call: autocommit, then a transaction open
+SELECT st() & 3;
+st() & 3
+2
+SET autocommit= 0;
+INSERT INTO t1 VALUES (1);
+SELECT st() & 3;
+st() & 3
+1
+ROLLBACK;
+SET autocommit= 1;
+# Changed by the routine's own SQL, read again after each command
+CALL cmd('=status', 'SET autocommit= 0', '=status', 'SET autocommit= 1');
+reply
+status autocommit=1 in_trans=0
+ok affected=0 id=0 warnings=0
+status autocommit=0 in_trans=0
+ok affected=0 id=0 warnings=0
+CALL cmd('BEGIN', '=status', 'ROLLBACK', '=status');
+reply
+ok affected=0 id=0 warnings=0
+status autocommit=1 in_trans=1
+ok affected=0 id=0 warnings=0
+status autocommit=1 in_trans=0
+# Changed by a routine the routine calls
+CALL cmd('=status', 'CALL ac0()', '=status',
+'SET autocommit= 1');
+reply
+status autocommit=1 in_trans=0
+ok affected=0 id=0 warnings=0
+status autocommit=0 in_trans=0
+ok affected=0 id=0 warnings=0
+SELECT @@autocommit;
+@@autocommit
+1
+DROP PROCEDURE ac0;
+DROP PROCEDURE cmd;
+DROP FUNCTION st;
+DROP TABLE t1;
+UNINSTALL PLUGIN Deep_Thought;

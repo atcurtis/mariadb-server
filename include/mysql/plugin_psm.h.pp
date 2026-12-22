@@ -757,6 +757,7 @@ struct st_mysql_psmcallbacks
   int (*seconds_to_time)(MYSQL_PSM_CONTEXT, long long seconds,
                          unsigned long microseconds,
                          struct st_mysql_time *ltime);
+  unsigned int (*session_status)(MYSQL_PSM_CONTEXT);
 };
 struct st_mysql_psmcontext
 {
@@ -821,6 +822,8 @@ public:
   inline int seconds_to_time(long long seconds, unsigned long microseconds,
                              struct st_mysql_time *ltime)
   { return cb->seconds_to_time(this, seconds, microseconds, ltime); }
+  inline unsigned int session_status()
+  { return cb->session_status(this); }
 };
 enum enum_mysql_psm_sql_event
 {
