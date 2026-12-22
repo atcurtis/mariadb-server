@@ -46,6 +46,32 @@ CREATE FUNCTION test.f_only() RETURNS TEXT NO SQL
 --error ER_OPTION_PREVENTS_STATEMENT
 SELECT test.f_only();
 DROP FUNCTION test.f_only;
+
+--echo # Code (AS) is checked at CREATE only where it can be compiled: not
+--echo # at all for a routine which says FENCED, which the call then fails,
+--echo # and a language which only runs fenced can't have it
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED AS $$an error$$;
+--error ER_OPTION_PREVENTS_STATEMENT
+SELECT test.f_code();
+DROP FUNCTION test.f_code;
+--error ER_OPTION_PREVENTS_STATEMENT
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Fenced AS $$fine$$;
+--error ER_CANT_INITIALIZE_UDF
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED AS $$an error$$;
+
+--echo # A fenced block can't be prepared, nor run
+--error ER_OPTION_PREVENTS_STATEMENT
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row a$$ END';
+--error ER_OPTION_PREVENTS_STATEMENT
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Fenced AS $$row a$$ END';
+--error ER_OPTION_PREVENTS_STATEMENT
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row a$$ END;
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$row a$$ END';
+EXECUTE s;
+DEALLOCATE PREPARE s;
 UNINSTALL PLUGIN Deep_Fenced;
 
 DROP FUNCTION test.f_fenced;

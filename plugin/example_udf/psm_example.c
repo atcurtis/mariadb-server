@@ -114,6 +114,7 @@ static int test_pid(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_calls(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_crash(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_hang(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_wait_kill(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -154,7 +155,8 @@ static const struct
   {"pid", test_pid},
   {"calls", test_calls},
   {"crash", test_crash},
-  {"hang", test_hang}
+  {"hang", test_hang},
+  {"wait_kill", test_wait_kill}
 };
 
 
@@ -282,6 +284,24 @@ static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
 }
 
 
+/* Until the statement is killed, at most 30 seconds */
+static void wait_for_kill(MYSQL_THD thd)
+{
+  int waited;
+  for (waited= 0; thd_kill_level(thd) == THD_IS_NOT_KILLED && waited < 3000;
+       waited++)
+  {
+    /* 10 ms; no service gives a plugin my_sleep() */
+#ifdef _WIN32
+    Sleep(10);
+#else
+    struct timespec pause= { 0, 10000000 };
+    nanosleep(&pause, NULL);
+#endif
+  }
+}
+
+
 /*
   Code in CREATE, for the tests: any text compiles, unless it has "error" in
   it. The routine returns the text, then " (name=value, ...)" for its
@@ -305,18 +325,7 @@ static int simple_psm_compile(MYSQL_THD thd,
   {
     if (!memcmp(body + i, "wait for KILL", 13))
     {
-      int waited;
-      for (waited= 0; thd_kill_level(thd) == THD_IS_NOT_KILLED &&
-                      waited < 3000; waited++)
-      {
-        /* 10 ms; no service gives a plugin my_sleep() */
-#ifdef _WIN32
-        Sleep(10);
-#else
-        struct timespec pause= { 0, 10000000 };
-        nanosleep(&pause, NULL);
-#endif
-      }
+      wait_for_kill(thd);
       return -1;
     }
   }
@@ -869,6 +878,15 @@ static int test_hang(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
     nanosleep(&pause, NULL);
 #endif
   }
+  return -1;
+}
+
+
+/* As code which says "wait for KILL", but at the call, not as it compiles */
+static int test_wait_kill(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                          MYSQL_PSM_CONTEXT context)
+{
+  wait_for_kill(context->thd);
   return -1;
 }
 

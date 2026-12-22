@@ -20,6 +20,17 @@ PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$an error$$ EN
 ERROR HY000: Deep_Thought: an error in 'an error'
 PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$an error$$ END';
 ERROR HY000: Deep_Thought: an error in 'an error'
+# An error in a fenced routine's code is one of CREATE, as it is compiled
+# in the fence process to check it
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED AS $$an error$$;
+ERROR HY000: Deep_Thought: an error in 'an error'
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED AS $$fine$$;
+SELECT test.f_code();
+test.f_code()
+fine -> text
+DROP FUNCTION test.f_code;
 # After the session's process is replaced, the block is compiled again
 CREATE FUNCTION test.crash() RETURNS INT NO SQL
 LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';

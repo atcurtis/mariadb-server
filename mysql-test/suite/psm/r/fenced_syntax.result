@@ -87,12 +87,16 @@ SELECT f_only();
 f_only()
 Forty-Two
 DROP FUNCTION f_only;
-# The code of a fenced routine isn't compiled in the server at CREATE,
-# but in its fence process at the call
+# The code of a fenced routine is compiled at CREATE in its fence
+# process, not in the server
 CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
 LANGUAGE Deep_Thought FENCED AS $$an error$$;
-SELECT f_inline();
 ERROR HY000: Deep_Thought: an error in 'an error'
+CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED AS $$fenced$$;
+SELECT f_inline();
+f_inline()
+fenced -> text
 DROP FUNCTION f_inline;
 CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
 LANGUAGE Deep_Thought NOT FENCED AS $$an error$$;

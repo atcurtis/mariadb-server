@@ -434,16 +434,11 @@ bool sp_external_block_compile(THD *thd, sp_head *sp)
   /*
     A fenced block is compiled in the session's fence process, whose handle
     it keeps as long as that process runs, see sp_instr_external::execute().
-    While fenced routines are not available its run fails, not this.
+    While fenced routines are not available this fails, as a run would.
   */
   if (fenced)
   {
     Psm_language *fence;
-    if (!psm_fence_available())
-    {
-      plugin_unlock(NULL, plugin);
-      return false;
-    }
     if (!(fence= psm_fence_language(thd, plugin)) ||
         psm_compile(thd, fence, &handle, instr->m_name, sp))
     {
@@ -511,9 +506,32 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
     my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
     return true;
   }
-  /* Fenced code is compiled in its fence process, at the call */
+  /*
+    Fenced code is compiled in the session's fence process to check it,
+    never in the server. While fenced routines are not available it isn't
+    checked, so that CREATE works, as from a dump or on a replica, and the
+    call fails; unless the language only runs fenced, which has no code
+    there to run.
+  */
   if (fenced)
+  {
+    MYSQL_PSM_ROUTINE handle= NULL;
+    Psm_language *fence;
+    if (!psm_fence_available())
+    {
+      if (!(((const st_mysql_psmlanguage *) plugin_decl(plugin)->info)->
+              psm_flags & PSM_FLAGS_FENCE_REQUIRED))
+        return false;
+      my_error(ER_OPTION_PREVENTS_STATEMENT, MYF(0), "--skip-psm-fence");
+      return true;
+    }
+    if (!(fence= psm_fence_language(thd, plugin)) ||
+        psm_compile(thd, fence, &handle, instr->m_name,
+                    const_cast<sp_head *>(sp)))
+      return true;
+    fence->release(thd, handle);
     return false;
+  }
   /* A compile error fails the CREATE */
   MYSQL_PSM_ROUTINE handle= NULL;
   if ((language.has_sessions() && psm_open_session(thd, plugin)) ||

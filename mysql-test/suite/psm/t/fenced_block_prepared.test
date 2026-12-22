@@ -18,6 +18,16 @@ PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$an error$$ EN
 --error ER_CANT_INITIALIZE_UDF
 PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$an error$$ END';
 
+--echo # An error in a fenced routine's code is one of CREATE, as it is compiled
+--echo # in the fence process to check it
+--error ER_CANT_INITIALIZE_UDF
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED AS $$an error$$;
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED AS $$fine$$;
+SELECT test.f_code();
+DROP FUNCTION test.f_code;
+
 --echo # After the session's process is replaced, the block is compiled again
 CREATE FUNCTION test.crash() RETURNS INT NO SQL
   LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';

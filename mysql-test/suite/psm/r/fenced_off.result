@@ -28,6 +28,32 @@ LANGUAGE Deep_Fenced EXTERNAL NAME 'answer';
 SELECT test.f_only();
 ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
 DROP FUNCTION test.f_only;
+# Code (AS) is checked at CREATE only where it can be compiled: not
+# at all for a routine which says FENCED, which the call then fails,
+# and a language which only runs fenced can't have it
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED AS $$an error$$;
+SELECT test.f_code();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+DROP FUNCTION test.f_code;
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Fenced AS $$fine$$;
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED AS $$an error$$;
+ERROR HY000: Deep_Thought: an error in 'an error'
+# A fenced block can't be prepared, nor run
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row a$$ END';
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Fenced AS $$row a$$ END';
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row a$$ END;
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$row a$$ END';
+EXECUTE s;
+deep_thought
+row a
+DEALLOCATE PREPARE s;
 UNINSTALL PLUGIN Deep_Fenced;
 DROP FUNCTION test.f_fenced;
 DROP FUNCTION test.f_unfenced;

@@ -19,7 +19,7 @@ LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'hang';
 CREATE FUNCTION test.hang_here() RETURNS INT NO SQL
 LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'hang';
 CREATE FUNCTION test.wait_kill() RETURNS INT NO SQL
-LANGUAGE Deep_Thought FENCED AS $$wait for KILL$$;
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'wait_kill';
 #
 # A crash fails the call; the next one has a new process
 #

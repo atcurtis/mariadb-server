@@ -57,11 +57,13 @@ CREATE FUNCTION f_only() RETURNS TEXT NO SQL
 SELECT f_only();
 DROP FUNCTION f_only;
 
---echo # The code of a fenced routine isn't compiled in the server at CREATE,
---echo # but in its fence process at the call
+--echo # The code of a fenced routine is compiled at CREATE in its fence
+--echo # process, not in the server
+--error ER_CANT_INITIALIZE_UDF
 CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
   LANGUAGE Deep_Thought FENCED AS $$an error$$;
---error ER_CANT_INITIALIZE_UDF
+CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED AS $$fenced$$;
 SELECT f_inline();
 DROP FUNCTION f_inline;
 --error ER_CANT_INITIALIZE_UDF
