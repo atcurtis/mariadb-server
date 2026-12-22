@@ -61,73 +61,54 @@ class SyncObject : public SynchronizationObject
 public:
 	SyncObject();
 	virtual ~SyncObject();
-	void			lockMutex(void); // used in SerialLog.cpp
-	void			unlockMutex(void); // used in SerialLog.cpp
-	virtual void	lock (Sync *sync, LockType type, int timeout = 0);
-	virtual void	unlock (Sync *sync, LockType type);
-	void		unlock(void);
+
+	void		print();
 	void		downGrade (LockType type);
-	bool		ourExclusiveLock(void); // used in Transaction.cpp
+	bool		isLocked();
+	int			getState(void);
+	int			getCollisionCount(void);
+	void		validate(LockType lockType);
+	void		unlock(void);
+	bool		ourExclusiveLock(void);
+	void		setName(const char* name);
+	const char*	getName(void);
+	const char*	getLocation(void);
+	void		timedout(int timeout);
+
+	virtual void	unlock (Sync *sync, LockType type);
+	virtual void	lock (Sync *sync, LockType type, int timeout = 0);
+	virtual void	findLocks (LinkedList &threads, LinkedList& syncObjects);
+
+	static void		analyze(Stream* stream);
+	static void		getSyncInfo(InfoTable* infoTable);
+	static void		dump(void);
+
 	inline Thread*	getExclusiveThread()
 		{ return exclusiveThread; };
 
-#ifdef TRACE_SYNC_OBJECTS
-	void		setName(const char* name);
-	const char*	getName(void);
-	int			getCollisionCount(void);
-	const char*	getLocation(void);
-
-	// getSyncInfo() is used in StorageHandler.cpp for debugging
-	static void		getSyncInfo(InfoTable* infoTable);
-
-	// analyze() and dump() are used in Database.cpp for debugging
-	static void		analyze(Stream* stream);
-	static void		dump(void);
-#else // TRACE_SYNC_OBJECTS
-	inline void		setName(const char* name) {};
-
-	// getSyncInfo() is used in StorageHandler.cpp for debugging
-	static void		getSyncInfo(InfoTable* infoTable) {};
-
-	// analyze() and dump() are used in Database.cpp for debugging
-	static void		analyze(Stream* stream) {};
-	static void		dump(void) {};
-#endif // TRACE_SYNC_OBJECTS
-
 protected:
-	Mutex					mutex;
+	bool			wait(LockType type, Thread *thread, int timeout);
+	void			wakeWaiters(void);
+	void			releaseLock(LockType type);
 
-private:
-	void		print();
-	void		stalled(Thread *thread);
-	void		printEvents(int level);
-	void		postEvent (Thread *thread, const char *what, Thread *granting);
-	bool		isLocked();
-	void		sysServiceFailed(const char* server, int code);
-	void		bumpWaiters(int delta);
-	void		grantLocks(void);
-	int			getState(void);
-	void		validate(LockType lockType);
-	void		frequentStaller(Thread *thread, Sync *sync);
-	void		timedout(int timeout);
-	void		backoff(Thread* thread);
+	inline bool		available(LockType type)
+		{ return (type == Shared) ? lockState >= 0 : lockState == 0; };
 
-	virtual void	findLocks (LinkedList &threads, LinkedList& syncObjects);
+	// Everything below is changed only while holding the mutex
 
-	void			wait(LockType type, Thread *thread, Sync *sync, int timeout);
-
-	int32					monitorCount;
-	Thread					*volatile queue;
+	pthread_mutex_t			mutex;
+	pthread_cond_t			sharedCondition;
+	pthread_cond_t			exclusiveCondition;
 	Thread					*volatile exclusiveThread;
-	volatile INTERLOCK_TYPE	readers;
-	volatile INTERLOCK_TYPE	waiters;
-	volatile INTERLOCK_TYPE	lockState;
-	int						stalls;
+	volatile int			lockState;			// -1 exclusive, 0 free, or the number of shared locks
+	int						monitorCount;		// extra locks held by the exclusive thread
+	int						sharedWaiters;
+	int						exclusiveWaiters;
 
 #ifdef TRACE_SYNC_OBJECTS
 	int					objectId;
-	INTERLOCK_TYPE		sharedCount;
-	INTERLOCK_TYPE		collisionCount;
+	int					sharedCount;
+	int					collisionCount;
 	int					exclusiveCount;
 	int					waitCount;
 	int					queueLength;
@@ -135,6 +116,7 @@ private:
 	const char*			name;
 #endif
 };
+
 } // namespace Nfs
 
 #else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0

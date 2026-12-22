@@ -17,9 +17,11 @@
 // 2: use atomic variables to keep exact stats
 #define PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS 0
 
-// 0: use CAS for SyncObject
+// 0: use pthread locks for SyncObject
 // 1: use atomic for SyncObject with Readers having precedence
-#define PERFORMANCE_TREE_SYNC_OBJECT_VERSION 1
+#ifndef PERFORMANCE_TREE_SYNC_OBJECT_VERSION
+#define PERFORMANCE_TREE_SYNC_OBJECT_VERSION 0
+#endif
 
 // 0: do NOT keep track of call counts
 // 1: DO keep track of call counts  {shared,exclusive,collision,wait,active}

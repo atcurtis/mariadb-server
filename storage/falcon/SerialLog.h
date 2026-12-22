@@ -197,6 +197,7 @@ public:
 	UCHAR				*writeWarningTrack;
 	SerialLogBlock		*writeBlock;
 	SyncObject			syncWrite;
+	Mutex				writeMutex;		// held while writing a block to the log file
 	SyncObject			syncSections;
 	SyncObject			syncIndexes;
 	SyncObject			syncGopher;
