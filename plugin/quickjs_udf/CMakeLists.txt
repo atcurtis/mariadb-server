@@ -73,7 +73,7 @@ FILE(WRITE ${CMAKE_CURRENT_BINARY_DIR}/prelude.h.tmp
 CONFIGURE_FILE(${CMAKE_CURRENT_BINARY_DIR}/prelude.h.tmp
                ${CMAKE_CURRENT_BINARY_DIR}/prelude.h COPYONLY)
 
-MYSQL_ADD_PLUGIN(psm_quickjs quickjs_udf.c
+MYSQL_ADD_PLUGIN(psm_quickjs quickjs_udf.c js_values.c
   LINK_LIBRARIES libmariadb ${QUICKJS_LIBRARY} m ${CMAKE_DL_LIBS}
   MODULE_ONLY MODULE_OUTPUT_NAME "psm_quickjs" COMPONENT quickjs-psm)
 

@@ -43,9 +43,6 @@
 /* The stack the server keeps for itself below the routine's */
 #define STACK_MARGIN (64 * 1024)
 
-/* Integers JavaScript's Number holds exactly */
-#define MAX_SAFE_INTEGER 9007199254740991LL
-
 enum js_log_level { LOG_NOTE, LOG_WARNING, LOG_ERROR };
 
 /* The prelude compiled once, read into each new context */
@@ -234,6 +231,7 @@ static JSContext *new_context(struct js_session *session)
 {
   JSContext *ctx= JS_NewContext(session->rt);
   JSValue function, prelude, native, result;
+  struct js_context *data;
 
   if (!ctx)
   {
@@ -260,13 +258,34 @@ static JSContext *new_context(struct js_session *session)
   JS_FreeValue(ctx, prelude);
   if (JS_IsException(result))
     goto err;
-  JS_FreeValue(ctx, result);
+  if (!(data= (struct js_context *) malloc(sizeof(*data))))
+  {
+    JS_FreeValue(ctx, result);
+    JS_FreeContext(ctx);
+    report("out of memory");
+    return NULL;
+  }
+  data->internal= result;
+  JS_SetContextOpaque(ctx, data);
   return ctx;
 
 err:
   report_exception(ctx, JS_GetException(ctx), 0, 0);
   JS_FreeContext(ctx);
   return NULL;
+}
+
+
+/* A context of new_context(), with what it keeps */
+static void free_context(JSContext *ctx)
+{
+  struct js_context *data= (struct js_context *) JS_GetContextOpaque(ctx);
+  if (data)
+  {
+    JS_FreeValue(ctx, data->internal);
+    free(data);
+  }
+  JS_FreeContext(ctx);
 }
 
 
@@ -358,12 +377,12 @@ static void free_routine(MYSQL_PSM_ROUTINE routine)
   if (routine->ctx)
   {
     JS_FreeValue(routine->ctx, routine->function);
-    JS_FreeContext(routine->ctx);
+    free_context(routine->ctx);
     /* What the context had in cycles is not freed by counting */
     JS_RunGC(routine->session->rt);
   }
   free(routine->out_params);
-  free(routine->unsigned_params);
+  free(routine->types);
   free(routine);
 }
 
@@ -466,7 +485,8 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
     return ENOMEM;
   if (!(routine= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(*routine))) ||
       !(routine->out_params= (int *) calloc(param_count + 1, sizeof(int))) ||
-      !(routine->unsigned_params= (char *) calloc(param_count + 1, 1)))
+      !(routine->types= (struct js_type *)
+        calloc(param_count + 1, sizeof(struct js_type))))
   {
     if (routine)
       free(routine->out_params);
@@ -481,7 +501,10 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   for (i= 0; i < param_count; i++)
   {
     if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
+    {
+      js_type_of(params[i].type, params[i].type_length, &routine->result);
       continue;
+    }
     routine->param_count= i + 1;
     length+= 2 * (params[i].name_length + 2);
   }
@@ -502,15 +525,10 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   append(&pos, head, sizeof(head) - 1);
   for (i= 0; i < routine->param_count; i++)
   {
-    const char *type= params[i].type;
-    size_t type_length= params[i].type_length, j;
-
     if (i)
       append(&pos, ", ", 2);
     append(&pos, params[i].name, params[i].name_length);
-    for (j= 0; j + 8 <= type_length; j++)
-      if (!strncasecmp(type + j, "unsigned", 8))
-        routine->unsigned_params[i]= 1;
+    js_type_of(params[i].type, params[i].type_length, &routine->types[i]);
   }
   append(&pos, head2, sizeof(head2) - 1);
   append(&pos, body, body_length);
@@ -586,132 +604,21 @@ static int js_release(MYSQL_THD thd __attribute__((unused)),
 }
 
 
-/* A string of the server as a string of JavaScript, from its character set */
-static JSValue new_string(JSContext *ctx, const char *str, size_t length,
-                          const struct charset_info_st *cs)
-{
-  const uchar *pos= (const uchar *) str, *end= pos + length;
-  char *text, *to;
-  JSValue value;
-
-  if (!cs || !strncmp(cs->cs_name.str, "utf8", 4))
-    return JS_NewStringLen(ctx, str, length);
-  if (!(text= to= (char *) malloc(length / cs->mbminlen * 4 + 1)))
-    return JS_ThrowOutOfMemory(ctx);
-  while (pos < end)
-  {
-    my_wc_t wc;
-    int res= my_ci_mb_wc(cs, &wc, pos, end);
-    if (res > 0)
-      pos+= res;
-    else
-    {
-      wc= '?';
-      pos+= res < 0 && res > MY_CS_TOOSMALL ? -res : (int) cs->mbminlen;
-    }
-    if (wc < 0x80)
-      *to++= (char) wc;
-    else if (wc < 0x800)
-    {
-      *to++= (char) (0xC0 | (wc >> 6));
-      *to++= (char) (0x80 | (wc & 0x3F));
-    }
-    else if (wc < 0x10000)
-    {
-      *to++= (char) (0xE0 | (wc >> 12));
-      *to++= (char) (0x80 | ((wc >> 6) & 0x3F));
-      *to++= (char) (0x80 | (wc & 0x3F));
-    }
-    else
-    {
-      *to++= (char) (0xF0 | (wc >> 18));
-      *to++= (char) (0x80 | ((wc >> 12) & 0x3F));
-      *to++= (char) (0x80 | ((wc >> 6) & 0x3F));
-      *to++= (char) (0x80 | (wc & 0x3F));
-    }
-  }
-  value= JS_NewStringLen(ctx, text, (size_t) (to - text));
-  free(text);
-  return value;
-}
-
-
-/* An argument; JS_EXCEPTION for an error */
-static JSValue argument(JSContext *ctx, MYSQL_PSM_ROUTINE routine,
-                        MYSQL_PSM_CONTEXT context, int idx)
-{
-  int null= context->cb->val_null(context, idx);
-
-  if (null < 0)
-    return JS_EXCEPTION;
-  if (null)
-    return JS_NULL;
-  switch (context->cb->param_type(context, idx)) {
-  case MYSQL_TYPE_TINY:
-  case MYSQL_TYPE_SHORT:
-  case MYSQL_TYPE_INT24:
-  case MYSQL_TYPE_LONG:
-  case MYSQL_TYPE_LONGLONG:
-  case MYSQL_TYPE_YEAR:
-    {
-      long long nr= context->cb->val_integer(context, idx);
-      char text[24];
-      if (routine->unsigned_params[idx] && nr < 0)
-      {
-        snprintf(text, sizeof(text), "%llu", (unsigned long long) nr);
-        return JS_NewString(ctx, text);
-      }
-      if (nr > MAX_SAFE_INTEGER || nr < -MAX_SAFE_INTEGER)
-      {
-        snprintf(text, sizeof(text), "%lld", nr);
-        return JS_NewString(ctx, text);
-      }
-      return JS_NewInt64(ctx, nr);
-    }
-  case MYSQL_TYPE_FLOAT:
-  case MYSQL_TYPE_DOUBLE:
-    return JS_NewFloat64(ctx, context->cb->val_double(context, idx));
-  case -1:
-    return JS_EXCEPTION;
-  default:
-    {
-      const struct charset_info_st *cs;
-      size_t length;
-      const char *str= context->cb->val_string(context, idx, &length, &cs);
-      if (!str)
-        return JS_EXCEPTION;
-      return new_string(ctx, str, length, cs);
-    }
-  }
-}
-
-
-/* A value into a parameter or the result; non-zero with the error set */
+/*
+  Element n of the routine's result into parameter idx, -1 for the result;
+  non-zero with the error set
+*/
 static int store(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
-                 JSValueConst value)
+                 const struct js_type *type, JSValueConst result, uint32_t n)
 {
-  int tag= JS_VALUE_GET_TAG(value), error;
-  const char *text;
-  size_t length;
-
-  if (JS_IsNull(value) || JS_IsUndefined(value))
-    return context->cb->store_null(context, idx);
-  if (JS_IsBool(value))
-    return context->cb->store_integer(context, idx, JS_ToBool(ctx, value), 0);
-  if (tag == JS_TAG_INT)
-    return context->cb->store_integer(context, idx, JS_VALUE_GET_INT(value),
-                                      0);
-  if (JS_TAG_IS_FLOAT64(tag))
-    return context->cb->store_double(context, idx,
-                                     JS_VALUE_GET_FLOAT64(value), -1);
-  if (!(text= JS_ToCStringLen(ctx, &length, value)))
-  {
+  JSValue value= JS_GetPropertyUint32(ctx, result, n);
+  int failed= JS_IsException(value) ||
+              js_to_param(ctx, context, idx, type, value) != 0;
+  /* An error of the server is set already */
+  if (failed && JS_HasException(ctx))
     report_exception(ctx, JS_GetException(ctx), 0, 0);
-    return -1;
-  }
-  error= context->cb->store_string(context, idx, text, length, NULL);
-  JS_FreeCString(ctx, text);
-  return error;
+  JS_FreeValue(ctx, value);
+  return failed;
 }
 
 
@@ -753,7 +660,8 @@ static int js_execute(MYSQL_PSM_ROUTINE routine, MYSQL_PSM_CONTEXT context)
 
   for (i= 0; i < argc; i++)
   {
-    args[i]= argument(ctx, routine, context, i);
+    args[i]= js_argument(ctx, context, i, &routine->types[i],
+                         &js_default_options);
     if (JS_IsException(args[i]))
     {
       /* An error of the server is set already */
@@ -781,17 +689,10 @@ static int js_execute(MYSQL_PSM_ROUTINE routine, MYSQL_PSM_CONTEXT context)
   case JS_PROMISE_FULFILLED:
     result= JS_PromiseResult(ctx, promise);
     if (context->is_function)
-    {
-      JSValue value= JS_GetPropertyUint32(ctx, result, 0);
-      failed= store(ctx, context, -1, value) != 0;
-      JS_FreeValue(ctx, value);
-    }
+      failed= store(ctx, context, -1, &routine->result, result, 0);
     for (i= 0; !failed && i < routine->out_count; i++)
-    {
-      JSValue value= JS_GetPropertyUint32(ctx, result, i + 1);
-      failed= store(ctx, context, routine->out_params[i], value) != 0;
-      JS_FreeValue(ctx, value);
-    }
+      failed= store(ctx, context, routine->out_params[i],
+                    &routine->types[routine->out_params[i]], result, i + 1);
     break;
   case JS_PROMISE_REJECTED:
     report_exception(ctx, JS_PromiseResult(ctx, promise), 0, 0);

@@ -19,12 +19,20 @@
   The objects a routine sees besides those of the language: run once in
   each new context, with the native functions of the C core, which no
   routine gets to see. What it makes is frozen, so a routine can not
-  change what other code relies on.
+  change what other code relies on. It returns the helpers which the core
+  uses to convert values, which no routine sees either.
 */
 (function (native) {
   "use strict";
 
   const LOG_NOTE = 0, LOG_WARNING = 1, LOG_ERROR = 2;
+
+  /* Taken now, before a routine can replace them */
+  const parse = JSON.parse, stringify = JSON.stringify;
+  const SetClass = Set, DateClass = Date, ArrayBufferClass = ArrayBuffer;
+  const isView = ArrayBuffer.isView;
+  const getTime = Function.prototype.call.bind(Date.prototype.getTime);
+  const slice = Function.prototype.call.bind(ArrayBuffer.prototype.slice);
 
   /* A value as the console writes it */
   function text(value) {
@@ -68,4 +76,31 @@
     Object.defineProperty(globalThis, name, {
       value, writable: false, enumerable: false, configurable: false });
   }
+
+  /* JSON without a Date in it; JSON.stringify() refuses a BigInt itself */
+  function noDate(key, value) {
+    if (this[key] instanceof DateClass)
+      throw new TypeError("a Date can not be stored as JSON");
+    return value;
+  }
+
+  return Object.freeze({
+    parseJSON: (text) => parse(text),
+    jsonText(value) {
+      const text = stringify(value, noDate);
+      if (text === undefined)
+        throw new TypeError(`a ${typeof value} can not be stored as JSON`);
+      return text;
+    },
+    newSet: (text) => new SetClass(text === "" ? [] : text.split(",")),
+    setText: (value) => value instanceof SetClass ? [...value].join(",") : undefined,
+    dateTime: (value) => value instanceof DateClass ? getTime(value) : undefined,
+    bytes(value) {
+      if (value instanceof ArrayBufferClass)
+        return value;
+      if (isView(value))
+        return slice(value.buffer, value.byteOffset, value.byteOffset + value.byteLength);
+      return undefined;
+    }
+  });
 })

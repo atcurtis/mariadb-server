@@ -20,6 +20,7 @@
 
 #include <my_global.h>
 #include <mysql/plugin_psm.h>
+#include <mysql_time.h>
 #include <quickjs/quickjs.h>
 
 /*
@@ -36,6 +37,50 @@ struct js_session
   int depth;
 };
 
+/*
+  What the type text of a parameter tells, beyond param_type(): the result
+  has no param_type(), and SET, JSON and UNSIGNED are not in it.
+*/
+enum js_category
+{
+  JS_CAT_UNKNOWN,               /* no type text, as for TYPE OF */
+  JS_CAT_INTEGER, JS_CAT_REAL, JS_CAT_DATE, JS_CAT_TIME, JS_CAT_TEXT
+};
+#define JS_TYPE_UNSIGNED 1
+#define JS_TYPE_JSON 2
+#define JS_TYPE_SET 4
+#define JS_TYPE_BIT 8
+#define JS_TYPE_DECIMAL 16
+
+struct js_type
+{
+  unsigned char category;       /* enum js_category */
+  unsigned char flags;          /* JS_TYPE_* */
+};
+
+/* The values of mariadb.IntegerType and mariadb.DecimalType */
+enum js_integer_type
+{
+  JS_INT_BIGINT, JS_INT_STRING, JS_INT_UNSAFE_BIGINT, JS_INT_UNSAFE_STRING
+};
+enum js_decimal_type { JS_DEC_STRING, JS_DEC_NUMBER };
+
+/* How values of SQL become values of JavaScript */
+struct js_options
+{
+  int integer_type;             /* enum js_integer_type */
+  int decimal_type;             /* enum js_decimal_type */
+};
+
+/* UNSAFE_STRING and STRING */
+extern const struct js_options js_default_options;
+
+/* What a context keeps, its opaque: the prelude's helpers for the core */
+struct js_context
+{
+  JSValue internal;
+};
+
 /* A compiled routine: the code after AS, in a context of its own */
 struct st_mysql_psmroutine
 {
@@ -45,8 +90,38 @@ struct st_mysql_psmroutine
   int param_count;
   int *out_params;              /* the OUT and INOUT ones, in order */
   int out_count;
-  char *unsigned_params;        /* 1 for an UNSIGNED integer type */
+  struct js_type *types;        /* of each parameter */
+  struct js_type result;        /* of a function's result */
 };
+
+/* js_values.c */
+
+/* The type of a parameter from its type text, as compile() gets it */
+void js_type_of(const char *type, size_t length, struct js_type *to);
+/* A string of the server, in its character set (NULL is utf8) */
+JSValue js_new_string(JSContext *ctx, const char *str, size_t length,
+                      const struct charset_info_st *cs);
+/*
+  A value from its text, as val_string() and the text protocol give it, of
+  a field type of enum_field_types; JS_TYPE_* in flags.
+*/
+JSValue js_from_sql(JSContext *ctx, int field_type, unsigned int flags,
+                    const char *str, size_t length,
+                    const struct charset_info_st *cs,
+                    const struct js_options *options);
+/* A date, a time or a datetime; null for a zero date */
+JSValue js_from_time(JSContext *ctx, MYSQL_PSM_CONTEXT context,
+                     const MYSQL_TIME *ltime);
+/* Parameter idx; JS_EXCEPTION for an error, of JavaScript or the server */
+JSValue js_argument(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
+                    const struct js_type *type,
+                    const struct js_options *options);
+/*
+  Store a value in parameter idx, -1 for the result, by its type. Non-zero
+  for an error: an exception of ctx, or an error the server has set.
+*/
+int js_to_param(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
+                const struct js_type *type, JSValueConst value);
 
 /* The context of the running execute(), for the native functions */
 MYSQL_PSM_CONTEXT js_current(JSContext *ctx);
