@@ -1211,6 +1211,10 @@ The following specify which files/extra groups are read (specified before remain
  networks and must be the only directive on the line.
  String "localhost" represents non-TCP local connections
  (Unix domain socket, Windows named pipe or shared memory)
+ --psm-fenced=name   The languages of external routines whose routines run
+ fenced, each in a process of its own, unless a routine
+ says NOT FENCED: names separated by commas. A language
+ which can't be fenced is not fenced by this
  --query-alloc-block-size=# 
  Allocation block size for query parsing and execution
  --query-cache-limit=# 
@@ -2065,6 +2069,7 @@ profiling-history-size 15
 progress-report-time 5
 protocol-version 10
 proxy-protocol-networks 
+psm-fenced 
 query-alloc-block-size 32768
 query-cache-limit 1048576
 query-cache-min-res-unit 4096

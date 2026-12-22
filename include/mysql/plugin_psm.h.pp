@@ -712,6 +712,12 @@ void thd_set_ha_data(THD* thd, const struct transaction_participant *hton,
                      const void *ha_data);
 void thd_wakeup_subsequent_commits(THD* thd, int wakeup_error);
 }
+extern "C" {
+extern struct psm_fence_service_st {
+  int (*in_fence_func)(void);
+} *psm_fence_service;
+int psm_in_fence(void);
+}
 typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
 typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
 typedef unsigned long long MYSQL_PSM_SQL;

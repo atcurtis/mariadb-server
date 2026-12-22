@@ -75,6 +75,9 @@ public:
 }; // class sp_instr_external : public sp_instr
 
 
+/* psm_fenced: the languages whose routines are fenced by default */
+extern char *psm_fenced_languages;
+
 void psm_release_routines(THD *thd);
 void psm_close_sessions(THD *thd);
 

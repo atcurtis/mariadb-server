@@ -99,6 +99,7 @@ static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_in_fence(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -132,7 +133,8 @@ static const struct
   {"connection", test_connection},
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
-  {"signature", test_signature}
+  {"signature", test_signature},
+  {"in_fence", test_in_fence}
 };
 
 
@@ -759,6 +761,14 @@ static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
 {
   return context->cb->store_string(context, -1, handle->signature,
                                    strlen(handle->signature), NULL);
+}
+
+
+/* in_fence(): 1 in a fence process, 0 in the server */
+static int test_in_fence(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                         MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_integer(context, -1, psm_in_fence(), 0);
 }
 
 

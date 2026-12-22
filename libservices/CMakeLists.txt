@@ -30,6 +30,7 @@ SET(MYSQLSERVICES_SOURCES
   my_sha2_service.c
   my_snprintf_service.c
   progress_report_service.c
+  psm_fence_service.c
   thd_alloc_service.c
   thd_autoinc_service.c
   thd_error_context_service.c

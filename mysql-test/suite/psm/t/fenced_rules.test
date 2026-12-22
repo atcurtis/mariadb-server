@@ -1,0 +1,47 @@
+--source include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Alias SONAME '$PSM_EXAMPLE_SO';
+
+--echo # psm_fenced: the languages whose routines are fenced by default
+SELECT @@psm_fenced;
+SET GLOBAL psm_fenced='Deep_Thought,Deep_Session';
+SELECT @@psm_fenced;
+--error ER_GLOBAL_VARIABLE
+SET SESSION psm_fenced='Deep_Thought';
+
+CREATE FUNCTION f() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE FUNCTION f_not() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_alias() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Alias EXTERNAL NAME 'alias';
+
+--echo # A routine with neither is fenced if its language is in the list
+SET GLOBAL psm_fenced='Deep_Thought';
+--error ER_NOT_SUPPORTED_YET
+SELECT f();
+--echo # The names are not case sensitive, and spaces around them are ignored
+SET GLOBAL psm_fenced='deep_session, DEEP_THOUGHT';
+--error ER_NOT_SUPPORTED_YET
+SELECT f();
+--echo # NOT FENCED is not changed by the list
+SELECT f_not();
+SET GLOBAL psm_fenced='';
+SELECT f();
+
+--echo # A language which can't be fenced is not fenced by the list
+SET GLOBAL psm_fenced='Deep_Alias';
+SELECT f_alias();
+SET GLOBAL psm_fenced=DEFAULT;
+
+--echo # A plugin can tell whether it runs in a fence process
+CREATE FUNCTION f_in_fence() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'in_fence';
+SELECT f_in_fence();
+
+DROP FUNCTION f;
+DROP FUNCTION f_not;
+DROP FUNCTION f_alias;
+DROP FUNCTION f_in_fence;
+UNINSTALL PLUGIN Deep_Alias;
+UNINSTALL PLUGIN Deep_Thought;

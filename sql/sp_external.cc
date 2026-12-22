@@ -111,16 +111,58 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 }
 
 
+char *psm_fenced_languages;
+
+/* The server's side of psm_fence_service: this is not a fence process */
+
+extern "C" int psm_in_fence(void)
+{
+  return 0;
+}
+
+
 /*
-  Whether a routine of a language runs fenced, in a process of its own: as
-  the routine says, else as the language does by default. It is an error for
-  the routine to say what its language can't do.
+  Whether a language is in psm_fenced, a list of names separated by commas.
+  Case does not matter, and spaces around a name are ignored.
 */
 
-static bool psm_is_fenced(const st_sp_chistics &chistics,
-                          const st_mysql_psmlanguage *descriptor,
+static bool psm_in_fenced_list(const char *name)
+{
+  bool found= false;
+  size_t name_length= strlen(name);
+  mysql_mutex_lock(&LOCK_global_system_variables);
+  for (const char *p= psm_fenced_languages; p && *p && !found; )
+  {
+    const char *end= strchr(p, ',');
+    if (!end)
+      end= p + strlen(p);
+    const char *next= *end ? end + 1 : end;
+    while (p < end && my_isspace(system_charset_info, *p))
+      p++;
+    while (end > p && my_isspace(system_charset_info, end[-1]))
+      end--;
+    found= (size_t) (end - p) == name_length &&
+           !my_strnncoll(system_charset_info, (const uchar *) p, name_length,
+                         (const uchar *) name, name_length);
+    p= next;
+  }
+  mysql_mutex_unlock(&LOCK_global_system_variables);
+  return found;
+}
+
+
+/*
+  Whether a routine of a language runs fenced, in a process of its own: as
+  the routine says, else as the language does by default, which is fenced if
+  the language must be, or if it can be and is in psm_fenced. It is an error
+  for the routine to say what its language can't do.
+*/
+
+static bool psm_is_fenced(const st_sp_chistics &chistics, plugin_ref plugin,
                           bool *fenced)
 {
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
   ulong fence= descriptor->psm_flags & PSM_FLAGS_FENCE_MASK;
   switch (chistics.fence) {
   case SP_FENCED:
@@ -144,7 +186,10 @@ static bool psm_is_fenced(const st_sp_chistics &chistics,
   case SP_FENCE_DEFAULT:
     break;
   }
-  *fenced= (fence & PSM_FLAGS_FENCE_REQUIRED) != 0;
+  *fenced= (fence & PSM_FLAGS_FENCE_REQUIRED) ||
+           ((fence & PSM_FLAGS_FENCE_SUPPORTED) &&
+            psm_in_fenced_list(descriptor->language ? descriptor->language :
+                               plugin_name(plugin)->str));
   return false;
 }
 
@@ -387,7 +432,7 @@ bool sp_external_block_compile(THD *thd, sp_head *sp)
     (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
   MYSQL_PSM_ROUTINE handle= NULL;
   bool fenced;
-  if (psm_is_fenced(sp->chistics(), descriptor, &fenced) ||
+  if (psm_is_fenced(sp->chistics(), plugin, &fenced) ||
       (fenced && psm_refuse_fenced()) ||
       (descriptor->close_session && psm_open_session(thd, plugin)) ||
       psm_compile(thd, descriptor, &handle, instr->m_name, sp))
@@ -434,7 +479,7 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   const st_mysql_psmlanguage *descriptor=
     (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
   bool fenced;
-  if (psm_is_fenced(chistics, descriptor, &fenced))
+  if (psm_is_fenced(chistics, plugin, &fenced))
     return true;
   const sp_instr_external *instr= external_instr(sp);
   if (!instr || !instr->m_inline)
@@ -1310,7 +1355,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
 
   if (!(routine->plugin= lock_language(NULL, &language)))
     goto err;
-  if (psm_is_fenced(sp->chistics(), routine->descriptor(), &routine->fenced) ||
+  if (psm_is_fenced(sp->chistics(), routine->plugin, &routine->fenced) ||
       (routine->fenced && psm_refuse_fenced()))
     goto err_unlock;
   if (routine->descriptor()->close_session &&

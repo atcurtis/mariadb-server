@@ -52,6 +52,7 @@
 #include <myisam.h>
 #include "debug_sync.h"                         // DEBUG_SYNC
 #include "sql_show.h"
+#include "sp_external.h"                       // psm_fenced_languages
 #include "opt_trace_context.h"
 #include "log_event.h"
 #include "optimizer_defaults.h"
@@ -1414,6 +1415,14 @@ static bool query_cache_flush(sys_var *self, THD *thd, enum_var_type type)
   return false;
 }
 /// @todo make SESSION_VAR (usability enhancement and a fix for a race condition)
+static Sys_var_charptr Sys_psm_fenced(
+       "psm_fenced", "The languages of external routines whose routines "
+       "run fenced, each in a process of its own, unless a routine says NOT "
+       "FENCED: names separated by commas. A language which can't be fenced "
+       "is not fenced by this",
+       GLOBAL_VAR(psm_fenced_languages), CMD_LINE(REQUIRED_ARG),
+       DEFAULT(""), NO_MUTEX_GUARD, NOT_IN_BINLOG);
+
 static Sys_var_charptr Sys_ft_boolean_syntax(
        "ft_boolean_syntax", "List of operators for "
        "MATCH ... AGAINST ( ... IN BOOLEAN MODE)",
