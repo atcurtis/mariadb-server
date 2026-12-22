@@ -77,14 +77,22 @@ public:
 
 		The collector stops attached threads with a signal, and the server
 		gives up on a client if waiting for it is interrupted too often. So a
-		server thread is only attached for the length of each call.
+		server thread is only attached while it runs a statement, or for the
+		length of a call outside of one.
+
+		Attaching takes a lock which all threads share, so don't do it for
+		each row. Use enter() and leave() where a Scope object can't be used.
+		The same thread must call both.
 	*/
 
 	class Scope
 	{
 	public:
-		Scope()		{ if (depth++ == 0) attach(); }
-		~Scope()	{ if (--depth == 0) detach(); }
+		Scope()		{ enter(); }
+		~Scope()	{ leave(); }
+
+		static void		enter(void)	{ if (depth++ == 0) attach(); }
+		static void		leave(void)	{ if (--depth == 0) detach(); }
 
 	private:
 		Scope(const Scope&);

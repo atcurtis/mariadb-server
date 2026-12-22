@@ -68,6 +68,9 @@ steps below are in the order they were made, with the commit for each.
    an auto-increment counter that started again at 1 after its largest value.
    Each has a test in `mysql-test/falcon`.
 
+8. **Attach to the collector once for each statement.** This one is for speed,
+   and gives back much of what step 3 cost concurrent reads. See below.
+
 Falcon also warns now when a statement asks for `LOCK IN SHARE MODE`, which it
 has always ignored (`df16852eb5e`).
 
@@ -75,7 +78,7 @@ has always ignored (`df16852eb5e`).
 
 These are stress runs of 30 seconds or less, with up to 16 clients:
 
-| Test | Before steps 2 to 7 | After |
+| Test | Before steps 2 to 8 | After |
 |---|---|---|
 | Create and drop tables while others use them | crashed in 7 of 11 runs | no crash |
 | Reopen tables with constant `FLUSH TABLES` | crashed in 2 of 4 runs | no crash |
@@ -90,50 +93,55 @@ derived from it are reclaimed once nothing refers to them. Most other objects
 are still deleted explicitly, but the collector looks in them for references.
 
 - Records and record versions are still reference counted, in pools of their own.
-- A server thread is attached to the collector only while it is inside Falcon.
+- A server thread is attached to the collector only while it runs a statement
+  that uses a Falcon table, or is inside Falcon for something else. The collector
+  stops attached threads with a signal, and the server disconnects a client when
+  waiting for it is interrupted too often (`net_retry_count`, 10 by default). So
+  a thread must not stay attached while its client is idle. A client can also
+  stop reading halfway through a result, so Falcon allows more retries while the
+  thread is attached.
 - The plugin stays in memory once loaded, because the collector keeps addresses
   that point into it.
 
 ### What did it cost?
 
-Reads became slower, and concurrent writes became faster. Two steps account for
-nearly all of it: the locks (step 2) and the collector (step 3).
+Concurrent writes became faster and reads became slower. The locks (step 2) and
+the collector (step 3) account for nearly all of it, and step 8 won back part of
+the loss.
 
 Thousands of operations per second, with 1 and 8 clients:
 
-| Test | Clients | Before | Locks (step 2) | Collector (step 3) | Now | Overall |
+| Test | Clients | Before | Locks (step 2) | Collector (step 3) | Now (step 8) | Overall |
 |---|---|---|---|---|---|---|
-| Primary key lookup | 1 | 107 | 104 | 88 | 87 | -19% |
-| | 8 | 478 | 446 | 144 | 146 | -70% |
-| Range of 100 rows | 1 | 20.8 | 18.9 | 13.9 | 13.8 | -34% |
-| | 8 | 33.9 | 21.1 | 11.3 | 11.3 | -67% |
-| Update | 1 | 20.6 | 20.6 | 20.4 | 20.1 | -3% |
-| | 8 | 22.3 | 36.9 | 36.8 | 36.5 | +63% |
-| Insert | 1 | 20.6 | 20.5 | 20.7 | 20.6 | 0% |
-| | 8 | 16.8 | 24.5 | 23.1 | 22.8 | +36% |
-| Mixed transaction | 1 | 9.2 | 8.9 | 7.6 | 7.8 | -16% |
-| | 8 | 16.7 | 20.7 | 13.9 | 14.5 | -13% |
+| Primary key lookup | 1 | 107 | 104 | 88 | 96 | -10% |
+| | 8 | 478 | 446 | 144 | 349 | -27% |
+| Range of 100 rows | 1 | 20.8 | 18.9 | 13.9 | 18.6 | -11% |
+| | 8 | 33.9 | 21.1 | 11.3 | 21.1 | -38% |
+| Update | 1 | 20.6 | 20.6 | 20.4 | 20.5 | 0% |
+| | 8 | 22.3 | 36.9 | 36.8 | 36.6 | +64% |
+| Insert | 1 | 20.6 | 20.5 | 20.7 | 20.8 | +1% |
+| | 8 | 16.8 | 24.5 | 23.1 | 23.5 | +40% |
+| Mixed transaction | 1 | 9.2 | 8.9 | 7.6 | 7.8 | -15% |
+| | 8 | 16.7 | 20.7 | 13.9 | 17.9 | +8% |
 
-"Before" is the port with step 1 already done. Steps 4 to 7 are not shown: with
-one client or eight, none of them changed a result by more than about 6%, which
-is within the noise.
+"Before" is the port with step 1 already done. Steps 4 to 7 are not shown: none
+of them changed a result by more than about 6%, which is within the noise.
 
 - **Locks:** concurrent writes gained 46% to 66%. Concurrent range reads lost
   38%, because readers of the same lock now take a mutex in turn, where the old
-  code used a single compare-and-swap.
-- **Collector:** most of the loss is not garbage collection itself. A server
-  thread is attached to the collector at the start of every call into Falcon and
-  detached at the end, so that the collector's signals can't interrupt the
-  server's own waits. In an experiment which left threads attached, lookups with
-  eight clients went from 146,000 back to about 430,000 per second, and range
-  reads from 11,300 to about 21,600. That is not in this code: the server
-  disconnects a client after too many interrupted waits.
+  code used a single compare-and-swap. That loss is still there.
+- **Collector:** most of the loss was not garbage collection itself. Step 3
+  attached the thread to the collector at the start of every call into Falcon
+  and detached it at the end, which takes a lock that all threads share. A range
+  read did that for every row. Step 8 does it once for each statement.
 
 These are rough figures. Each is the median of five 2-second runs on one laptop
 (Intel Core i7-1280P), with an optimized build and 200,000 rows that fit in
 memory. The order of the builds changed in every round. Most results stayed
-within 10% between rounds, but some with eight clients varied by up to about
-50%, mainly inserts and mixed transactions. The workload runs in a stored
+within 10% between rounds, but inserts with eight clients varied by up to about
+50%, and mixed transactions with eight clients by more than that. "Now" was
+measured later than the rest, together with the code just before it, which gave
+the same results as the first time. The workload runs in a stored
 procedure, so time spent talking to clients isn't included. Neither is flushing
 the log to the drive, which Falcon doesn't do.
 

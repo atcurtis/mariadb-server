@@ -140,8 +140,10 @@ added in `SerialLogFile::write()` and the serial log's writer.
 ## Speed
 
 In a quick comparison with InnoDB (200,000 rows, all in memory), Falcon was 1.1
-to 4 times slower with one client and 2.6 to 15 times slower with eight.
+to 4 times slower with one client and 2.6 to 15 times slower with eight. Since
+then, primary key lookups and range reads with eight clients have become about
+twice as fast. The comparison has not been repeated.
 
-Much of the gap for concurrent reads comes from the changes made here to stop the
+Part of the gap for concurrent reads comes from the changes made here to stop the
 crashes, not from the original Falcon. The [README](README.md) has measurements
 for each step.

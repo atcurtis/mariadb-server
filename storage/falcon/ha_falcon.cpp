@@ -483,6 +483,7 @@ StorageInterface::StorageInterface(handlerton *hton, TABLE_SHARE *table_arg)
 	errorText = NULL;
 	fieldMap = NULL;
 	indexOrder = false;
+	inStatement = false;
 	
 	if (table_arg)
 		{
@@ -2148,16 +2149,56 @@ int StorageInterface::start_stmt(THD *thd, thr_lock_type lock_type)
 		trans_register_ha(thd, FALSE, falcon_hton, 0);
 
 	checkSharedLock(lock_type);
+	startStatement();
 
 	DBUG_RETURN(0);
 }
 
 int StorageInterface::reset()
 {
-	DBUG_ENTER("StorageInterface::start_stmt");
+	DBUG_ENTER("StorageInterface::reset");
 	indexOrder = false;
+	endStatement();
 
 	DBUG_RETURN(0);
+}
+
+// Keep the thread attached to the collector until the statement ends. The server
+// always calls reset() then, even if the table stays locked by LOCK TABLES.
+
+static const uint	STATEMENT_RETRY_COUNT = 1000;
+static __thread int	tablesInStatement;
+
+void StorageInterface::startStatement(void)
+{
+	if (inStatement)
+		return;
+
+	inStatement = true;
+
+	if (tablesInStatement++ > 0)
+		return;
+
+	NfsMemMgr::Scope::enter();
+
+	// The collector may now interrupt the server while it sends rows to a slow
+	// client. Don't let it give up on the client because of that.
+
+	mySqlThread->net.retry_count = MY_MAX(mySqlThread->net.retry_count, STATEMENT_RETRY_COUNT);
+}
+
+void StorageInterface::endStatement(void)
+{
+	if (!inStatement)
+		return;
+
+	inStatement = false;
+
+	if (--tablesInStatement > 0)
+		return;
+
+	mySqlThread->net.retry_count = (uint) mySqlThread->variables.net_retry_count;
+	NfsMemMgr::Scope::leave();
 }
 
 // Warn, once for each statement, that LOCK IN SHARE MODE does not lock the rows.
@@ -2185,6 +2226,7 @@ int StorageInterface::external_lock(THD *thd, int lock_type)
 	if (lock_type == F_UNLCK)
 		{
 		int ret = 0;
+		endStatement();
 
 		storageConnection->setCurrentStatement(NULL);
 
@@ -2265,6 +2307,7 @@ int StorageInterface::external_lock(THD *thd, int lock_type)
 			}
 
 		checkSharedLock(table->reginfo.lock_type);
+		startStatement();
 		}
 
 	DBUG_RETURN(0);
