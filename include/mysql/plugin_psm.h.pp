@@ -738,12 +738,19 @@ struct st_mysql_psmcallbacks
   int (*row_prepare)(MYSQL_PSM_CONTEXT);
   int (*row_send)(MYSQL_PSM_CONTEXT);
   int (*row_send_eof)(MYSQL_PSM_CONTEXT);
-  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long client_flags,
+  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long long client_flags,
                   unsigned int collation, MYSQL_PSM_SQL *sql);
   int (*sql_command)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql,
                      const unsigned char *packet, size_t length,
                      const unsigned char **reply, size_t *reply_length);
   void (*sql_close)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql);
+  int (*set_error)(MYSQL_PSM_CONTEXT, unsigned int errnum,
+                   const char *sqlstate, const char *message);
+  int (*time_to_seconds)(MYSQL_PSM_CONTEXT, const struct st_mysql_time *ltime,
+                         long long *seconds, unsigned long *microseconds);
+  int (*seconds_to_time)(MYSQL_PSM_CONTEXT, long long seconds,
+                         unsigned long microseconds,
+                         struct st_mysql_time *ltime);
 };
 struct st_mysql_psmcontext
 {
@@ -753,6 +760,8 @@ struct st_mysql_psmcontext
   char is_function;
   char no_sql;
   const struct charset_info_st *latin1;
+  const char *routine_name;
+  unsigned long long connection_id;
 public:
   st_mysql_psmcontext() {}
   inline int store_null(int idx)
@@ -786,7 +795,7 @@ public:
   { return cb->row_send(this); }
   inline int row_send_eof()
   { return cb->row_send_eof(this); }
-  inline int sql_open(unsigned long client_flags, unsigned int collation,
+  inline int sql_open(unsigned long long client_flags, unsigned int collation,
                       MYSQL_PSM_SQL *sql)
   { return cb->sql_open(this, client_flags, collation, sql); }
   inline int sql_command(MYSQL_PSM_SQL sql,
@@ -795,6 +804,15 @@ public:
   { return cb->sql_command(this, sql, packet, length, reply, reply_length); }
   inline void sql_close(MYSQL_PSM_SQL sql)
   { cb->sql_close(this, sql); }
+  inline int set_error(unsigned int errnum, const char *sqlstate,
+                       const char *message)
+  { return cb->set_error(this, errnum, sqlstate, message); }
+  inline int time_to_seconds(const struct st_mysql_time *ltime,
+                             long long *seconds, unsigned long *microseconds)
+  { return cb->time_to_seconds(this, ltime, seconds, microseconds); }
+  inline int seconds_to_time(long long seconds, unsigned long microseconds,
+                             struct st_mysql_time *ltime)
+  { return cb->seconds_to_time(this, seconds, microseconds, ltime); }
 };
 enum enum_mysql_psm_sql_event
 {
@@ -816,12 +834,13 @@ struct st_mysql_psm_param
 struct st_mysql_psmlanguage
 {
   int interface_version;
+  const char *language;
   int (*find)(THD*, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
+  int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
+                 const char *body, size_t body_length,
+                 const struct st_mysql_psm_param *params, int param_count);
   int (*release)(THD*, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(THD*);
   void (*sql_hook)(THD*, enum enum_mysql_psm_sql_event);
-  int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
-                 const char *body, size_t body_length,
-                 const struct st_mysql_psm_param *params, int param_count);
 };

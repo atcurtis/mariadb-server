@@ -1,0 +1,34 @@
+#
+# A language is found by the name of its plugin, or else by the name a
+# plugin says its language has
+#
+INSTALL PLUGIN Deep_Alias SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+CREATE FUNCTION f_alias() RETURNS TEXT
+LANGUAGE deep_session EXTERNAL NAME 'alias';
+# The plugin Deep_Session has no routine alias
+SELECT f_alias();
+ERROR HY000: Error when executing command deep_session: alias
+UNINSTALL PLUGIN Deep_Session;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+# Now the language Deep_Session is Deep_Alias
+SELECT f_alias();
+f_alias()
+Deep_Alias
+SHOW CREATE FUNCTION f_alias;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+f_alias	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `f_alias`() RETURNS text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `deep_session`
+EXTERNAL NAME 'alias'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# The plugin's own name finds it too
+CREATE FUNCTION f_alias2() RETURNS TEXT
+LANGUAGE Deep_Alias EXTERNAL NAME 'alias';
+SELECT f_alias2();
+f_alias2()
+Deep_Alias
+DROP FUNCTION f_alias2;
+UNINSTALL PLUGIN Deep_Alias;
+SELECT f_alias();
+ERROR HY000: Plugin 'deep_session' is not loaded
+DROP FUNCTION f_alias;

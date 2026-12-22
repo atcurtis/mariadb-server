@@ -138,3 +138,16 @@ drop view v1;
 --echo #
 --echo # End of 10.5 tests
 --echo #
+
+--echo #
+--echo # RETURNS JSON of a stored function is kept in mysql.proc and shown by
+--echo # SHOW CREATE as json, not as the LONGTEXT which stores it
+--echo #
+CREATE FUNCTION f1() RETURNS JSON RETURN '[1]';
+SELECT returns FROM mysql.proc WHERE db = 'test' AND name = 'f1';
+SHOW CREATE FUNCTION f1;
+DROP FUNCTION f1;
+
+--echo #
+--echo # End of 12.3 tests
+--echo #

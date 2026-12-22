@@ -1,0 +1,34 @@
+--source include/not_embedded.inc
+if (!$PSM_EXAMPLE_SO)
+{
+  --skip Needs the psm_example plugin
+}
+
+--echo #
+--echo # A language is found by the name of its plugin, or else by the name a
+--echo # plugin says its language has
+--echo #
+
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Alias SONAME '$PSM_EXAMPLE_SO';
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
+
+CREATE FUNCTION f_alias() RETURNS TEXT
+  LANGUAGE deep_session EXTERNAL NAME 'alias';
+--echo # The plugin Deep_Session has no routine alias
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f_alias();
+UNINSTALL PLUGIN Deep_Session;
+--echo # Now the language Deep_Session is Deep_Alias
+SELECT f_alias();
+SHOW CREATE FUNCTION f_alias;
+--echo # The plugin's own name finds it too
+CREATE FUNCTION f_alias2() RETURNS TEXT
+  LANGUAGE Deep_Alias EXTERNAL NAME 'alias';
+SELECT f_alias2();
+DROP FUNCTION f_alias2;
+UNINSTALL PLUGIN Deep_Alias;
+--error ER_PLUGIN_IS_NOT_LOADED
+SELECT f_alias();
+DROP FUNCTION f_alias;

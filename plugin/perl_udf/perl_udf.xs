@@ -1017,12 +1017,13 @@ err:
 static struct st_mysql_psmlanguage perl_udf_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
+  NULL,
   perl_udf_find,
+  perl_udf_compile,
   perl_udf_release,
   perl_udf_execute,
   perl_udf_close_session,
-  perl_udf_sql_hook,
-  perl_udf_compile
+  perl_udf_sql_hook
 };
 
 

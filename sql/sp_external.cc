@@ -43,6 +43,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sql_cache.h"
 #include "sql_audit.h"
 #include "transaction.h"
+#include "tztime.h"
+#include "sql_time.h"
+#include "sql_type_json.h"
 
 
 PSI_statement_info sp_instr_external::psi_info=
@@ -67,6 +70,27 @@ bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics)
 
 static bool psm_open_session(THD *thd, plugin_ref plugin);
 
+struct psm_language_by_name
+{
+  const LEX_CSTRING *name;
+  plugin_ref plugin;
+};
+
+static my_bool psm_find_language(THD *thd, plugin_ref plugin, void *arg)
+{
+  psm_language_by_name *find= (psm_language_by_name *) arg;
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  if (!descriptor->language ||
+      !Lex_ident_plugin(*find->name).streq(
+        Lex_cstring_strlen(descriptor->language)))
+    return FALSE;
+  find->plugin= my_plugin_lock(thd, plugin);
+  return find->plugin != NULL;
+}
+
+/* A plugin of that name, or else a plugin which says it is that language */
+
 static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 {
   plugin_ref plugin= my_plugin_lock_by_name(thd, name, MariaDB_PSM_PLUGIN);
@@ -74,6 +98,12 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
   {
     plugin_unlock(thd, plugin);
     plugin= NULL;
+  }
+  if (!plugin)
+  {
+    psm_language_by_name find= { name, NULL };
+    plugin_foreach(thd, psm_find_language, MariaDB_PSM_PLUGIN, &find);
+    plugin= find.plugin;
   }
   if (!plugin)
     my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), name->str);
@@ -115,8 +145,9 @@ bool check_external_routine_flags(const sp_head *sp,
 
 
 /*
-  The type of a parameter or result as SHOW CREATE writes it. A type taken
-  from a table column or a ROW has no such text here.
+  The type of a parameter or result as SHOW CREATE writes it, but "json"
+  for JSON, which a field stores as a LONGTEXT. A type taken from a table
+  column or a ROW has no such text here.
 */
 
 static LEX_CSTRING psm_type_text(THD *thd, const Spvar_definition &def,
@@ -126,6 +157,8 @@ static LEX_CSTRING psm_type_text(THD *thd, const Spvar_definition &def,
     return empty_clex_str;
   if (def.is_row())
     return { STRING_WITH_LEN("ROW") };
+  if (Type_handler_json_common::is_json_type_handler(def.type_handler()))
+    return { STRING_WITH_LEN("json") };
   Field *field= def.make_field(share, thd->mem_root, &empty_clex_str);
   if (!field)
     return empty_clex_str;
@@ -396,6 +429,9 @@ public:
                  !m_table;
     no_sql= m_spcont->m_sp->daccess() == SP_NO_SQL || m_table;
     latin1= &my_charset_latin1;
+    routine_name= m_spcont->m_sp->m_qname.str ?
+                  m_spcont->m_sp->m_qname.str : "";
+    connection_id= thd->thread_id;
     m_read_only= m_spcont->m_sp->daccess() == SP_READS_SQL_DATA ||
                  (m_caller && m_caller->m_read_only);
     thd->psm_call= this;
@@ -424,7 +460,8 @@ public:
   bool finish(bool error);
 
   /* SQL of the routine. See plugin_psm.h for the results */
-  int open_connection(ulong client_flags, uint collation, MYSQL_PSM_SQL *sql);
+  int open_connection(ulonglong client_flags, uint collation,
+                      MYSQL_PSM_SQL *sql);
   static Psm_connection **find_connection(THD *thd, MYSQL_PSM_SQL sql);
   void save_db();
   void close_connections();
@@ -541,7 +578,8 @@ private:
   static int row_send_eof(MYSQL_PSM_CONTEXT context)
   { return get(context)->send_eof(); }
 
-  static int sql_open(MYSQL_PSM_CONTEXT context, unsigned long client_flags,
+  static int sql_open(MYSQL_PSM_CONTEXT context,
+                      unsigned long long client_flags,
                       unsigned int collation, MYSQL_PSM_SQL *sql)
   { return psm_sql_open(context->thd, client_flags, collation, sql); }
   static int sql_command(MYSQL_PSM_CONTEXT context, MYSQL_PSM_SQL sql,
@@ -553,6 +591,19 @@ private:
   }
   static void sql_close(MYSQL_PSM_CONTEXT context, MYSQL_PSM_SQL sql)
   { psm_sql_close(context->thd, sql); }
+
+  static int set_error(MYSQL_PSM_CONTEXT context, unsigned int errnum,
+                       const char *sqlstate, const char *message)
+  {
+    context->thd->raise_condition(errnum, sqlstate,
+                                  Sql_condition::WARN_LEVEL_ERROR, message);
+    return 0;
+  }
+  static int time_to_seconds(MYSQL_PSM_CONTEXT context,
+                             const MYSQL_TIME *ltime, long long *seconds,
+                             unsigned long *microseconds);
+  static int seconds_to_time(MYSQL_PSM_CONTEXT context, long long seconds,
+                             unsigned long microseconds, MYSQL_TIME *ltime);
 };
 
 
@@ -574,8 +625,90 @@ const st_mysql_psmcallbacks Psm_context::callbacks=
   Psm_context::row_send_eof,
   Psm_context::sql_open,
   Psm_context::sql_command,
-  Psm_context::sql_close
+  Psm_context::sql_close,
+  Psm_context::set_error,
+  Psm_context::time_to_seconds,
+  Psm_context::seconds_to_time
 };
+
+
+/*
+  The offset of the session's time zone from UTC, in seconds, at an instant
+  clamped into the range of TIMESTAMP: Time_zone converts only inside it, so
+  outside it the offset at the nearest end is used.
+*/
+static long long psm_zone_offset(const Time_zone *tz, long long seconds)
+{
+  my_time_t at= (my_time_t) MY_MIN(MY_MAX(seconds, 0LL),
+                                   (long long) TIMESTAMP_MAX_VALUE);
+  MYSQL_TIME local;
+  tz->gmt_sec_to_TIME(&local, at);
+  long long local_seconds=
+    (calc_daynr(local.year, local.month, local.day) -
+     calc_daynr(1970, 1, 1)) * 86400LL +
+    local.hour * 3600LL + local.minute * 60LL + local.second;
+  return local_seconds - (long long) at;
+}
+
+
+int Psm_context::time_to_seconds(MYSQL_PSM_CONTEXT context,
+                                 const MYSQL_TIME *ltime, long long *seconds,
+                                 unsigned long *microseconds)
+{
+  const Time_zone *tz= context->thd->variables.time_zone;
+  if (ltime->time_type != MYSQL_TIMESTAMP_DATETIME &&
+      ltime->time_type != MYSQL_TIMESTAMP_DATE)
+    return 1;
+  if (!ltime->month || !ltime->day || check_datetime_range(ltime) ||
+      ltime->neg)
+    return 1;
+  long long local_seconds=
+    (calc_daynr(ltime->year, ltime->month, ltime->day) -
+     calc_daynr(1970, 1, 1)) * 86400LL +
+    ltime->hour * 3600LL + ltime->minute * 60LL + ltime->second;
+  uint error= 0;
+  my_time_t t= validate_timestamp_range(ltime) ?
+    tz->TIME_to_gmt_sec(ltime, &error) : 0;
+  if (t && !error)
+    *seconds= (long long) t;
+  else
+    *seconds= local_seconds - psm_zone_offset(tz, local_seconds);
+  *microseconds= ltime->second_part;
+  return 0;
+}
+
+
+int Psm_context::seconds_to_time(MYSQL_PSM_CONTEXT context, long long seconds,
+                                 unsigned long microseconds,
+                                 MYSQL_TIME *ltime)
+{
+  const Time_zone *tz= context->thd->variables.time_zone;
+  if (seconds >= 0 && seconds <= (long long) TIMESTAMP_MAX_VALUE)
+    tz->gmt_sec_to_TIME(ltime, (my_time_t) seconds);
+  else
+  {
+    long long local= seconds + psm_zone_offset(tz, seconds);
+    long long days= local >= 0 ? local / 86400 : -((-local + 86399) / 86400);
+    long long rest= local - days * 86400;
+    uint year, month, day;
+    long daynr= (long) (days + calc_daynr(1970, 1, 1));
+    if (daynr <= 0)
+      return 1;
+    get_date_from_daynr(daynr, &year, &month, &day);
+    bzero(ltime, sizeof(*ltime));
+    ltime->year= year;
+    ltime->month= month;
+    ltime->day= day;
+    ltime->hour= (uint) (rest / 3600);
+    ltime->minute= (uint) (rest / 60 % 60);
+    ltime->second= (uint) (rest % 60);
+    ltime->time_type= MYSQL_TIMESTAMP_DATETIME;
+    if (check_datetime_range(ltime))
+      return 1;
+  }
+  ltime->second_part= microseconds;
+  return 0;
+}
 
 
 Field *Psm_context::parameter(int idx)
@@ -1202,7 +1335,7 @@ class Psm_connection
 {
   friend class Psm_command;
 
-  ulong m_client_flags;
+  ulonglong m_client_flags;
   CHARSET_INFO *m_client_cs, *m_connection_cs, *m_results_cs;
   Psm_statement *m_statements;
   Psm_reply m_reply;            // to the last command
@@ -1216,7 +1349,7 @@ public:
   const MYSQL_PSM_SQL id;
   bool closed;                  // by the routine, while a command runs
 
-  Psm_connection(ulong client_flags, CHARSET_INFO *cs)
+  Psm_connection(ulonglong client_flags, CHARSET_INFO *cs)
    :m_client_flags(client_flags), m_client_cs(cs), m_connection_cs(cs),
     m_results_cs(cs), m_statements(NULL), m_da(0, false, true), m_running(0),
     next(NULL), id(++last_id), closed(false)
@@ -1352,7 +1485,8 @@ Psm_command::Psm_command(THD *thd_arg, Psm_connection *connection)
                             CLIENT_SECURE_CONNECTION | CLIENT_MULTI_RESULTS |
                             CLIENT_PS_MULTI_RESULTS |
                             (connection->m_client_flags &
-                             (CLIENT_FOUND_ROWS | CLIENT_MULTI_STATEMENTS));
+                             (CLIENT_FOUND_ROWS | CLIENT_MULTI_STATEMENTS |
+                              MARIADB_CLIENT_EXTENDED_METADATA));
   thd->server_status&= ~SERVER_STATUS_CLEAR_SET;
 
   thd->set_stmt_da(connection->m_running++ ? &m_nested_da :
@@ -1675,7 +1809,7 @@ void Psm_command::dispatch(const uchar *from, size_t length)
       my_eof(thd);
       break;
     case MYSQL_OPTION_MULTI_STATEMENTS_OFF:
-      m_connection->m_client_flags&= ~(ulong) CLIENT_MULTI_STATEMENTS;
+      m_connection->m_client_flags&= ~(ulonglong) CLIENT_MULTI_STATEMENTS;
       my_eof(thd);
       break;
     default:
@@ -1763,7 +1897,7 @@ void Psm_connection::close_statements(THD *thd)
 }
 
 
-int Psm_context::open_connection(ulong client_flags, uint collation,
+int Psm_context::open_connection(ulonglong client_flags, uint collation,
                                  MYSQL_PSM_SQL *sql)
 {
   CHARSET_INFO *cs= collation ? get_charset(collation, MYF(0)) :
@@ -1838,7 +1972,7 @@ void Psm_context::close_connections()
 }
 
 
-int psm_sql_open(THD *thd, ulong client_flags, uint collation,
+int psm_sql_open(THD *thd, ulonglong client_flags, uint collation,
                  MYSQL_PSM_SQL *sql)
 {
   if (!thd || thd != current_thd || !thd->psm_call)
@@ -1907,7 +2041,7 @@ bool psm_client_in_routine()
 }
 
 
-int psm_client_open(unsigned long client_flags, unsigned int collation,
+int psm_client_open(unsigned long long client_flags, unsigned int collation,
                     unsigned long long *sql, Psm_client_info *info)
 {
   THD *thd= current_thd;

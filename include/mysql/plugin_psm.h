@@ -127,11 +127,13 @@ struct st_mysql_psmcallbacks
     the caller.
 
     sql_open() takes the CLIENT_xxx flags and the number of the collation as
-    in a handshake, 0 for utf8mb4. It returns 1 if the routine may not run SQL,
+    in a handshake, 0 for utf8mb4. Of the flags of MariaDB above the 32 bits
+    of a handshake, MARIADB_CLIENT_EXTENDED_METADATA is taken: the results
+    then have the type and format names, such as json, of their columns. It returns 1 if the routine may not run SQL,
     -1 for a failure. No error is set in the session.
     The server closes what is still open after execute().
   */
-  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long client_flags,
+  int (*sql_open)(MYSQL_PSM_CONTEXT, unsigned long long client_flags,
                   unsigned int collation, MYSQL_PSM_SQL *sql);
   /*
     Run one command: its code and data, without the packet header.
@@ -144,6 +146,23 @@ struct st_mysql_psmcallbacks
                      const unsigned char *packet, size_t length,
                      const unsigned char **reply, size_t *reply_length);
   void (*sql_close)(MYSQL_PSM_CONTEXT, MYSQL_PSM_SQL sql);
+
+  /*
+    Set an error in the session as SIGNAL does: its number, its SQLSTATE of
+    5 characters and its message. execute() should then return non-zero.
+  */
+  int (*set_error)(MYSQL_PSM_CONTEXT, unsigned int errnum,
+                   const char *sqlstate, const char *message);
+  /*
+    A DATETIME or TIMESTAMP in the time zone of the session to seconds since
+    the epoch, and back as a DATETIME. time_to_seconds() returns 1, setting
+    no error, if the value is no such instant: a zero date, out of range.
+  */
+  int (*time_to_seconds)(MYSQL_PSM_CONTEXT, const struct st_mysql_time *ltime,
+                         long long *seconds, unsigned long *microseconds);
+  int (*seconds_to_time)(MYSQL_PSM_CONTEXT, long long seconds,
+                         unsigned long microseconds,
+                         struct st_mysql_time *ltime);
 };
 
 
@@ -155,6 +174,12 @@ struct st_mysql_psmcontext
   char is_function;             /* there is a result to store */
   char no_sql;                  /* the routine was declared NO SQL */
   const struct charset_info_st *latin1; /* for store_string() */
+  /*
+    db.name as the server's messages give it, the name in lower case; utf8,
+    zero terminated; "" for a block
+  */
+  const char *routine_name;
+  unsigned long long connection_id; /* CONNECTION_ID() of the session */
 
 #ifdef __cplusplus
 public:
@@ -202,7 +227,7 @@ public:
                               arg_type, attributes, attribute_length); }
   */
 
-  inline int sql_open(unsigned long client_flags, unsigned int collation,
+  inline int sql_open(unsigned long long client_flags, unsigned int collation,
                       MYSQL_PSM_SQL *sql)
   { return cb->sql_open(this, client_flags, collation, sql); }
   inline int sql_command(MYSQL_PSM_SQL sql,
@@ -211,6 +236,16 @@ public:
   { return cb->sql_command(this, sql, packet, length, reply, reply_length); }
   inline void sql_close(MYSQL_PSM_SQL sql)
   { cb->sql_close(this, sql); }
+
+  inline int set_error(unsigned int errnum, const char *sqlstate,
+                       const char *message)
+  { return cb->set_error(this, errnum, sqlstate, message); }
+  inline int time_to_seconds(const struct st_mysql_time *ltime,
+                             long long *seconds, unsigned long *microseconds)
+  { return cb->time_to_seconds(this, ltime, seconds, microseconds); }
+  inline int seconds_to_time(long long seconds, unsigned long microseconds,
+                             struct st_mysql_time *ltime)
+  { return cb->seconds_to_time(this, seconds, microseconds, ltime); }
 #endif
 };
 
@@ -231,8 +266,8 @@ enum enum_mysql_psm_param_mode
   A parameter of a routine, for compile(). The names are given only there:
   entry i is index i of the context in execute(), and the RETURN entry, last
   for a function, is index -1 there. name and type are utf8mb4, not zero
-  terminated; type is the SQL type as SHOW CREATE writes it, and the name of
-  the RETURN entry is empty.
+  terminated; type is the SQL type as SHOW CREATE writes it, but json for
+  JSON, and the name of the RETURN entry is empty.
 */
 struct st_mysql_psm_param
 {
@@ -269,7 +304,26 @@ struct st_mysql_psm_param
 struct st_mysql_psmlanguage
 {
   int interface_version;
+  /*
+    Can be NULL: the language is called by the name of the plugin. Otherwise
+    LANGUAGE with this name, without regard to case, finds this plugin
+    when no plugin has that name, so one language can have more than one
+    implementation, a plugin of its own each. If more than one is
+    installed, one of them is used.
+  */
+  const char *language;
   int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
+  /*
+    Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
+    Otherwise it is find() for the code after AS, which is in utf8mb4 and not
+    zero terminated, without the $$ or quotes around it. It is called at
+    CREATE, to check the code, and at the first call of the routine in a
+    statement; release() follows as after find(). On failure it reports the
+    error, and the routine is not created or not run.
+  */
+  int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
+                 const char *body, size_t body_length,
+                 const struct st_mysql_psm_param *params, int param_count);
   int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(MYSQL_THD);
@@ -283,17 +337,6 @@ struct st_mysql_psmlanguage
     and the connection is closed nevertheless.
   */
   void (*sql_hook)(MYSQL_THD, enum enum_mysql_psm_sql_event);
-  /*
-    Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
-    Otherwise it is find() for the code after AS, which is in utf8mb4 and not
-    zero terminated, without the $$ or quotes around it. It is called at
-    CREATE, to check the code, and at the first call of the routine in a
-    statement; release() follows as after find(). On failure it reports the
-    error, and the routine is not created or not run.
-  */
-  int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
-                 const char *body, size_t body_length,
-                 const struct st_mysql_psm_param *params, int param_count);
 };
 
 #endif

@@ -301,13 +301,14 @@ static int java_udf_execute(MYSQL_PSM_ROUTINE handle,
 
 static struct st_mysql_psmlanguage java_udf_descriptor=
 {
-  MariaDB_PSM_INTERFACE_VERSION,  /* interface version            */
-  java_udf_find,                  /* function resolution function */
-  java_udf_release,               /* function release function   */
-  java_udf_execute,               /* execute function */
-  NULL,                           /* close session function       */
-  NULL,                           /* SQL hook                     */
-  NULL                            /* compile: no javac inside     */
+  MariaDB_PSM_INTERFACE_VERSION,    /* interface version            */
+  NULL,                             /* language: the plugin's name  */
+  java_udf_find,                    /* function resolution function */
+  NULL,                             /* compile: no javac inside     */
+  java_udf_release,                 /* function release function   */
+  java_udf_execute,                 /* execute function */
+  NULL,                             /* close session function       */
+  NULL                              /* SQL hook                     */
 };
 
 static struct st_mysql_show_var java_udf_status[]=

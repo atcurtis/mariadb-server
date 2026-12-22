@@ -1,0 +1,43 @@
+# The callbacks set_error(), time_to_seconds() and seconds_to_time(), and
+# the routine's name and the connection's id in the context
+--source suite/psm/include/have_deep_thought.inc
+
+# set_error(): an error with its own SQLSTATE, as SIGNAL sets it
+CREATE PROCEDURE sig(st CHAR(5), n INT, m TEXT)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'signal';
+--error 1001
+CALL sig('45000', 1001, 'Some error');
+GET DIAGNOSTICS CONDITION 1 @s= RETURNED_SQLSTATE, @n= MYSQL_ERRNO, @m= MESSAGE_TEXT;
+SELECT @s, @n, @m;
+
+# time_to_seconds() and seconds_to_time() in the session's time zone
+CREATE FUNCTION tz(t DATETIME) RETURNS BIGINT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'tz';
+CREATE FUNCTION untz(s BIGINT) RETURNS DATETIME
+  LANGUAGE Deep_Thought EXTERNAL NAME 'untz';
+SET time_zone= '+00:00';
+SELECT tz('1970-01-02 00:00:00'), untz(86400);
+SET time_zone= '+01:00';
+SELECT tz('1970-01-02 00:00:00'), untz(86400);
+SELECT tz('0000-00-00 00:00:00');
+# outside the range of TIMESTAMP, the offset at its nearest end
+SELECT tz('1900-01-01 00:00:00'), untz(-2208992400);
+SELECT tz('2100-01-01 00:00:00'), untz(4102441200);
+SET time_zone= DEFAULT;
+
+# routine_name and connection_id in the context
+SET NAMES utf8mb4;
+CREATE FUNCTION `Ñame`() RETURNS TEXT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'name';
+SELECT `Ñame`();
+DROP FUNCTION `Ñame`;
+SET NAMES latin1;
+CREATE FUNCTION conn() RETURNS BIGINT UNSIGNED
+  LANGUAGE Deep_Thought EXTERNAL NAME 'connection';
+SELECT conn() = CONNECTION_ID();
+DROP FUNCTION conn;
+
+DROP PROCEDURE sig;
+DROP FUNCTION tz;
+DROP FUNCTION untz;
+UNINSTALL PLUGIN Deep_Thought;

@@ -101,6 +101,15 @@ CREATE FUNCTION test.other(a TEXT) RETURNS TEXT
 eval SELECT test.other(CONCAT(@@plugin_dir, 'psm_other_client.so')) AS a;
 --enable_query_log
 
+
+--echo # The type and format names of columns, as for any client of MariaDB
+CREATE PROCEDURE test.field_types(a TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Client_Example EXTERNAL NAME 'field_types';
+CREATE TABLE test.t2 (j JSON, u UUID, i INET6, p POINT, t TEXT);
+CALL test.field_types('SELECT * FROM test.t2');
+DROP TABLE test.t2;
+DROP PROCEDURE test.field_types;
+
 DROP FUNCTION test.other;
 DROP FUNCTION test.thread;
 DROP PROCEDURE test.old_handle;
