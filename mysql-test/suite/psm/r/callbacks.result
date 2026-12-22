@@ -58,6 +58,15 @@ HEX(bytes_of('00ff41'))
 00FF41
 DROP FUNCTION vec;
 DROP FUNCTION bytes_of;
+CREATE FUNCTION sig1(a JSON, b INT UNSIGNED) RETURNS JSON
+LANGUAGE Deep_Thought EXTERNAL NAME 'signature';
+CREATE FUNCTION sig2(c VARCHAR(10)) RETURNS TEXT
+LANGUAGE Deep_Thought EXTERNAL NAME 'signature';
+SELECT sig1('[1]', 2) AS one, sig2('x') AS two, sig1('[2]', 3) AS again;
+one	two	again
+a json, b int(10) unsigned -> json	c varchar(10) -> text	a json, b int(10) unsigned -> json
+DROP FUNCTION sig1;
+DROP FUNCTION sig2;
 DROP PROCEDURE sig;
 DROP FUNCTION tz;
 DROP FUNCTION untz;

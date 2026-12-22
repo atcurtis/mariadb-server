@@ -268,7 +268,8 @@ enum enum_mysql_psm_param_mode
 };
 
 /*
-  A parameter of a routine, for compile(). The names are given only there:
+  A parameter of a routine, for find() and compile(). The names are given
+  only there:
   entry i is index i of the context in execute(), and the RETURN entry, last
   for a function, is index -1 there. name and type are utf8mb4, not zero
   terminated; type is the SQL type as SHOW CREATE writes it, but json for
@@ -317,7 +318,17 @@ struct st_mysql_psmlanguage
     installed, one of them is used.
   */
   const char *language;
-  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle, const char *name, size_t name_length);
+  /*
+    The routine of an EXTERNAL NAME, with the parameters of the routine
+    which names it, as compile() gets them; release() follows. It is called
+    at the first call of each routine in a statement, so two routines with
+    the same EXTERNAL NAME each get a handle for their own parameters. On
+    failure it should report the error; else the server reports one that
+    names the routine.
+  */
+  int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
+              const char *name, size_t name_length,
+              const struct st_mysql_psm_param *params, int param_count);
   /*
     Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
     Otherwise it is find() for the code after AS, which is in utf8mb4 and not

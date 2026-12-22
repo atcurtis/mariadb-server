@@ -392,7 +392,9 @@ static const struct
 
 static int client_psm_find(MYSQL_THD thd __attribute__((unused)),
                            MYSQL_PSM_ROUTINE *handle,
-                           const char *name, size_t name_length)
+                           const char *name, size_t name_length,
+                           const struct st_mysql_psm_param *params __attribute__((unused)),
+                           int param_count __attribute__((unused)))
 {
   size_t i;
   for (i= 0; i < sizeof(routines) / sizeof(routines[0]); i++)

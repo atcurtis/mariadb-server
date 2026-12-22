@@ -2,12 +2,16 @@
 --source include/have_sequence.inc
 
 --echo #
---echo # A routine is looked up once for each statement
+--echo # A routine is looked up once for each statement, a handle made once
+--echo # for each signature
 --echo #
 
 CREATE FUNCTION half() RETURNS TEXT
   LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
 CREATE FUNCTION also_half() RETURNS TEXT
+  LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
+--echo # The same EXTERNAL NAME with other parameters: a handle of its own
+CREATE FUNCTION half_arg(a INT) RETURNS TEXT
   LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
 CREATE FUNCTION echo_(a INT) RETURNS TEXT
   LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'echo';
@@ -29,9 +33,13 @@ let $count= SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
 
 --disable_ps2_protocol
 --disable_result_log
-let $n= 7;
+let $n= 8;
 while ($n)
 {
+  if ($n == 8)
+  {
+    let $q= SELECT half(), also_half(), half_arg(seq) FROM seq_1_to_100;
+  }
   if ($n == 7)
   {
     let $q= SELECT half() FROM seq_1_to_1000;
@@ -73,6 +81,7 @@ while ($n)
 --echo # Nothing keeps the plugin after the statement
 DROP FUNCTION half;
 DROP FUNCTION also_half;
+DROP FUNCTION half_arg;
 DROP FUNCTION echo_;
 DROP FUNCTION bad;
 DROP PROCEDURE many;

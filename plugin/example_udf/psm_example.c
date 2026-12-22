@@ -44,6 +44,8 @@ struct st_mysql_psmroutine
   /* Code after AS, see simple_psm_compile() */
   char *code, *names, *returns;
   size_t code_length;
+  /* The parameters find() was given, as "name type, ... -> type" */
+  char *signature;
   int name_count;
 };
 
@@ -91,6 +93,7 @@ static int test_untz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -121,7 +124,8 @@ static const struct
   {"untz", test_untz},
   {"name", test_name},
   {"connection", test_connection},
-  {"bytes", test_bytes}
+  {"bytes", test_bytes},
+  {"signature", test_signature}
 };
 
 
@@ -164,9 +168,37 @@ static int simple_psm_plugin_deinit(void *arg __attribute__((unused)))
 }
 
 
+/* "name type, ... -> type" of the parameters, malloc()ed */
+static char *make_signature(const struct st_mysql_psm_param *params,
+                            int param_count)
+{
+  size_t length= 1;
+  char *text, *to;
+  int i;
+  for (i= 0; i < param_count; i++)
+    length+= params[i].name_length + params[i].type_length + 6;
+  if (!(text= to= (char *) malloc(length)))
+    return NULL;
+  for (i= 0; i < param_count; i++)
+  {
+    if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
+      to+= sprintf(to, " -> %.*s", (int) params[i].type_length,
+                   params[i].type);
+    else
+      to+= sprintf(to, "%s%.*s %.*s", i ? ", " : "",
+                   (int) params[i].name_length, params[i].name,
+                   (int) params[i].type_length, params[i].type);
+  }
+  *to= 0;
+  return text;
+}
+
+
 static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
                            MYSQL_PSM_ROUTINE *handle,
-                           const char *name, size_t name_length)
+                           const char *name, size_t name_length,
+                           const struct st_mysql_psm_param *params,
+                           int param_count)
 {
   dispatch_ptr dispatch= NULL;
   size_t i;
@@ -186,6 +218,12 @@ static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
     snprintf((*handle)->answer, sizeof((*handle)->answer), "%s",
              ultimate_answer ? ultimate_answer : "");
 	(*handle)->dispatch= dispatch;
+    if (!((*handle)->signature= make_signature(params, param_count)))
+    {
+      free(*handle);
+      *handle= NULL;
+      return -1;
+    }
     return 0;
   }
   return -1;
@@ -209,6 +247,7 @@ static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
   free(handle->code);
   free(handle->names);
   free(handle->returns);
+  free(handle->signature);
   free(handle);
   return 0;
 }
@@ -279,10 +318,13 @@ err:
 
 /* Deep_Session has one routine more */
 static int session_psm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
-                            const char *name, size_t name_length)
+                            const char *name, size_t name_length,
+                            const struct st_mysql_psm_param *params __attribute__((unused)),
+                            int param_count __attribute__((unused)))
 {
   if (name_length != 6 || strncasecmp(name, "visits", 6))
-    return simple_psm_find(thd, handle, name, name_length);
+    return simple_psm_find(thd, handle, name, name_length, params,
+                           param_count);
   if (!(*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
     return -1;
   (*handle)->dispatch= test_visits;
@@ -632,6 +674,14 @@ static int test_bytes(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
   }
   return context->cb->store_string(context, -1, bytes, length,
                                    context->binary);
+}
+
+
+/* signature(...): the parameters find() was given */
+static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_string(context, -1, handle->signature,
+                                   strlen(handle->signature), NULL);
 }
 
 
@@ -1245,7 +1295,9 @@ static struct st_mysql_psmlanguage session_psm_descriptor=
 
 static int alias_psm_find(MYSQL_THD thd __attribute__((unused)),
                           MYSQL_PSM_ROUTINE *handle,
-                          const char *name, size_t name_length)
+                          const char *name, size_t name_length,
+                          const struct st_mysql_psm_param *params __attribute__((unused)),
+                          int param_count __attribute__((unused)))
 {
   if (name_length != 5 || strncasecmp(name, "alias", 5))
   {

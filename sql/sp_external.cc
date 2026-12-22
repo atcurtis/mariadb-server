@@ -220,18 +220,61 @@ static st_mysql_psm_param *psm_routine_params(THD *thd, sp_head *sp,
 
 static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
                         MYSQL_PSM_ROUTINE *handle, const LEX_CSTRING &code,
-                        sp_head *sp)
+                        sp_head *sp, const st_mysql_psm_param *params,
+                        int count)
 {
-  int count;
-  st_mysql_psm_param *params= psm_routine_params(thd, sp, &count);
-  if (!params)
-    return true;
   if (!descriptor->compile(thd, handle, code.str, code.length, params, count))
     return false;
   if (!thd->is_error())
     my_error(ER_CANT_INITIALIZE_UDF, MYF(0), sp->m_name.str,
              "the code after AS does not compile");
   return true;
+}
+
+
+static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
+                        MYSQL_PSM_ROUTINE *handle, const LEX_CSTRING &code,
+                        sp_head *sp)
+{
+  int count;
+  st_mysql_psm_param *params= psm_routine_params(thd, sp, &count);
+  return !params ||
+         psm_compile(thd, descriptor, handle, code, sp, params, count);
+}
+
+
+/*
+  The key of a handle: the code or EXTERNAL NAME, then the mode, name and
+  type of each parameter, a zero byte after each part. On the statement's
+  MEM_ROOT.
+*/
+
+static bool psm_signature(THD *thd, const LEX_CSTRING &code,
+                          const st_mysql_psm_param *params, int count,
+                          LEX_CSTRING *to)
+{
+  size_t length= code.length + 1;
+  char *key;
+  for (int i= 0; i < count; i++)
+    length+= params[i].name_length + params[i].type_length + 3;
+  if (!(key= (char *) thd->alloc(length)))
+    return true;
+  to->str= key;
+  to->length= length;
+  memcpy(key, code.str, code.length);
+  key+= code.length;
+  *key++= 0;
+  for (int i= 0; i < count; i++)
+  {
+    *key++= (char) ('0' + params[i].mode);
+    memcpy(key, params[i].name, params[i].name_length);
+    key+= params[i].name_length;
+    *key++= 0;
+    memcpy(key, params[i].type, params[i].type_length);
+    key+= params[i].type_length;
+    *key++= 0;
+  }
+  return false;
 }
 
 
@@ -1097,6 +1140,8 @@ struct Psm_routine
   plugin_ref plugin;
   MYSQL_PSM_ROUTINE handle;
   LEX_CSTRING language, name;   // name: see psm_find_routine()
+  LEX_CSTRING signature;        // the code, then the parameters
+  Psm_routine *owner;           // whose handle this is, NULL for its own
   bool is_inline;
 
   const st_mysql_psmlanguage *descriptor() const
@@ -1112,37 +1157,42 @@ static bool same_text(const LEX_CSTRING &a, const LEX_CSTRING &b)
 
 /*
   Returns NULL after an error, which is not always set.
-  For code after AS, sp is the routine and name its code: the routine is
-  compiled, and it is known by its name and whole definition, so another
-  routine with the same code is compiled for its own parameters.
+  sp is the routine. code is its EXTERNAL NAME, or, for a routine with code
+  after AS (is_inline), the code, which is compiled.
+
+  A handle is for a signature: the code or EXTERNAL NAME with the
+  parameters find() and compile() get, their modes, names and types and
+  the type of the result. Routines with the same signature share a handle,
+  and two with the same EXTERNAL NAME or code but other parameters each
+  have their own. Making the parameter list takes time, so a routine is
+  found again by its db.name and whole definition, and the signature is
+  made at its first call in the statement only.
 */
 
 static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
-                                     const LEX_CSTRING &code,
-                                     sp_head *sp= NULL)
+                                     const LEX_CSTRING &code, sp_head *sp,
+                                     bool is_inline)
 {
   Psm_routine *routine;
-  char *language_copy, *name_copy;
-  LEX_CSTRING name= code;
+  char *language_copy, *name_copy, *signature_copy, *key;
+  LEX_CSTRING name, signature;
+  const st_mysql_psm_param *params;
+  int count;
   DBUG_ENTER("psm_find_routine");
 
-  if (sp)
-  {
-    char *key;
-    name.length= sp->m_db.length + sp->m_name.length + sp->m_defstr.length + 2;
-    if (!(key= (char *) thd->alloc(name.length)))
-      DBUG_RETURN(NULL);
-    name.str= key;
-    key= strnmov(key, sp->m_db.str, sp->m_db.length);
-    *key++= '.';
-    key= strnmov(key, sp->m_name.str, sp->m_name.length);
-    *key++= 0;
-    memcpy(key, sp->m_defstr.str, sp->m_defstr.length);
-  }
+  name.length= sp->m_db.length + sp->m_name.length + sp->m_defstr.length + 2;
+  if (!(key= (char *) thd->alloc(name.length)))
+    DBUG_RETURN(NULL);
+  name.str= key;
+  key= strnmov(key, sp->m_db.str, sp->m_db.length);
+  *key++= '.';
+  key= strnmov(key, sp->m_name.str, sp->m_name.length);
+  *key++= 0;
+  memcpy(key, sp->m_defstr.str, sp->m_defstr.length);
 
   for (routine= thd->psm_routines; routine; routine= routine->next)
   {
-    if (routine->is_inline == (sp != NULL) &&
+    if (routine->is_inline == is_inline &&
         same_text(routine->name, name) &&
         same_text(routine->language, language))
     {
@@ -1151,11 +1201,17 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
     }
   }
 
-  if (!my_multi_malloc(PSI_INSTRUMENT_ME, MYF(MY_WME | MY_THREAD_SPECIFIC),
+  /* The statement's MEM_ROOT can be that of a call, which ends earlier */
+  if (!(params= psm_routine_params(thd, sp, &count)) ||
+      psm_signature(thd, code, params, count, &signature) ||
+      !my_multi_malloc(PSI_INSTRUMENT_ME, MYF(MY_WME | MY_THREAD_SPECIFIC),
                        &routine, sizeof(*routine),
                        &language_copy, language.length + 1,
-                       &name_copy, name.length + 1, NullS))
+                       &name_copy, name.length + 1,
+                       &signature_copy, signature.length, NullS))
     DBUG_RETURN(NULL);
+  memcpy(signature_copy, signature.str, signature.length);
+  routine->signature= { signature_copy, signature.length };
   memcpy(language_copy, language.str, language.length);
   language_copy[language.length]= 0;
   memcpy(name_copy, name.str, name.length);
@@ -1163,7 +1219,8 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
   routine->language= { language_copy, language.length };
   routine->name= { name_copy, name.length };
   routine->handle= NULL;
-  routine->is_inline= sp != NULL;
+  routine->owner= NULL;
+  routine->is_inline= is_inline;
 
   if (!(routine->plugin= lock_language(NULL, &language)))
     goto err;
@@ -1174,10 +1231,26 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
     goto err_unlock;
   }
   thd->psm_call->set_descriptor(routine->descriptor());
-  if (sp ? psm_compile(thd, routine->descriptor(), &routine->handle, code, sp)
-         : routine->descriptor()->find(thd, &routine->handle, name.str,
-                                       name.length))
-    goto err_unlock;
+  {
+    for (Psm_routine *other= thd->psm_routines; other; other= other->next)
+    {
+      if (!other->owner && other->is_inline == is_inline &&
+          same_text(other->signature, routine->signature) &&
+          same_text(other->language, language))
+      {
+        routine->owner= other;
+        routine->handle= other->handle;
+        break;
+      }
+    }
+    if (!routine->owner &&
+        (is_inline ? psm_compile(thd, routine->descriptor(),
+                                 &routine->handle, code, sp, params, count)
+                   : routine->descriptor()->find(thd, &routine->handle,
+                                                 code.str, code.length,
+                                                 params, count)))
+      goto err_unlock;
+  }
 
   routine->next= thd->psm_routines;
   thd->psm_routines= routine;
@@ -1199,7 +1272,8 @@ void psm_release_routines(THD *thd)
   while (Psm_routine *routine= thd->psm_routines)
   {
     thd->psm_routines= routine->next;
-    routine->descriptor()->release(thd, routine->handle);
+    if (!routine->owner)
+      routine->descriptor()->release(thd, routine->handle);
     plugin_unlock(NULL, routine->plugin);
     my_free(routine);
   }
@@ -2254,8 +2328,7 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
     else
     {
       Psm_routine *routine= psm_find_routine(thd, m_language, m_name,
-                                             m_inline ? thd->spcont->m_sp
-                                                      : NULL);
+                                             thd->spcont->m_sp, m_inline);
       error= !routine ||
              routine->descriptor()->execute(routine->handle, &context);
     }
