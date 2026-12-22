@@ -37,6 +37,12 @@ reap;
 SELECT test.f_answer();
 disconnect con1;
 connection default;
+# The server ends con1's session after the disconnect returns: until it
+# has, its fence process may still be there for the next call to have,
+# without asking the leader
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.processlist
+  WHERE id = $id;
+--source include/wait_condition.inc
 
 --echo # A leader which doesn't answer: a new process can't be had, and
 --echo # max_statement_time ends the statement
