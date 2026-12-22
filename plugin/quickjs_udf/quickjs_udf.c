@@ -507,10 +507,10 @@ static void append(char **pos, const char *text, size_t length)
 /*
   The code is the body of an async function, called by one which has the
   parameters as its own and returns the result with the OUT and INOUT
-  values:
+  values, each awaited, so a promise in one is resolved as the result is:
 
     (async function (a, b, c) { return [await (async function () {BODY
-    })(), b, c]; })
+    })(), await b, await c]; })
 
   all of the head on the code's first line.
 */
@@ -557,7 +557,7 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
       continue;
     }
     routine->param_count= i + 1;
-    length+= 2 * (params[i].name_length + 2);
+    length+= 2 * (params[i].name_length + 2) + sizeof(" await") - 1;
   }
 
   enter(session, session->context, &outer);
@@ -590,7 +590,7 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
         params[i].mode != MYSQL_PSM_PARAM_INOUT)
       continue;
     routine->out_params[routine->out_count++]= i;
-    append(&pos, ", ", 2);
+    append(&pos, ", await ", 8);
     append(&pos, params[i].name, params[i].name_length);
   }
   append(&pos, tail2, sizeof(tail2) - 1);

@@ -134,6 +134,10 @@ $$;
   assigning it, and a function returns its result. `await` works, and
   promises the code leaves running are run to their end before the call
   returns.
+- A promise (or any thenable) that the code returns, or sets into an `OUT`
+  or `INOUT` parameter, is resolved before it is stored: its value is
+  stored, its rejection is thrown, and one that never settles fails the
+  call with "the code waits for a promise which is never settled".
 - A parameter's name must be a JavaScript name, and not `mariadb` or
   `console`, which are the API's.
 - The code is compiled at `CREATE`: a syntax error fails it with

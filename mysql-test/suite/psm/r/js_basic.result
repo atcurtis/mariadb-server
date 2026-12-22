@@ -38,6 +38,45 @@ CREATE FUNCTION js_never() RETURNS INT LANGUAGE JAVASCRIPT
 AS $$ await new Promise(() => {}); return 1; $$;
 SELECT js_never();
 ERROR HY000: JavaScript: the code waits for a promise which is never settled
+# A promise returned, or set into an OUT or INOUT parameter, is
+# resolved: its value, its rejection thrown, or an error when it never
+# settles; a thenable as a promise
+CREATE FUNCTION js_p1() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return Promise.resolve(1).then(x => x + 1).then(x => x * 3); $$;
+CREATE FUNCTION js_p2() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return { then(ok) { ok(9); } }; $$;
+CREATE FUNCTION js_p3() RETURNS JSON NO SQL LANGUAGE JAVASCRIPT
+AS $$ return Promise.resolve({k: [1]}); $$;
+CREATE FUNCTION js_p4() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return new Promise(() => {}); $$;
+CREATE FUNCTION js_p5() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return Promise.reject(new SqlError('45000', 'rejected')); $$;
+CREATE PROCEDURE js_p6(OUT a INT, INOUT b TEXT, OUT c INT) NO SQL
+LANGUAGE JAVASCRIPT
+AS $$ a = Promise.resolve(4); b = new Promise(r => r(b + '!')); c = 7; $$;
+CREATE PROCEDURE js_p7(OUT a INT) NO SQL LANGUAGE JAVASCRIPT
+AS $$ a = Promise.reject(new SqlError('45000', 'out rejected')); $$;
+SELECT js_p1(), js_p2(), js_p3();
+js_p1()	js_p2()	js_p3()
+6	9	{"k":[1]}
+SELECT js_p4();
+ERROR HY000: JavaScript: the code waits for a promise which is never settled
+SELECT js_p5();
+ERROR 45000: rejected
+SET @b = 'x';
+CALL js_p6(@a, @b, @c);
+SELECT @a, @b, @c;
+@a	@b	@c
+4	x!	7
+CALL js_p7(@a);
+ERROR 45000: out rejected
+DROP FUNCTION js_p1;
+DROP FUNCTION js_p2;
+DROP FUNCTION js_p3;
+DROP FUNCTION js_p4;
+DROP FUNCTION js_p5;
+DROP PROCEDURE js_p6;
+DROP PROCEDURE js_p7;
 # Errors at CREATE: syntax, with the line in the code, and names
 CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$
 let a = 1;

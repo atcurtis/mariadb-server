@@ -34,6 +34,42 @@ AS $$ await new Promise(() => {}); return 1; $$;
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 SELECT js_never();
 
+--echo # A promise returned, or set into an OUT or INOUT parameter, is
+--echo # resolved: its value, its rejection thrown, or an error when it never
+--echo # settles; a thenable as a promise
+CREATE FUNCTION js_p1() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return Promise.resolve(1).then(x => x + 1).then(x => x * 3); $$;
+CREATE FUNCTION js_p2() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return { then(ok) { ok(9); } }; $$;
+CREATE FUNCTION js_p3() RETURNS JSON NO SQL LANGUAGE JAVASCRIPT
+AS $$ return Promise.resolve({k: [1]}); $$;
+CREATE FUNCTION js_p4() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return new Promise(() => {}); $$;
+CREATE FUNCTION js_p5() RETURNS INT NO SQL LANGUAGE JAVASCRIPT
+AS $$ return Promise.reject(new SqlError('45000', 'rejected')); $$;
+CREATE PROCEDURE js_p6(OUT a INT, INOUT b TEXT, OUT c INT) NO SQL
+  LANGUAGE JAVASCRIPT
+AS $$ a = Promise.resolve(4); b = new Promise(r => r(b + '!')); c = 7; $$;
+CREATE PROCEDURE js_p7(OUT a INT) NO SQL LANGUAGE JAVASCRIPT
+AS $$ a = Promise.reject(new SqlError('45000', 'out rejected')); $$;
+SELECT js_p1(), js_p2(), js_p3();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_p4();
+--error ER_SIGNAL_EXCEPTION
+SELECT js_p5();
+SET @b = 'x';
+CALL js_p6(@a, @b, @c);
+SELECT @a, @b, @c;
+--error ER_SIGNAL_EXCEPTION
+CALL js_p7(@a);
+DROP FUNCTION js_p1;
+DROP FUNCTION js_p2;
+DROP FUNCTION js_p3;
+DROP FUNCTION js_p4;
+DROP FUNCTION js_p5;
+DROP PROCEDURE js_p6;
+DROP PROCEDURE js_p7;
+
 --echo # Errors at CREATE: syntax, with the line in the code, and names
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 CREATE FUNCTION js_bad() RETURNS INT LANGUAGE JAVASCRIPT AS $$
