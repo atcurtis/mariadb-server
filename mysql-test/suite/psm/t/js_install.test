@@ -1,0 +1,32 @@
+--source include/not_embedded.inc
+if (!$PSM_QUICKJS_SO)
+{
+  --skip Needs the psm_quickjs plugin
+}
+
+--echo #
+--echo # Install and uninstall QuickJS, the JavaScript language, also while
+--echo # another session still has its runtime
+--echo #
+
+--disable_ps2_protocol
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.PLUGINS
+  WHERE PLUGIN_NAME= 'QuickJS';
+let $i= 3;
+while ($i)
+{
+  --replace_regex /\.dll/.so/
+  eval INSTALL PLUGIN QuickJS SONAME '$PSM_QUICKJS_SO';
+  CREATE FUNCTION js_one() RETURNS INT LANGUAGE JavaScript AS $$ return 1 $$;
+  SELECT js_one();
+  connect (con1,localhost,root);
+  SELECT js_one();
+  connection default;
+  DROP FUNCTION js_one;
+  UNINSTALL PLUGIN QuickJS;
+  disconnect con1;
+  change_user root,,test;
+  --source include/wait_condition.inc
+  dec $i;
+}
+--enable_ps2_protocol

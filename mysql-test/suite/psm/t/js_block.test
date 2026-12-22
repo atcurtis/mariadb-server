@@ -1,0 +1,31 @@
+--source include/have_psmjavascript_plugin.inc
+
+--echo #
+--echo # Blocks in JavaScript
+--echo #
+
+--echo # A block with parameters, its rows for the client
+BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = 41, t TEXT = 'v') AS $$
+  session.runSql('SELECT ? AS r', [t + (n + 1)], { passResultToClient: true });
+$$ END;
+
+--echo # Prepared, a block is compiled once, and its globalThis lasts as long
+--echo # as the prepared statement
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = ?) AS $$
+  globalThis.c = (globalThis.c || 0) + 1;
+  session.runSql("SELECT ? AS n, ? AS c", [n, globalThis.c],
+                 { passResultToClient: true });
+$$ END';
+EXECUTE s USING 1;
+EXECUTE s USING 2;
+DEALLOCATE PREPARE s;
+
+--echo # A block's error
+--error ER_SIGNAL_EXCEPTION
+BEGIN NOT ATOMIC LANGUAGE JavaScript AS $$
+  throw new SqlError('45000', 'from a block');
+$$ END;
+
+--echo # A block which does not compile
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+BEGIN NOT ATOMIC LANGUAGE JavaScript AS $$ return ( $$ END;

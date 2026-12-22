@@ -1,0 +1,52 @@
+#
+# Install and uninstall QuickJS, the JavaScript language, also while
+# another session still has its runtime
+#
+INSTALL PLUGIN QuickJS SONAME 'psm_quickjs.so';
+CREATE FUNCTION js_one() RETURNS INT LANGUAGE JavaScript AS $$ return 1 $$;
+SELECT js_one();
+js_one()
+1
+connect  con1,localhost,root;
+SELECT js_one();
+js_one()
+1
+connection default;
+DROP FUNCTION js_one;
+UNINSTALL PLUGIN QuickJS;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+disconnect con1;
+change_user root,,test;
+INSTALL PLUGIN QuickJS SONAME 'psm_quickjs.so';
+CREATE FUNCTION js_one() RETURNS INT LANGUAGE JavaScript AS $$ return 1 $$;
+SELECT js_one();
+js_one()
+1
+connect  con1,localhost,root;
+SELECT js_one();
+js_one()
+1
+connection default;
+DROP FUNCTION js_one;
+UNINSTALL PLUGIN QuickJS;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+disconnect con1;
+change_user root,,test;
+INSTALL PLUGIN QuickJS SONAME 'psm_quickjs.so';
+CREATE FUNCTION js_one() RETURNS INT LANGUAGE JavaScript AS $$ return 1 $$;
+SELECT js_one();
+js_one()
+1
+connect  con1,localhost,root;
+SELECT js_one();
+js_one()
+1
+connection default;
+DROP FUNCTION js_one;
+UNINSTALL PLUGIN QuickJS;
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+disconnect con1;
+change_user root,,test;

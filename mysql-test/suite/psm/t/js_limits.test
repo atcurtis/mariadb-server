@@ -1,0 +1,137 @@
+--source include/have_psmjavascript_plugin.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # The limits of a session: memory, stack, KILL and time
+--echo #
+
+CREATE FUNCTION js_pow(a INT, b INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ return Math.pow(a, b); $$;
+CREATE FUNCTION js_big(n INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ return 'x'.repeat(n).length; $$;
+CREATE FUNCTION js_deep(n INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ function f(i) { return i ? f(i - 1) + 1 : 0; } return f(n); $$;
+CREATE PROCEDURE js_endless() LANGUAGE JAVASCRIPT AS $$ for (;;) ; $$;
+CREATE FUNCTION js_catch(n INT) RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
+  try { for (;;) ; } catch (e) { return 'caught'; }
+$$;
+
+SELECT @@quickjs_memory_limit, @@quickjs_stack_size;
+
+--echo # Memory
+SELECT js_big(1000000);
+SET quickjs_memory_limit= 1048576;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_big(10000000);
+SELECT js_pow(2, 3);
+SET quickjs_memory_limit= 0;
+SELECT js_big(10000000);
+SET quickjs_memory_limit= DEFAULT;
+
+--echo # Stack
+SELECT js_deep(100);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_deep(100000000);
+SET quickjs_stack_size= 16384;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT js_deep(1000);
+SET quickjs_stack_size= DEFAULT;
+SELECT js_deep(100);
+
+--echo # KILL QUERY, which the code can not catch
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+send CALL js_endless();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%endless%';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+SELECT js_pow(2, 3);
+send SELECT js_catch(1);
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%js_catch%';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+
+--echo # KILL of the connection
+send CALL js_endless();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE '%endless%';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL $id;
+disconnect con1;
+--source include/wait_until_count_sessions.inc
+
+--echo # max_statement_time
+--error ER_STATEMENT_TIMEOUT
+SET STATEMENT max_statement_time= 0.5 FOR CALL js_endless();
+SELECT js_pow(2, 3);
+
+--echo # A JavaScript procedure which CALLs itself through SQL: the inner call
+--echo # runs in the same context, with the same globals, and a connection of
+--echo # its own
+CREATE PROCEDURE js_again(n INT, OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  globalThis.calls = (globalThis.calls || 0) + 1;
+  if (n === 0) {
+    r = 'end';
+  } else {
+    session.sql(`CALL js_again(${n - 1}, @inner)`).execute();
+    r = n + '>' + session.sql('SELECT @inner').execute().fetchOne()[0] +
+        '/' + globalThis.calls;
+  }
+$$;
+--error ER_SP_RECURSION_LIMIT
+CALL js_again(3, @r);
+SET max_sp_recursion_depth= 5;
+CALL js_again(3, @r);
+SET max_sp_recursion_depth= DEFAULT;
+SELECT @r;
+--echo # A call reached through SQL while its caller has promises waiting
+--echo # fails: the promises of one routine are never run by another
+CREATE FUNCTION js_inner() RETURNS INT NO SQL LANGUAGE JAVASCRIPT AS $$
+  return 1;
+$$;
+CREATE PROCEDURE js_pending(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  Promise.resolve().then(() => { globalThis.ran = 1; });
+  try { session.sql('SELECT js_inner()').execute(); r = 'ran'; }
+  catch (e) { r = e.code + ': ' + e.message; }
+$$;
+CALL js_pending(@r);
+SELECT @r;
+--echo # Without promises waiting, the same call runs
+CREATE PROCEDURE js_no_pending(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  await Promise.resolve();
+  r = String(session.sql('SELECT js_inner()').execute().fetchOne()[0]);
+$$;
+CALL js_no_pending(@r);
+SELECT @r;
+--echo # FinalizationRegistry is not there: its callbacks would run in
+--echo # whichever routine collects the garbage
+CREATE FUNCTION js_no_registry() RETURNS TEXT NO SQL LANGUAGE JAVASCRIPT AS $$
+  return typeof FinalizationRegistry;
+$$;
+SELECT js_no_registry();
+DROP FUNCTION js_no_registry;
+DROP PROCEDURE js_pending;
+DROP PROCEDURE js_no_pending;
+DROP FUNCTION js_inner;
+
+DROP PROCEDURE js_again;
+
+DROP FUNCTION js_pow;
+DROP FUNCTION js_big;
+DROP FUNCTION js_deep;
+DROP PROCEDURE js_endless;
+DROP FUNCTION js_catch;

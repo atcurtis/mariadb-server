@@ -1,0 +1,222 @@
+#
+# JavaScript values of the SQL types, both ways
+#
+# Integers: a Number when it is safe, else a String
+CREATE FUNCTION ty_tiny(v TINYINT) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_int(v INT) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_big(v BIGINT) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_ubig(v BIGINT UNSIGNED) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_uint(v INT UNSIGNED) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+SELECT ty_tiny(0), ty_tiny(-1), ty_int(-1), ty_uint(4294967295);
+ty_tiny(0)	ty_tiny(-1)	ty_int(-1)	ty_uint(4294967295)
+number:0	number:-1	number:-1	number:4294967295
+SELECT ty_big(9007199254740991), ty_big(9007199254740992), ty_big(-9007199254740992);
+ty_big(9007199254740991)	ty_big(9007199254740992)	ty_big(-9007199254740992)
+number:9007199254740991	string:9007199254740992	string:-9007199254740992
+SELECT ty_ubig(18446744073709551615), ty_ubig(9007199254740991);
+ty_ubig(18446744073709551615)	ty_ubig(9007199254740991)
+string:18446744073709551615	number:9007199254740991
+CREATE FUNCTION id_big(v BIGINT) RETURNS BIGINT LANGUAGE JAVASCRIPT AS $$ return v $$;
+CREATE FUNCTION id_ubig(v BIGINT UNSIGNED) RETURNS BIGINT UNSIGNED
+LANGUAGE JAVASCRIPT AS $$ return v $$;
+SELECT id_big(-1), id_big(9007199254740993), id_ubig(18446744073709551615);
+id_big(-1)	id_big(9007199254740993)	id_ubig(18446744073709551615)
+-1	9007199254740993	18446744073709551615
+CREATE FUNCTION js_ubig() RETURNS BIGINT UNSIGNED LANGUAGE JAVASCRIPT
+AS $$ return 18446744073709551615n $$;
+CREATE FUNCTION js_round() RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 2.5 $$;
+CREATE FUNCTION js_round2() RETURNS INT LANGUAGE JAVASCRIPT AS $$ return -2.5 $$;
+CREATE FUNCTION js_bool() RETURNS INT LANGUAGE JAVASCRIPT AS $$ return true $$;
+SELECT js_ubig(), js_round(), js_round2(), js_bool();
+js_ubig()	js_round()	js_round2()	js_bool()
+18446744073709551615	3	-2	1
+# Floating point and DECIMAL, which is a String
+CREATE FUNCTION ty_double(v DOUBLE) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_dec(v DECIMAL(30,10)) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION id_dec(v DECIMAL(30,10)) RETURNS DECIMAL(30,10)
+LANGUAGE JAVASCRIPT AS $$ return v $$;
+CREATE FUNCTION js_dec() RETURNS DECIMAL(10,2) LANGUAGE JAVASCRIPT
+AS $$ return 1.5 $$;
+SELECT ty_double(1.5), ty_dec(1.5), id_dec(12345678901234567890.0123456789), js_dec();
+ty_double(1.5)	ty_dec(1.5)	id_dec(12345678901234567890.0123456789)	js_dec()
+number:1.5	string:1.5000000000	12345678901234567890.0123456789	1.50
+# Text in any character set
+CREATE FUNCTION ty_text(v VARCHAR(20)) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION js_len(v VARCHAR(20)) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ return v.length $$;
+CREATE FUNCTION id_text(v VARCHAR(20)) RETURNS VARCHAR(20)
+LANGUAGE JAVASCRIPT AS $$ return v + "!" $$;
+CREATE FUNCTION id_latin1(v VARCHAR(20) CHARACTER SET latin1)
+RETURNS VARCHAR(20) CHARACTER SET latin1 LANGUAGE JAVASCRIPT
+AS $$ return v + "\u00e9" $$;
+# (the view protocol makes its view on a latin1 connection)
+SET NAMES utf8mb4;
+SELECT ty_text('héllo ✓'), js_len('héllo ✓'), id_text('héllo ✓');
+ty_text('héllo ✓')	js_len('héllo ✓')	id_text('héllo ✓')
+string:héllo ✓	7	héllo ✓!
+SET NAMES latin1;
+SELECT HEX(id_text(_latin1 0xE9)), js_len(_latin1 0xE9), HEX(id_latin1(_latin1 0xE9));
+HEX(id_text(_latin1 0xE9))	js_len(_latin1 0xE9)	HEX(id_latin1(_latin1 0xE9))
+C3A921	1	E9E9
+SET NAMES utf8mb4;
+# Bytes: a Uint8Array
+CREATE FUNCTION ty_blob(v BLOB) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_bin(v VARBINARY(10)) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION id_blob(v BLOB) RETURNS BLOB LANGUAGE JAVASCRIPT AS $$ return v $$;
+CREATE FUNCTION js_bytes() RETURNS VARBINARY(10) LANGUAGE JAVASCRIPT
+AS $$ return new Uint8Array([0, 1, 255]) $$;
+SELECT ty_blob(x'00ff'), ty_bin(x'41'), HEX(id_blob(x'00ff10')), HEX(js_bytes());
+ty_blob(x'00ff')	ty_bin(x'41')	HEX(id_blob(x'00ff10'))	HEX(js_bytes())
+Uint8Array:2:0,255	Uint8Array:1:65	00FF10	0001FF
+# Dates and times: a Date at that instant in the session's time zone
+CREATE FUNCTION ty_date(v DATE) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_dt(v DATETIME(3)) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_ts(v TIMESTAMP) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_time(v TIME) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_year(v YEAR) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION id_dt(v DATETIME(3)) RETURNS DATETIME(3) LANGUAGE JAVASCRIPT
+AS $$ return v $$;
+CREATE FUNCTION js_epoch() RETURNS TIMESTAMP LANGUAGE JAVASCRIPT
+AS $$ return new Date(86400000) $$;
+CREATE FUNCTION id_time(v TIME) RETURNS TIME LANGUAGE JAVASCRIPT AS $$ return v $$;
+SET time_zone= '+00:00';
+SELECT ty_date('2026-12-21'), ty_dt('2026-12-21 10:20:30.456'), ty_ts('1970-01-02 00:00:00');
+ty_date('2026-12-21')	ty_dt('2026-12-21 10:20:30.456')	ty_ts('1970-01-02 00:00:00')
+Date:1797811200000	Date:1797848430456	Date:86400000
+SELECT id_dt('2026-12-21 10:20:30.456'), js_epoch();
+id_dt('2026-12-21 10:20:30.456')	js_epoch()
+2026-12-21 10:20:30.456	1970-01-02 00:00:00
+SET time_zone= '+05:30';
+SELECT ty_date('2026-12-21'), ty_dt('2026-12-21 10:20:30.456'), ty_ts('1970-01-02 05:30:00');
+ty_date('2026-12-21')	ty_dt('2026-12-21 10:20:30.456')	ty_ts('1970-01-02 05:30:00')
+Date:1797791400000	Date:1797828630456	Date:86400000
+SELECT id_dt('2026-12-21 10:20:30.456'), js_epoch();
+id_dt('2026-12-21 10:20:30.456')	js_epoch()
+2026-12-21 10:20:30.456	1970-01-02 05:30:00
+SET time_zone= DEFAULT;
+SELECT ty_time('12:34:56'), id_time('-01:02:03'), ty_year(2026);
+ty_time('12:34:56')	id_time('-01:02:03')	ty_year(2026)
+string:12:34:56	-01:02:03	number:2026
+# JSON: what JSON.parse() gives, and back with JSON.stringify()
+CREATE FUNCTION ty_json(v JSON) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION id_json(v JSON) RETURNS JSON LANGUAGE JAVASCRIPT AS $$ return v $$;
+CREATE FUNCTION js_json() RETURNS JSON LANGUAGE JAVASCRIPT
+AS $$ return { a: [1, "x"], b: null } $$;
+SELECT ty_json('{"a":[1,2]}'), id_json('{"a":[1,2]}'), id_json('"s"'), js_json();
+ty_json('{"a":[1,2]}')	id_json('{"a":[1,2]}')	id_json('"s"')	js_json()
+Object:{"a":[1,2]}	{"a":[1,2]}	"s"	{"a":[1,"x"],"b":null}
+# SET: a Set, and back from a Set or a String; ENUM: a String
+CREATE FUNCTION ty_set(v SET('a','b','c')) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION ty_enum(v ENUM('x','y')) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION js_set() RETURNS SET('a','b','c') LANGUAGE JAVASCRIPT
+AS $$ return new Set(["b"]) $$;
+CREATE FUNCTION js_set2() RETURNS SET('a','b','c') LANGUAGE JAVASCRIPT
+AS $$ return "a,c" $$;
+SELECT ty_set('a,c'), ty_set(''), ty_enum('y'), js_set(), js_set2();
+ty_set('a,c')	ty_set('')	ty_enum('y')	js_set()	js_set2()
+Set:2:a|c	Set:0:	string:y	b	a,c
+# BIT: a Number up to 2^53-1, a BigInt above
+CREATE FUNCTION ty_bit(v BIT(64)) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION id_bit(v BIT(64)) RETURNS BIT(64) LANGUAGE JAVASCRIPT AS $$ return v $$;
+SELECT ty_bit(b'101') AS small,
+ty_bit(b'1000000000000000000000000000000000000000000000000000000000000001') AS big;
+small	big
+number:5	bigint:9223372036854775809
+SELECT HEX(id_bit(b'1000000000000000000000000000000000000000000000000000000000000001'))
+AS back;
+back
+8000000000000001
+# VECTOR: bytes, as the interface reports it
+CREATE FUNCTION ty_vec(v VECTOR(3)) RETURNS TEXT LANGUAGE JAVASCRIPT AS 'return v === null ? "null" : typeof v !== "object" ? typeof v + ":" + String(v) : v instanceof Set ? "Set:" + v.size + ":" + [...v].join("|") : v instanceof Date ? "Date:" + v.getTime() : v instanceof Uint8Array ? "Uint8Array:" + v.length + ":" + [...v].join(",") : v.constructor.name + ":" + JSON.stringify(v)';
+CREATE FUNCTION id_vec(v VECTOR(3)) RETURNS VECTOR(3) LANGUAGE JAVASCRIPT
+AS $$ return v $$;
+SELECT ty_vec(VEC_FromText('[1,2,3]')), VEC_ToText(id_vec(VEC_FromText('[1,2,3]')));
+ty_vec(VEC_FromText('[1,2,3]'))	VEC_ToText(id_vec(VEC_FromText('[1,2,3]')))
+Uint8Array:12:0,0,128,63,0,0,0,64,0,0,64,64	[1,2,3]
+# NULL is null for every type
+SELECT ty_int(NULL), ty_ubig(NULL), ty_double(NULL), ty_dec(NULL), ty_text(NULL),
+ty_blob(NULL), ty_dt(NULL), ty_time(NULL), ty_json(NULL), ty_set(NULL), ty_bit(NULL),
+ty_vec(NULL), id_dt(NULL), id_json(NULL);
+ty_int(NULL)	ty_ubig(NULL)	ty_double(NULL)	ty_dec(NULL)	ty_text(NULL)	ty_blob(NULL)	ty_dt(NULL)	ty_time(NULL)	ty_json(NULL)	ty_set(NULL)	ty_bit(NULL)	ty_vec(NULL)	id_dt(NULL)	id_json(NULL)
+null	null	null	null	null	null	null	null	null	null	null	null	NULL	NULL
+# A zero date is null
+SET sql_mode= '';
+SELECT ty_date('0000-00-00');
+ty_date('0000-00-00')
+null
+SET sql_mode= DEFAULT;
+# Values which do not fit their type
+CREATE FUNCTION js_nan() RETURNS INT LANGUAGE JAVASCRIPT AS $$ return NaN $$;
+CREATE FUNCTION js_inf() RETURNS DOUBLE LANGUAGE JAVASCRIPT AS $$ return Infinity $$;
+CREATE FUNCTION js_obj() RETURNS INT LANGUAGE JAVASCRIPT AS $$ return {} $$;
+CREATE FUNCTION js_bigjson() RETURNS JSON LANGUAGE JAVASCRIPT AS $$ return 1n $$;
+CREATE FUNCTION js_datejson() RETURNS JSON LANGUAGE JAVASCRIPT
+AS $$ return { d: new Date(0) } $$;
+SELECT js_nan();
+ERROR HY000: JavaScript: RangeError: NaN can not be stored in an integer type
+SELECT js_inf();
+ERROR HY000: JavaScript: RangeError: Infinity can not be stored in a number type
+SELECT js_obj();
+ERROR HY000: JavaScript: TypeError: an object can not be stored in an integer type
+SELECT js_bigjson();
+ERROR HY000: JavaScript: TypeError: Do not know how to serialize a BigInt
+SELECT js_datejson();
+ERROR HY000: JavaScript: TypeError: a Date can not be stored as JSON
+# OUT parameters are stored by their type too
+CREATE PROCEDURE js_outs(OUT a JSON, OUT b DATETIME, OUT c BIGINT UNSIGNED)
+LANGUAGE JAVASCRIPT
+AS $$ a = [1]; b = new Date(Date.UTC(2026, 0, 2, 3, 4, 5)); c = 2n ** 64n - 1n; $$;
+SET time_zone= '+00:00';
+CALL js_outs(@a, @b, @c);
+SELECT @a, @b, @c;
+@a	@b	@c
+[1]	2026-01-02 03:04:05	18446744073709551615
+SET time_zone= DEFAULT;
+DROP FUNCTION ty_tiny;
+DROP FUNCTION ty_int;
+DROP FUNCTION ty_big;
+DROP FUNCTION ty_ubig;
+DROP FUNCTION ty_uint;
+DROP FUNCTION id_big;
+DROP FUNCTION id_ubig;
+DROP FUNCTION js_ubig;
+DROP FUNCTION js_round;
+DROP FUNCTION js_round2;
+DROP FUNCTION js_bool;
+DROP FUNCTION ty_double;
+DROP FUNCTION ty_dec;
+DROP FUNCTION id_dec;
+DROP FUNCTION js_dec;
+DROP FUNCTION ty_text;
+DROP FUNCTION js_len;
+DROP FUNCTION id_text;
+DROP FUNCTION id_latin1;
+DROP FUNCTION ty_blob;
+DROP FUNCTION ty_bin;
+DROP FUNCTION id_blob;
+DROP FUNCTION js_bytes;
+DROP FUNCTION ty_date;
+DROP FUNCTION ty_dt;
+DROP FUNCTION ty_ts;
+DROP FUNCTION ty_time;
+DROP FUNCTION ty_year;
+DROP FUNCTION id_dt;
+DROP FUNCTION js_epoch;
+DROP FUNCTION id_time;
+DROP FUNCTION ty_json;
+DROP FUNCTION id_json;
+DROP FUNCTION js_json;
+DROP FUNCTION ty_set;
+DROP FUNCTION ty_enum;
+DROP FUNCTION js_set;
+DROP FUNCTION js_set2;
+DROP FUNCTION ty_bit;
+DROP FUNCTION id_bit;
+DROP FUNCTION ty_vec;
+DROP FUNCTION id_vec;
+DROP FUNCTION js_nan;
+DROP FUNCTION js_inf;
+DROP FUNCTION js_obj;
+DROP FUNCTION js_bigjson;
+DROP FUNCTION js_datejson;
+DROP PROCEDURE js_outs;

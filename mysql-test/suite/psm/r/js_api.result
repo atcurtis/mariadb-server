@@ -1,0 +1,154 @@
+#
+# Schemas, tables, routines, transactions and session variables from
+# JavaScript
+#
+# Session variables are properties of the session
+SET @y = 'v';
+CREATE PROCEDURE js_vars(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+session.x = 5;
+const x = session.sql('SELECT @x').execute().fetchOne()[0];
+r = [x, session.y, session.none, typeof session.sql].join(',');
+$$;
+CALL js_vars(@r);
+SELECT @r, @x;
+@r	@x
+5,v,,function	5
+# The API can not be replaced
+CREATE PROCEDURE js_no_replace() LANGUAGE JAVASCRIPT AS $$
+session.sql = 1;
+$$;
+CALL js_no_replace();
+ERROR HY000: JavaScript: TypeError: proxy: cannot set property
+# Names quoted
+CREATE PROCEDURE js_quote(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+r = session.quoteName('a`b');
+$$;
+CALL js_quote(@r);
+SELECT @r;
+@r
+`a``b`
+# Schemas and tables
+CREATE DATABASE js_db;
+CREATE TABLE js_db.t (a INT);
+INSERT INTO js_db.t VALUES (1), (2), (3);
+CREATE VIEW js_db.v AS SELECT a FROM js_db.t;
+CREATE PROCEDURE js_schemas(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const db = session.getSchema('js_db');
+const t = db.getTable('t'), v = db.getTable('v'), m = db.getTable('m');
+r = [session.getDefaultSchema().getName(), db.getName(),
+db.getSchema() === db, db.getSession() === session,
+db.existsInDatabase(),
+session.getSchemas().map(s => s.getName()).includes('js_db'),
+db.getTables().map(t => t.getName()).join('+'),
+t.count(), t.isView(), v.isView(), t.existsInDatabase(),
+m.existsInDatabase(), t.getSchema().getName(),
+t.getSession() === session].join(',');
+try { m.count(); } catch (e) { r += ',' + e.code; }
+try { session.getSchema('js_none'); } catch (e) { r += ',' + e.code; }
+$$;
+CALL js_schemas(@r);
+SELECT @r;
+@r
+test,js_db,true,true,true,true,t+v,3,false,true,true,false,js_db,true,1146,1049
+# createSchema() and dropSchema()
+CREATE PROCEDURE js_create(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const s = session.createSchema('js_new');
+r = s.getName() + ',' + s.existsInDatabase();
+session.dropSchema('js_new');
+r += ',' + s.existsInDatabase();
+$$;
+CALL js_create(@r);
+SELECT @r;
+@r
+js_new,true,false
+# Routines
+CREATE FUNCTION js_pow(a INT, b INT) RETURNS INT NO SQL
+LANGUAGE JAVASCRIPT AS $$ return a ** b; $$;
+CREATE PROCEDURE js_out(OUT a INT, IN b INT, INOUT c TEXT)
+SET a = 42, c = CONCAT(c, '!');
+CREATE PROCEDURE js_routines(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const db = session.getDefaultSchema();
+const pow = db.getFunction('js_pow');
+const out = db.getProcedure('js_out');
+const a = mariadb.arg(), c = mariadb.arg('hi');
+out(a, 1, c);
+r = [pow(2, 3), a.val, c.val, Object.keys(a).join('+')].join(',');
+pow.close();
+try { pow(1, 1); } catch (e) { r += ',' + e.name; }
+try { pow.close(); } catch (e) { r += ',' + e.name; }
+$$;
+CALL js_routines(@r);
+SELECT @r;
+@r
+8,42,hi!,val,TypeError,TypeError
+# Transactions and savepoints
+CREATE TABLE t1 (a INT) ENGINE=InnoDB;
+CREATE PROCEDURE js_trx(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+session.startTransaction();
+session.runSql('INSERT INTO t1 VALUES (1)');
+session.rollback();
+const count = () => session.runSql('SELECT COUNT(*) FROM t1').fetchOne()[0];
+r = String(count());
+session.startTransaction();
+session.runSql('INSERT INTO t1 VALUES (2)');
+const sp = session.setSavepoint();
+session.runSql('INSERT INTO t1 VALUES (3)');
+session.rollbackTo(sp);
+session.setSavepoint('mine');
+session.releaseSavepoint('mine');
+session.commit();
+r += ',' + count() + ',' + /^js_savepoint_[0-9]+$/.test(sp);
+try { session.rollbackTo(''); } catch (e) { r += ',' + e.name; }
+r += ',' + session.autocommit();
+session.autocommit(0);
+r += ',' + session.autocommit();
+session.autocommit(1);
+$$;
+CALL js_trx(@r);
+SELECT @r, @@autocommit;
+@r	@@autocommit
+0,1,true,TypeError,1,0	1
+SELECT * FROM t1;
+a
+2
+# No COMMIT in a function
+CREATE FUNCTION js_commit() RETURNS INT CONTAINS SQL LANGUAGE JAVASCRIPT AS $$
+session.commit();
+return 1;
+$$;
+SELECT js_commit();
+ERROR HY000: Explicit or implicit commit is not allowed in stored function or trigger
+# mysql is mariadb, for code written for MySQL
+CREATE FUNCTION js_alias() RETURNS TEXT NO SQL LANGUAGE JAVASCRIPT AS $$
+return [mysql === mariadb, Object.isFrozen(mysql),
+new mysql.SQLError('45000', 'x') instanceof SqlError].join(',');
+$$;
+SELECT js_alias();
+js_alias()
+true,true,true
+DROP FUNCTION js_alias;
+# rand(), sleep(), uuid() and isUUID()
+CREATE PROCEDURE js_misc(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const x = mariadb.rand();
+r = [x >= 0 && x < 1, mariadb.sleep(0), mariadb.isUUID(mariadb.uuid()),
+mariadb.isUUID('{12345678-1234-1234-1234-123456789012}'),
+mariadb.isUUID('12345678123412341234123456789012'),
+mariadb.isUUID('x'), mariadb.isUUID(null)].join(',');
+$$;
+CALL js_misc(@r);
+SELECT @r;
+@r
+true,0,1,1,1,0,
+DROP PROCEDURE js_vars;
+DROP PROCEDURE js_no_replace;
+DROP PROCEDURE js_quote;
+DROP PROCEDURE js_schemas;
+DROP PROCEDURE js_create;
+DROP FUNCTION js_pow;
+DROP PROCEDURE js_out;
+DROP PROCEDURE js_routines;
+DROP PROCEDURE js_trx;
+DROP FUNCTION js_commit;
+DROP PROCEDURE js_misc;
+DROP TABLE t1;
+DROP DATABASE js_db;

@@ -1,0 +1,31 @@
+#
+# Blocks in JavaScript
+#
+# A block with parameters, its rows for the client
+BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = 41, t TEXT = 'v') AS $$
+session.runSql('SELECT ? AS r', [t + (n + 1)], { passResultToClient: true });
+$$ END;
+r
+v42
+# Prepared, a block is compiled once, and its globalThis lasts as long
+# as the prepared statement
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE JavaScript (n INT = ?) AS $$
+  globalThis.c = (globalThis.c || 0) + 1;
+  session.runSql("SELECT ? AS n, ? AS c", [n, globalThis.c],
+                 { passResultToClient: true });
+$$ END';
+EXECUTE s USING 1;
+n	c
+1	1
+EXECUTE s USING 2;
+n	c
+2	2
+DEALLOCATE PREPARE s;
+# A block's error
+BEGIN NOT ATOMIC LANGUAGE JavaScript AS $$
+throw new SqlError('45000', 'from a block');
+$$ END;
+ERROR 45000: from a block
+# A block which does not compile
+BEGIN NOT ATOMIC LANGUAGE JavaScript AS $$ return ( $$ END;
+ERROR HY000: JavaScript: SyntaxError: unexpected token in expression: '}' at the end of the code

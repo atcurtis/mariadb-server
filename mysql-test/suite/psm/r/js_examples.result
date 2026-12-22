@@ -1,0 +1,95 @@
+#
+# The kinds of example MySQL's manual gives for its JavaScript stored
+# programs, as MariaDB runs them: our own text, the SQL in MariaDB's
+# form. The examples which read the console back through mle_*
+# functions are here without that: their lines are in the error log.
+# An example which needs VECTOR arguments as Float32Array waits for
+# the type handling of VECTOR.
+#
+# A function of NO SQL, in WHERE and ORDER BY
+CREATE FUNCTION gcd(a INT, b INT) RETURNS INT NO SQL LANGUAGE JAVASCRIPT AS $$
+while (b !== 0)
+[a, b] = [b, a % b];
+return Math.abs(a);
+$$;
+SELECT gcd(75, 220), gcd(75, 225);
+gcd(75, 220)	gcd(75, 225)
+5	75
+CREATE TABLE pairs (x INT, y INT);
+INSERT INTO pairs VALUES (12, 70), (17, 3), (81, 9);
+SELECT x, y, gcd(x, y) AS g FROM pairs WHERE gcd(x, y) > 1 ORDER BY gcd(x, y);
+x	y	g
+12	70	2
+81	9	9
+# A DECIMAL argument becomes an INT before the call: 500.5 is 501
+SELECT gcd(500.3, 600), gcd(500.5, 600);
+gcd(500.3, 600)	gcd(500.5, 600)
+100	3
+# An OUT parameter set by assignment
+CREATE PROCEDURE d1(OUT res VARCHAR(25)) LANGUAGE JAVASCRIPT AS $$
+res = new Date().toString();
+$$;
+CALL d1(@today);
+ERROR 22001: Data too long for column 'res' at row 0
+DROP PROCEDURE d1;
+CREATE PROCEDURE d1(OUT res VARCHAR(50)) LANGUAGE JAVASCRIPT AS $$
+res = new Date().toString();
+$$;
+CALL d1(@today);
+SELECT @today REGEXP
+'^[A-Z][a-z]{2} [A-Z][a-z]{2} [0-9]{2} [0-9]{4} [0-9:]{8} GMT[-+][0-9]{4}'
+  AS looks_like_a_date;
+looks_like_a_date
+1
+# A JavaScript function in a trigger
+CREATE FUNCTION js_pow(x INT, y INT) RETURNS INT NO SQL
+LANGUAGE JAVASCRIPT AS $$ return Math.pow(x, y); $$;
+CREATE TABLE powers (n INT, square INT, cube INT);
+CREATE TRIGGER jst BEFORE INSERT ON powers FOR EACH ROW
+SET NEW.square = js_pow(NEW.n, 2), NEW.cube = js_pow(NEW.n, 3);
+INSERT INTO powers (n) VALUES (1), (2.49), (-3), (4.725);
+SELECT * FROM powers;
+n	square	cube
+1	1	1
+2	4	8
+-3	9	-27
+5	25	125
+# A vector inserted by SQL from JavaScript
+CREATE TABLE v1 (c1 VECTOR(3));
+CREATE PROCEDURE vxin(v TEXT) LANGUAGE JAVASCRIPT AS $$
+session.sql(`INSERT INTO v1 VALUES (VEC_FromText('${v}'))`).execute();
+$$;
+CALL vxin('[50, 100, 50]');
+CALL vxin('[100, 0, -50]');
+CALL vxin('[250, 350, 450]');
+SELECT HEX(c1) FROM v1;
+HEX(c1)
+000048420000C84200004842
+0000C84200000000000048C2
+00007A430000AF430000E143
+# Columns and rows of a result, into the console
+CREATE PROCEDURE vxout1() LANGUAGE JAVASCRIPT AS $$
+const res = session.sql('SELECT c1 FROM v1').execute();
+console.log('columns', res.getColumnNames());
+let row;
+while ((row = res.fetchOne()) !== undefined)
+console.log('row', row.toArray().map(v => Array.from(v)));
+$$;
+CREATE PROCEDURE vxout2() LANGUAGE JAVASCRIPT AS $$
+const res = session.sql('SELECT HEX(c1) AS h FROM v1').execute();
+for (const row of res.fetchAll())
+console.log('hex', row.h);
+$$;
+CALL vxout1();
+CALL vxout2();
+FOUND 1 /test.vxout1: columns \["c1"\]/ in mysqld.1.err
+FOUND 1 /test.vxout1: row \[\[0,0,72,66,0,0,200,66,0,0,72,66\]\]/ in mysqld.1.err
+FOUND 1 /test.vxout2: hex 00007A430000AF430000E143/ in mysqld.1.err
+DROP PROCEDURE vxout1;
+DROP PROCEDURE vxout2;
+DROP PROCEDURE vxin;
+DROP PROCEDURE d1;
+DROP TRIGGER jst;
+DROP FUNCTION js_pow;
+DROP FUNCTION gcd;
+DROP TABLE pairs, powers, v1;

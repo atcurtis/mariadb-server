@@ -151,7 +151,9 @@ jobs:
                 ./mariadb-plugin-psm-perl_*.deb
 
           Add \`./mariadb-plugin-psm-java_*.deb\` or
-          \`./mariadb-plugin-psm-xmlrpc_*.deb\` for Java or XML-RPC routines.
+          \`./mariadb-plugin-psm-xmlrpc_*.deb\` for Java or XML-RPC routines,
+          or, on Debian 13, \`./mariadb-plugin-psm-quickjs_*.deb\` for
+          JavaScript.
           See WL820.md in the source for what it does.
           EOF
             gh release create "$TAG" --verify-tag --title "$TAG" \

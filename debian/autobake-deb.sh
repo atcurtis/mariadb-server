@@ -53,6 +53,13 @@ remove_uring()
   sed -e '/-DWITH_URING=ON/d' -i debian/rules
 }
 
+remove_psm_quickjs()
+{
+  # QuickJS 2025.04.26 or later is in Debian 13 and Ubuntu 25.10 on
+  sed -e '/^Package: mariadb-plugin-psm-quickjs/,/^$/d' \
+      -e '/libquickjs/d' -i debian/control
+}
+
 disable_libfmt()
 {
   # 7.0+ required
@@ -110,6 +117,7 @@ in
     remove_package_notes
     ;&
   "bookworm")
+    remove_psm_quickjs
     # mariadb-plugin-rocksdb in control is 4 arches covered by the distro rocksdb-tools
     # so no removal is necessary.
     if [[ ! "$architecture" =~ amd64|arm64|armel|armhf|i386|mips64el|mipsel|ppc64el|s390x ]]
@@ -140,6 +148,7 @@ in
     fi
     ;&
   "noble"|"oracular"|"plucky")
+    remove_psm_quickjs
     remove_columnstore_boost_deps
     ;&
   "questing"|"resolute"|"stonking"|"tenacious")

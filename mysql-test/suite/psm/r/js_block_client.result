@@ -1,0 +1,10 @@
+#
+# A block prepared and bound through the binary protocol
+# (mysql_client_test test_wl820_external_block)
+#
+# Its rows, and the executes counted by the globals of the one compiled
+# block (or "skipped")
+skipped: the Perl language is not installed
+QuickJS row: a 1, count: 1
+QuickJS row: b 2, count: 2
+QuickJS row: c 3, count: 3
