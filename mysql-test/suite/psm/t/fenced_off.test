@@ -1,7 +1,7 @@
 # Fencing is off: no leader, and the calls of routines which say FENCED
 # fail
 # It reads /proc for the processes
---source include/linux.inc
+--source suite/psm/include/have_proc.inc
 --source include/not_embedded.inc
 --source suite/psm/include/have_deep_thought.inc
 

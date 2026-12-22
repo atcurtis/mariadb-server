@@ -38,6 +38,8 @@ DROP PROCEDURE p;
 --echo # Errors
 --error ER_SP_EXTERNAL_NO_INLINE
 BEGIN NOT ATOMIC LANGUAGE Deep_Session AS $$x$$ END;
+# Perl from 5.38 adds a line to the message
+--replace_regex /[[:space:]]*Execution of AS aborted due to compilation errors[.]//
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return ( $$ END;
 --error ER_PARSE_ERROR

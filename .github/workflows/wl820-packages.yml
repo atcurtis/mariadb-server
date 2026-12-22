@@ -141,8 +141,13 @@ jobs:
               apt-get update
               languages=$(cd "$PACKAGES" &&
                 ls mariadb-plugin-psm-*_*.deb | sed "s/_.*//")
+              # What some of the tests need besides: DBI's driver for the
+              # Perl tests, Python for the XML-RPC server, and a locale
+              # with a decimal comma for perl_safety
               apt-get install -y --no-install-recommends mariadb-server \
-                mariadb-test mariadb-test-data $languages
+                mariadb-test mariadb-test-data $languages \
+                libdbd-mariadb-perl python3 locales
+              localedef -i en_DK -f UTF-8 en_DK.UTF-8
               cd /usr/share/mariadb/mariadb-test
               ./mariadb-test-run --suite=psm --parallel=$(nproc) --force \
                 --max-test-fail=0 --vardir=/build/psm-var

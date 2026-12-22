@@ -1,5 +1,5 @@
 # It reads /proc for the processes
---source include/linux.inc
+--source suite/psm/include/have_proc.inc
 --source include/have_psm_fence.inc
 --source include/count_sessions.inc
 --source suite/psm/include/have_deep_thought.inc

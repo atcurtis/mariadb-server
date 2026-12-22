@@ -47,7 +47,6 @@ BEGIN NOT ATOMIC LANGUAGE Deep_Session AS $$x$$ END;
 ERROR HY000: LANGUAGE Deep_Session does not support AS
 BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return ( $$ END;
 ERROR HY000: Perl: syntax error at AS line 2, at EOF
-Execution of AS aborted due to compilation errors.
 BEGIN NOT ATOMIC LANGUAGE SQL AS 'x' END;
 ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'SQL AS 'x' END' at line 1
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought (a INT = 1, a INT = 2) AS $$row$$ END;

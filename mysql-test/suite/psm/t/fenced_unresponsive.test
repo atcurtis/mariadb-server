@@ -2,7 +2,7 @@
 # of a message, doesn't hang the session: KILL and max_statement_time end
 # the statement, as when the process has ended
 # It reads /proc for the processes
---source include/linux.inc
+--source suite/psm/include/have_proc.inc
 --source include/no_view_protocol.inc
 --source suite/psm/include/have_psm_fence.inc
 --source suite/psm/include/have_deep_thought.inc
