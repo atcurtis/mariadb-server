@@ -1058,7 +1058,7 @@ static struct st_mysql_psmlanguage perl_udf_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
   NULL,
-  0,
+  PSM_FLAGS_FENCE_SUPPORTED,
   perl_udf_find,
   perl_udf_compile,
   perl_udf_release,
