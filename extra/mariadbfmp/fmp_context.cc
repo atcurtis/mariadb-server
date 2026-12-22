@@ -301,8 +301,11 @@ static int op(MYSQL_PSM_CONTEXT context, Psm_fence_op what)
   return kept(call);
 }
 
+/* As in the server, a killed statement gets no more rows */
 static int fmp_row_prepare(MYSQL_PSM_CONTEXT context)
 {
+  if (ctx(context)->session->killed.load() != THD_IS_NOT_KILLED)
+    return -1;
   return op(context, PSM_FENCE_OP_ROW_PREPARE);
 }
 

@@ -1,0 +1,25 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+connect  con1,localhost,root;
+# FENCED
+connection con1;
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED
+AS $$row release waits for KILL$$ END;
+connection default;
+KILL QUERY ID;
+connection con1;
+SELECT 'alive';
+alive
+alive
+# NOT FENCED
+connection con1;
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED
+AS $$row release waits for KILL$$ END;
+connection default;
+KILL QUERY ID;
+connection con1;
+SELECT 'alive';
+alive
+alive
+disconnect con1;
+connection default;
+UNINSTALL PLUGIN Deep_Thought;

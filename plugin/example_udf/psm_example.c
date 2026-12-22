@@ -167,15 +167,24 @@ static const struct
     simple_psm_plugin_init()
 
   DESCRIPTION
-    Does nothing.
+    Does nothing, unless in a fence process deep_thought_response is
+    "no fence": then it fails, for the tests of a process which doesn't
+    start.
 
   RETURN VALUE
     0                    success
-    1                    failure (cannot happen)
+    1                    failure
 */
 
 static int simple_psm_plugin_init(void *arg __attribute__((unused)))
 {
+  if (psm_in_fence() && ultimate_answer &&
+      !strcmp(ultimate_answer, "no fence"))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "Deep_Thought: no answer in a fence process", MYF(0));
+    return 1;
+  }
   return(0);
 }
 
@@ -272,17 +281,6 @@ static int simple_psm_execute(MYSQL_PSM_ROUTINE handle,
   return result;
 }
 
-static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
-                              MYSQL_PSM_ROUTINE handle)
-{
-  free(handle->code);
-  free(handle->names);
-  free(handle->returns);
-  free(handle->signature);
-  free(handle);
-  return 0;
-}
-
 
 /* Until the statement is killed, at most 30 seconds */
 static void wait_for_kill(MYSQL_THD thd)
@@ -299,6 +297,27 @@ static void wait_for_kill(MYSQL_THD thd)
     nanosleep(&pause, NULL);
 #endif
   }
+}
+
+
+/* Code which says "release waits for KILL" waits so when it is released */
+static int simple_psm_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
+{
+  int i;
+  for (i= 0; handle->code && i + 22 <= (int) handle->code_length; i++)
+  {
+    if (!memcmp(handle->code + i, "release waits for KILL", 22))
+    {
+      wait_for_kill(thd);
+      break;
+    }
+  }
+  free(handle->code);
+  free(handle->names);
+  free(handle->returns);
+  free(handle->signature);
+  free(handle);
+  return 0;
 }
 
 

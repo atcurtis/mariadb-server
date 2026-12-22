@@ -1,0 +1,43 @@
+# A KILL while a handle is released reaches the plugin, which may end the
+# release early, fenced as in the server; the release is let finish
+# The view protocol can't wrap the KILLed block
+--source include/no_view_protocol.inc
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+--source include/count_sessions.inc
+
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+let $n= 1;
+while ($n <= 2)
+{
+  let $how= `SELECT ELT($n, 'FENCED', 'NOT FENCED')`;
+  --echo # $how
+  connection con1;
+  send_eval BEGIN NOT ATOMIC LANGUAGE Deep_Thought $how
+    AS \$\$row release waits for KILL\$\$ END;
+  connection default;
+  let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+    WHERE id = $id AND info LIKE 'BEGIN NOT ATOMIC%';
+  --source include/wait_condition.inc
+  --sleep 0.5
+  --replace_result $id ID
+  eval KILL QUERY $id;
+  # Deep_Thought waits 30 seconds at most
+  let $wait_timeout= 10;
+  let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+    WHERE id = $id AND info IS NULL;
+  --source include/wait_condition.inc
+  connection con1;
+  --disable_result_log
+  --error 0,ER_QUERY_INTERRUPTED
+  reap;
+  --enable_result_log
+  SELECT 'alive';
+  inc $n;
+}
+disconnect con1;
+connection default;
+# Before UNINSTALL, which would wait for the sessions which use it
+--source include/wait_until_count_sessions.inc
+UNINSTALL PLUGIN Deep_Thought;

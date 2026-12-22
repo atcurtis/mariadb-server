@@ -125,6 +125,7 @@ public:
              MYSQL_PSM_CONTEXT context);
   void failed(const char *why);
   void ended();
+  void send_kill(THD *thd, uint64 session_id);
   void stop(THD *thd, uint64 session_id);
   bool alive();
 };
@@ -307,10 +308,11 @@ static bool ask_leader(Psm_fence_msg type, const Psm_fence_writer &w,
 
 /*
   Its end: the socket closes, so the process ends; the leader waits for it,
-  and kills it if it doesn't. It is no longer counted in
-  psm_fence_processes.
+  and kills it if it doesn't. stop_process() is for one which was never
+  counted as started, see acquire_process(); end_process() for the others,
+  which are then no longer counted in psm_fence_processes.
 */
-static void end_process(Psm_fence_process *process)
+static void stop_process(Psm_fence_process *process)
 {
   delete process->channel;
   if (process->vio)
@@ -324,6 +326,12 @@ static void end_process(Psm_fence_process *process)
     ask_leader(PSM_FENCE_END, w, &reply, NULL, NULL);
   }
   delete process;
+}
+
+
+static void end_process(Psm_fence_process *process)
+{
+  stop_process(process);
   std::lock_guard<std::mutex> guard(pool_lock);
   psm_fence_processes--;
   pool_cond.notify_all();
@@ -381,6 +389,16 @@ void Psm_fence_process::ended()
 }
 
 
+/* The plugin in the process sees the statement killed */
+void Psm_fence_process::send_kill(THD *thd, uint64 session_id)
+{
+  Psm_fence_writer k;
+  k.u64(session_id);
+  k.u32((uint32) thd_kill_level(thd));
+  channel->send(PSM_FENCE_KILL, call_id, k);    // if it fails, it is gone
+}
+
+
 /*
   The statement is killed: the process is told, and gets nothing more; it
   is let go (end_process()) and killed if it doesn't end. The call fails as
@@ -388,10 +406,7 @@ void Psm_fence_process::ended()
 */
 void Psm_fence_process::stop(THD *thd, uint64 session_id)
 {
-  Psm_fence_writer k;
-  k.u64(session_id);
-  k.u32((uint32) thd_kill_level(thd));
-  channel->send(PSM_FENCE_KILL, call_id, k);    // if it fails, it is gone
+  send_kill(thd, session_id);
   dead= true;
   if (!thd->is_error())
     thd->send_kill_message();
@@ -699,7 +714,7 @@ bool Psm_fence_process::serve(THD *thd, Psm_fence_msg type,
   process's requests for the call (context) are served; for a request of no
   call, context is NULL and none may come. A KILL of the statement stops the
   process (stop()), except in a release or the session's end, which are let
-  finish as when not fenced.
+  finish as when not fenced: the KILL is passed on, for the plugin to see.
 */
 int Psm_fence_process::request(THD *thd, uint64 session_id,
                                Psm_fence_msg type, const Psm_fence_writer &w,
@@ -707,6 +722,7 @@ int Psm_fence_process::request(THD *thd, uint64 session_id,
 {
   bool killable= type != PSM_FENCE_RELEASE &&
                  type != PSM_FENCE_CLOSE_SESSION;
+  bool kill_sent= false;
   if (dead)
   {
     failed("has ended");
@@ -728,6 +744,11 @@ int Psm_fence_process::request(THD *thd, uint64 session_id,
     {
       stop(thd, session_id);
       break;
+    }
+    if (thd->killed && !kill_sent)
+    {
+      send_kill(thd, session_id);
+      kill_sent= true;
     }
     int wait= channel->receive(&got, &id, &body, 100);
     if (wait == 1)
@@ -836,7 +857,8 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
       replay(&r, NULL, &bad);
     if (!thd->is_error())
       process->failed("did not start");
-    end_process(process);
+    /* The caller counts it no longer */
+    stop_process(process);
     return NULL;
   }
   return process;
