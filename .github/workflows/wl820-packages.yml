@@ -5,6 +5,9 @@
 # is none. A pull request which changes this file or debian/ builds them and
 # keeps them as artifacts only, and so can a run started by hand, which can
 # also be given a tag to build and attach.
+#
+# Each build then installs its packages in the same distribution and runs
+# the psm suite against them; its logs are kept as an artifact if it fails.
 
 name: WL820 packages
 
@@ -113,6 +116,47 @@ jobs:
           name: ${{ steps.collect.outputs.name }}
           path: out/${{ steps.collect.outputs.name }}.tar
           compression-level: 0
+          retention-days: 14
+
+      - name: psm tests
+        # The psm suite against the packages just built, installed with apt
+        # as a user would install them, in the same distribution: the server,
+        # the test suite with its example plugins, and every language plugin
+        # built for it. After the upload, so a failure keeps the packages.
+        env:
+          PACKAGES: out/${{ steps.collect.outputs.name }}
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/build" -w /build \
+            -e DEBIAN_FRONTEND=noninteractive -e PACKAGES \
+            ${{ matrix.image }} bash -euxo pipefail -c '
+              # No service is started in the container
+              printf "#!/bin/sh\nexit 101\n" > /usr/sbin/policy-rc.d
+              chmod +x /usr/sbin/policy-rc.d
+              apt-get update
+              apt-get install -y --no-install-recommends dpkg-dev
+              # The packages as a local repository, so apt takes each from it
+              (cd "$PACKAGES" && dpkg-scanpackages . > Packages)
+              echo "deb [trusted=yes] file:/build/$PACKAGES ./" \
+                > /etc/apt/sources.list.d/wl820.list
+              apt-get update
+              languages=$(cd "$PACKAGES" &&
+                ls mariadb-plugin-psm-*_*.deb | sed "s/_.*//")
+              apt-get install -y --no-install-recommends mariadb-server \
+                mariadb-test mariadb-test-data $languages
+              cd /usr/share/mariadb/mariadb-test
+              ./mariadb-test-run --suite=psm --parallel=$(nproc) --force \
+                --max-test-fail=0 --vardir=/build/psm-var
+              '
+
+      - name: psm test logs
+        if: failure()
+        run: sudo tar -C "$GITHUB_WORKSPACE" -czf psm-var.tgz psm-var/log
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: psm-logs-${{ matrix.name }}
+          path: psm-var.tgz
           retention-days: 14
 
   release:
