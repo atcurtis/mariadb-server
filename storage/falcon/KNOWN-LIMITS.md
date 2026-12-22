@@ -17,7 +17,7 @@ watch for:
 - **Memory ordering.** x86 is forgiving about the order in which threads see
   each other's writes. ARM and POWER are not. The locks and atomics now come
   from the platform and the compiler, which should help, but some of Falcon's
-  shared data is read without a lock, and x86 can hide mistakes there.
+  shared data is read without a lock, and x86 can hide problems there.
 - **Reader/writer locks.** A Falcon thread sometimes takes a shared lock which it
   already holds. That is safe with glibc, where a waiting writer does not hold up
   new readers. On a platform where writers go first, it can deadlock.
@@ -128,9 +128,10 @@ added in `SerialLogFile::write()` and the serial log's writer.
 
 ## Memory settings
 
-The performance tree raised the defaults: `falcon_page_cache_size` from 4 MB to
-2 GB, and `falcon_record_memory_max` from 250 MB to 1 GB. Set both to
-something smaller on a small machine.
+`falcon_page_cache_size` is 128 MB by default and `falcon_record_memory_max`
+250 MB. MySQL 6.0 used 4 MB and 250 MB. The performance tree raised them to 2 GB
+and 1 GB, which is too much for a machine that Falcon is only being tried on.
+Raise them for larger tables.
 
 With very little record memory (5 MB), a test that moves money between accounts
 sometimes ended with a wrong total. This was seen before the performance tree was

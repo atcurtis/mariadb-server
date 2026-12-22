@@ -3875,7 +3875,7 @@ static MYSQL_SYSVAR_STR(scavenge_schedule, falcon_scavenge_schedule,
 static MYSQL_SYSVAR_ULONGLONG(record_memory_max, falcon_record_memory_max,
   PLUGIN_VAR_RQCMDARG, // | PLUGIN_VAR_READONLY,
   "The maximum size of the record memory cache",
-  NULL, StorageInterface::updateRecordMemoryMax, 1LL<<30, 1LL<<22, (ulonglong) max_memory_address, 1LL<<20);
+  NULL, StorageInterface::updateRecordMemoryMax, 250LL<<20, 1LL<<22, (ulonglong) max_memory_address, 1LL<<20);
 
 static MYSQL_SYSVAR_ULONGLONG(serial_log_file_size, falcon_serial_log_file_size,
   PLUGIN_VAR_RQCMDARG,
@@ -3892,7 +3892,7 @@ static MYSQL_SYSVAR_UINT(allocation_extent, falcon_allocation_extent,
 static MYSQL_SYSVAR_ULONGLONG(page_cache_size, falcon_page_cache_size,
   PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_READONLY,
   "The amount of memory to be used for the database page cache",
-  NULL, NULL, 2LL<<30, 1LL<<22, (ulonglong) ~0, 1LL<<20);
+  NULL, NULL, 128LL<<20, 1LL<<22, (ulonglong) ~0, 1LL<<20);
 
 static MYSQL_THDVAR_BOOL(consistent_read, PLUGIN_VAR_OPCMDARG,
    "Enable Consistent Read Mode for Repeatable Reads",
