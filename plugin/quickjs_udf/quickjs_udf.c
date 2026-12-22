@@ -870,6 +870,7 @@ static struct st_mysql_psmlanguage js_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
   "JavaScript",
+  0,
   js_find,
   js_compile,
   js_release,
