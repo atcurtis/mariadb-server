@@ -34,7 +34,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
 #include <mysqld_error.h>
+#ifndef _WIN32
 #include <time.h>
+#endif
 
 typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
@@ -279,11 +281,18 @@ static int simple_psm_compile(MYSQL_THD thd,
   {
     if (!memcmp(body + i, "wait for KILL", 13))
     {
-      struct timespec pause= { 0, 10000000 };
       int waited;
       for (waited= 0; thd_kill_level(thd) == THD_IS_NOT_KILLED &&
                       waited < 3000; waited++)
+      {
+        /* 10 ms; no service gives a plugin my_sleep() */
+#ifdef _WIN32
+        Sleep(10);
+#else
+        struct timespec pause= { 0, 10000000 };
         nanosleep(&pause, NULL);
+#endif
+      }
       return -1;
     }
   }
