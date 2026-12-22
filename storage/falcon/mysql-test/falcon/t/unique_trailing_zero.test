@@ -1,0 +1,38 @@
+--disable_query_log
+SET default_storage_engine=Falcon;
+--enable_query_log
+
+# A trailing zero byte makes a string different
+CREATE TABLE t1 (id INT PRIMARY KEY, s VARCHAR(4), UNIQUE(s)) CHARACTER SET latin1;
+INSERT INTO t1 VALUES (1,0x41),(2,0x4100),(3,0x410000);
+--error ER_DUP_ENTRY
+INSERT INTO t1 VALUES (4,0x4100);
+--error ER_DUP_ENTRY
+INSERT INTO t1 VALUES (4,0x4120);
+--error ER_DUP_ENTRY
+INSERT INTO t1 VALUES (4,0x61);
+--error ER_DUP_ENTRY
+UPDATE t1 SET s=0x4100 WHERE id=1;
+DELETE FROM t1 WHERE id=2;
+UPDATE t1 SET s=0x4100 WHERE id=1;
+--error ER_DUP_ENTRY
+INSERT INTO t1 VALUES (4,0x4100);
+INSERT INTO t1 VALUES (4,0x41);
+SELECT id, HEX(s) FROM t1 ORDER BY id;
+SELECT id FROM t1 WHERE s=0x41;
+SELECT id FROM t1 WHERE s=0x4100;
+DROP TABLE t1;
+CREATE TABLE t1 (id INT PRIMARY KEY, s VARCHAR(4) COLLATE utf8mb4_bin, n VARCHAR(4) COLLATE utf8mb4_nopad_bin, UNIQUE(s), UNIQUE(n)) CHARACTER SET utf8mb4;
+INSERT INTO t1 VALUES (1,0x41,'a'),(2,0x4100,'a ');
+--error ER_DUP_ENTRY
+INSERT INTO t1 VALUES (3,0x4100,'b');
+--error ER_DUP_ENTRY
+INSERT INTO t1 VALUES (3,'c','a ');
+SELECT id, HEX(s), HEX(n) FROM t1 ORDER BY id;
+DROP TABLE t1;
+# Prefix and several columns
+CREATE TABLE t1 (a VARCHAR(10), b VARCHAR(10), UNIQUE(a(2),b)) CHARACTER SET latin1;
+INSERT INTO t1 VALUES (0x4100,'x'),('A','x');
+--error ER_DUP_ENTRY
+INSERT INTO t1 VALUES (0x410042,'x');
+DROP TABLE t1;

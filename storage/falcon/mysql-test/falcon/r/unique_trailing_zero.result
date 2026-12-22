@@ -1,0 +1,43 @@
+CREATE TABLE t1 (id INT PRIMARY KEY, s VARCHAR(4), UNIQUE(s)) CHARACTER SET latin1;
+INSERT INTO t1 VALUES (1,0x41),(2,0x4100),(3,0x410000);
+INSERT INTO t1 VALUES (4,0x4100);
+ERROR 23000: Duplicate entry 'A\0000' for key 's'
+INSERT INTO t1 VALUES (4,0x4120);
+ERROR 23000: Duplicate entry 'A ' for key 's'
+INSERT INTO t1 VALUES (4,0x61);
+ERROR 23000: Duplicate entry 'a' for key 's'
+UPDATE t1 SET s=0x4100 WHERE id=1;
+ERROR 23000: Duplicate entry 'A\0000' for key 's'
+DELETE FROM t1 WHERE id=2;
+UPDATE t1 SET s=0x4100 WHERE id=1;
+INSERT INTO t1 VALUES (4,0x4100);
+ERROR 23000: Duplicate entry 'A\0000' for key 's'
+INSERT INTO t1 VALUES (4,0x41);
+SELECT id, HEX(s) FROM t1 ORDER BY id;
+id	HEX(s)
+1	4100
+3	410000
+4	41
+SELECT id FROM t1 WHERE s=0x41;
+id
+4
+SELECT id FROM t1 WHERE s=0x4100;
+id
+1
+DROP TABLE t1;
+CREATE TABLE t1 (id INT PRIMARY KEY, s VARCHAR(4) COLLATE utf8mb4_bin, n VARCHAR(4) COLLATE utf8mb4_nopad_bin, UNIQUE(s), UNIQUE(n)) CHARACTER SET utf8mb4;
+INSERT INTO t1 VALUES (1,0x41,'a'),(2,0x4100,'a ');
+INSERT INTO t1 VALUES (3,0x4100,'b');
+ERROR 23000: Duplicate entry 'A\0000' for key 's'
+INSERT INTO t1 VALUES (3,'c','a ');
+ERROR 23000: Duplicate entry 'a ' for key 'n'
+SELECT id, HEX(s), HEX(n) FROM t1 ORDER BY id;
+id	HEX(s)	HEX(n)
+1	41	61
+2	4100	6120
+DROP TABLE t1;
+CREATE TABLE t1 (a VARCHAR(10), b VARCHAR(10), UNIQUE(a(2),b)) CHARACTER SET latin1;
+INSERT INTO t1 VALUES (0x4100,'x'),('A','x');
+INSERT INTO t1 VALUES (0x410042,'x');
+ERROR 23000: Duplicate entry 'A\0000-x' for key 'a'
+DROP TABLE t1;

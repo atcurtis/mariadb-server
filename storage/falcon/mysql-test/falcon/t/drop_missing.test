@@ -1,0 +1,30 @@
+--disable_query_log
+SET default_storage_engine=Falcon;
+--enable_query_log
+
+# Dropping a table that no engine has must be an error
+--error ER_BAD_TABLE_ERROR
+DROP TABLE nosuch;
+DROP TABLE IF EXISTS nosuch;
+CREATE TABLE t1 (a INT);
+CREATE TABLE t2 (a INT) ENGINE=MyISAM;
+--error ER_BAD_TABLE_ERROR
+DROP TABLE t1, nosuch, t2;
+SHOW TABLES;
+CREATE TABLE t1 (a INT);
+RENAME TABLE t1 TO t3;
+--error ER_BAD_TABLE_ERROR
+DROP TABLE t1;
+ALTER TABLE t3 ADD b INT, ALGORITHM=COPY;
+DROP TABLE t3;
+--error ER_BAD_TABLE_ERROR
+DROP TABLE t3;
+CREATE TABLE t3 (c INT);
+INSERT INTO t3 VALUES (7);
+SELECT * FROM t3;
+DROP TABLE t3;
+CREATE TEMPORARY TABLE tmp1 (a INT);
+INSERT INTO tmp1 VALUES (1);
+DROP TEMPORARY TABLE tmp1;
+--error ER_BAD_TABLE_ERROR
+DROP TEMPORARY TABLE tmp1;

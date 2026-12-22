@@ -1,0 +1,22 @@
+--disable_query_log
+SET default_storage_engine=Falcon;
+--enable_query_log
+
+--source include/have_partition.inc
+CREATE TABLE t1 (a INT) PARTITION BY HASH(a) PARTITIONS 3;
+INSERT INTO t1 VALUES (1),(2),(3),(4);
+--disable_result_log
+ALTER TABLE t1 REPAIR PARTITION p0,p1;
+ALTER TABLE t1 CHECK PARTITION ALL;
+REPAIR TABLE t1;
+--enable_result_log
+SELECT * FROM t1 ORDER BY a;
+DROP TABLE t1;
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2);
+--disable_result_log
+REPAIR TABLE t1;
+CHECK TABLE t1;
+--enable_result_log
+SELECT * FROM t1 ORDER BY a;
+DROP TABLE t1;

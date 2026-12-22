@@ -41,13 +41,12 @@ int MySQLCollation::compare (Value *value1, Value *value2)
 	uint len1 = value1->getStringLength();
 	uint len2 = value2->getStringLength();
 
-	// If the string is not BINARY, truncate the string of all 0x00, padChar, and minSortChar
+	// Index keys leave out trailing 0x00, padChar and minSortChar, so different
+	// strings can share a key. This comparison has to tell them apart: only
+	// the collation knows which trailing characters matter.
 
 	if (!isBinary)
-		{
-		len1 = computeKeyLength(len1, string1, padChar, minSortChar);
-		len2 = computeKeyLength(len2, string2, padChar, minSortChar);
-		}
+		return falcon_strnncollsp(charset, string1, len1, string2, len2, false);
 
 	return falcon_strnncoll(charset, string1, len1, string2, len2, false);
 }

@@ -1,0 +1,24 @@
+CREATE TABLE t1 (id INT PRIMARY KEY, y YEAR, f FLOAT(10,5), e ENUM('x','y'));
+INSERT INTO t1 VALUES (1,0,1,'x'),(2,1901,-1.5,'y'),(3,2155,NULL,NULL);
+INSERT IGNORE INTO t1 VALUES (4,2000,1e10,'bad');
+Warnings:
+Warning	1264	Out of range value for column 'f' at row 1
+Warning	1265	Data truncated for column 'e' at row 1
+UPDATE t1 SET id=id+10 WHERE y IS NULL;
+UPDATE t1 SET f=2 WHERE f=NULL;
+UPDATE t1 SET id=id+100 WHERE y=0;
+UPDATE t1 SET y=2001 WHERE id=4;
+INSERT INTO t1 SELECT id+1000, y, 0, NULL FROM t1;
+DELETE FROM t1 WHERE y=2155;
+SELECT id, y, e, e+0 FROM t1 ORDER BY id;
+id	y	e	e+0
+2	1901	y	2
+4	2001		0
+101	0000	x	1
+1002	1901	NULL	NULL
+1004	2001	NULL	NULL
+1101	0000	NULL	NULL
+SELECT id FROM t1 WHERE f > 99999;
+id
+4
+DROP TABLE t1;

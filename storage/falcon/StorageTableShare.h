@@ -147,7 +147,7 @@ public:
 	virtual int			numberIndexes();
 	virtual int			renameTable(StorageConnection *storageConnection, const char* newName);
 	virtual INT64		getSequenceValue(int delta);
-	virtual int			setSequenceValue(INT64 value);
+	virtual int			setSequenceValue(INT64 value, bool isUnsigned);
 	virtual int			haveIndexes(int indexCount);
 	virtual const char*	cleanupFieldName(const char* name, char* buffer, int bufferLength, bool doubleQuotes);
 	virtual void		setTablePath(const char* path, bool tempTable);

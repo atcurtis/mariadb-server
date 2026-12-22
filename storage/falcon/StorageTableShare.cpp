@@ -576,20 +576,36 @@ INT64 StorageTableShare::getSequenceValue(int delta)
 	if (!sequence)
 		return 0;
 
+	if (!delta)
+		return sequence->update(0, NULL);
+
+	// The value is the bit pattern of an unsigned number. Once the largest one
+	// has been reached, keep returning it: the server takes it as "none left".
+
+	Sync sync(syncObject, "StorageTableShare::getSequenceValue");
+	sync.lock(Exclusive);
+	uint64 current = (uint64) sequence->update(0, NULL);
+
+	if ((uint64) delta > ~current)
+		return (INT64) ~(uint64) 0;
+
 	return sequence->update(delta, NULL);
 }
 
-int StorageTableShare::setSequenceValue(INT64 value)
+int StorageTableShare::setSequenceValue(INT64 value, bool isUnsigned)
 {
 	if (!sequence)
 		return StorageErrorNoSequence;
 		
+	if (value < 0 && !isUnsigned)
+		return 0;
+
 	Sync sync(syncObject, "StorageTableShare::setSequenceValue");
 	sync.lock(Exclusive);
-	INT64 current = sequence->update(0, NULL);
+	uint64 current = (uint64) sequence->update(0, NULL);
 	
-	if (value > current)
-		sequence->update(value - current, NULL);
+	if ((uint64) value > current)
+		sequence->update((INT64) ((uint64) value - current), NULL);
 
 	return 0;
 }

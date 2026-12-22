@@ -1,0 +1,50 @@
+--disable_query_log
+SET default_storage_engine=Falcon;
+--enable_query_log
+
+# Lookups through an index on the first characters of a string column
+CREATE TABLE t1 (id INT PRIMARY KEY, v VARCHAR(300), KEY(v(5))) CHARACTER SET latin1;
+INSERT INTO t1 VALUES (1,'a'),(2,'a '),(3,'b'),(4,CONCAT('a',CHAR(1))),(5,'abcdefgh'),(6,'abcdeXYZ'),(7,'abcd'),(8,''),(9,NULL),(10,'ABCDEFGH');
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v='a';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v='abcdefgh';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v='abcd';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v='';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v IS NULL;
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v LIKE 'abcde%';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v > 'abcde' AND v < 'b';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v >= 'abcdefgh';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v < 'abcdefgh';
+UPDATE t1 SET v='changed' WHERE v='abcdeXYZ';
+DELETE FROM t1 WHERE v='abcdefgh';
+SELECT id, v FROM t1 WHERE id IN (5,6,10) ORDER BY id;
+DROP TABLE t1;
+
+# The same with characters of more than one byte, and other collations
+CREATE TABLE t1 (id INT PRIMARY KEY, v VARCHAR(100), b VARCHAR(100) COLLATE utf8mb4_bin, n VARCHAR(100) COLLATE utf8mb4_nopad_bin, KEY(v(2)), KEY(b(2)), KEY(n(2))) CHARACTER SET utf8mb4;
+INSERT INTO t1 VALUES (1,_utf8mb4 0xC3A9C3A9C3A9,_utf8mb4 0xC3A9C3A9C3A9,_utf8mb4 0xC3A9C3A9C3A9),(2,_utf8mb4 0xC3A9C3A9,_utf8mb4 0xC3A9C3A9,_utf8mb4 0xC3A9C3A9),(3,'eee','eee','eee'),(4,'a','a','a'),(5,'a ','a ','a ');
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(v) WHERE v=_utf8mb4 0xC3A9C3A9C3A9;
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(b) WHERE b=_utf8mb4 0xC3A9C3A9C3A9;
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(n) WHERE n=_utf8mb4 0xC3A9C3A9;
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(b) WHERE b='a';
+--sorted_result
+SELECT id FROM t1 FORCE INDEX(n) WHERE n='a';
+DROP TABLE t1;
+
+# A key longer than the index can hold
+CREATE TABLE t1 (v VARCHAR(65000), KEY(v(10))) CHARACTER SET latin1;
+INSERT INTO t1 VALUES (REPEAT('a',65000)),(REPEAT('a',10));
+SELECT LENGTH(v) FROM t1 WHERE v=REPEAT('a',65000);
+DROP TABLE t1;

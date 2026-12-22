@@ -424,7 +424,13 @@ int falcon_strnncoll(void *cs, const char *s1, uint l1, const char *s2, uint l2,
 {
 	CHARSET_INFO *charset = (CHARSET_INFO*) cs;
 
-	return charset->strnncoll((const uchar *) s1, l1, (const uchar *) s2, l2, flag);
+	// The server takes a pointer here, not a flag: if it is given, s2 is
+	// compared as a prefix of s1.
+
+	my_bool isPrefix = 0;
+
+	return charset->strnncoll((const uchar *) s1, l1, (const uchar *) s2, l2,
+	                          flag ? &isPrefix : NULL);
 }
 
 int falcon_strnncollsp(void *cs, const char *s1, uint l1, const char *s2, uint l2, char flag)
@@ -636,17 +642,10 @@ int StorageInterface::check(THD* thd, HA_CHECK_OPT* check_opt)
 
 int StorageInterface::repair(THD* thd, HA_CHECK_OPT* check_opt)
 {
-	NfsMemMgr::Scope gcScope;
-#ifdef VALIDATE
-	DBUG_ENTER("StorageInterface::repair");
-	
-	if (storageConnection)
-		storageConnection->validate(VALIDATE_REPAIR);
+	// Falcon has no repair of its own. The server then rebuilds the table
+	// where it can.
 
-	DBUG_RETURN(0);
-#else
 	return HA_ADMIN_NOT_IMPLEMENTED;
-#endif
 }
 
 int StorageInterface::rnd_next(uchar *buf)
@@ -732,7 +731,12 @@ int StorageInterface::info(uint what)
 
 	if (what & HA_STATUS_AUTO)
 		// Return the next number to use.  Falcon stores the last number used.
-		stats.auto_increment_value = storageShare->getSequenceValue(0) + 1;
+		{
+		stats.auto_increment_value = storageShare->getSequenceValue(0);
+
+		if (stats.auto_increment_value != ULONGLONG_MAX)
+			++stats.auto_increment_value;
+		}
 
 	if (what & HA_STATUS_ERRKEY)
 		errkey = indexErrorId;
@@ -1062,9 +1066,12 @@ int StorageInterface::delete_table(const char *tableName)
 	if (!mySqlThread)
 		mySqlThread = current_thd;
 
+	// The server asks every engine about a table it doesn't know, and takes 0
+	// to mean that the table was found and dropped.
+
 	if (!storageShare)
 		if ( !(storageShare = storageHandler->preDeleteTable(tableName)) )
-			DBUG_RETURN(0);
+			DBUG_RETURN(HA_ERR_NO_SUCH_TABLE);
 
 	if (!storageConnection)
 		{
@@ -1179,7 +1186,8 @@ int StorageInterface::write_row(const uchar *buff)
 		   ignored by setSequenceValue().
 		*/
 
-		code = storageShare->setSequenceValue(table->next_number_field->val_int());
+		code = storageShare->setSequenceValue(table->next_number_field->val_int(),
+		                                      table->next_number_field->is_unsigned());
 
 		if (code)
 			DBUG_RETURN(error(code));
@@ -1229,7 +1237,7 @@ int StorageInterface::update_row(const uchar* oldData, const uchar* newData)
 
 	if ((autoInc) && bitmap_is_set(table->read_set, autoInc->field_index))
 		{
-		int code = storageShare->setSequenceValue(autoInc->val_int());
+		int code = storageShare->setSequenceValue(autoInc->val_int(), autoInc->is_unsigned());
 
 		if (code)
 			DBUG_RETURN(error(code));
@@ -2834,6 +2842,11 @@ void StorageInterface::decodeRecord(uchar *buf)
 	MY_BITMAP *old_map = dbug_tmp_use_all_columns(table, &table->write_set);
 	DBUG_ENTER("StorageInterface::decodeRecord");
 
+	// These values were checked when they were stored. Field::store() must not
+	// raise errors or warnings about them in the statement that reads them.
+
+	Check_level_instant_set checkLevel(table->in_use, CHECK_FIELD_IGNORE);
+
 	// Format of this record
 
 	FieldFormat *fieldFormat = storageTable->format->format;
@@ -2924,9 +2937,9 @@ void StorageInterface::decodeRecord(uchar *buf)
 					break;
 
 				case MYSQL_TYPE_YEAR:
-					// Must add 1900 to give Field_year::store the value it
-					// expects. See also case 'MYSQL_TYPE_YEAR' in encodeRecord()
-					field->store((longlong) dataStream->getInt64() + 1900, field->is_unsigned());
+					// Stored as the byte in the field, where 0 is the year 0000.
+					// See also case 'MYSQL_TYPE_YEAR' in encodeRecord()
+					field->ptr[0] = (uchar) dataStream->getInt64();
 					break;
 
 				case MYSQL_TYPE_NEWDECIMAL:
