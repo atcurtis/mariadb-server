@@ -29,8 +29,6 @@ CollationUnknown::CollationUnknown(CollationManager *collationManager, const cha
 
 CollationUnknown::~CollationUnknown(void)
 {
-	if (collation)
-		collation->release();
 }
 
 int CollationUnknown::compare(Value *value1, Value *value2)

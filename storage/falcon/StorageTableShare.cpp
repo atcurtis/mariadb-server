@@ -161,12 +161,6 @@ StorageTableShare::~StorageTableShare(void)
 	
 	if (storageDatabase)
 		storageDatabase->release();
-		
-	for (StorageIndexDesc *indexDesc; (indexDesc = indexes);)
-		{
-		indexes = indexDesc->next;
-		delete indexDesc;
-		}
 }
 
 void StorageTableShare::lock(bool exclusiveLock)
@@ -375,7 +369,9 @@ void StorageTableShare::addIndex(StorageIndexDesc *indexDesc)
 			indexes->prev = indexDesc;
 			}
 		
-		indexes = indexDesc;
+		// The list can be read without a lock, so the contents must be visible first
+
+		__atomic_store_n(&indexes, indexDesc, __ATOMIC_RELEASE);
 		}
 }
 
@@ -392,7 +388,6 @@ void StorageTableShare::deleteIndex(int indexId)
 			if (indexDesc->next)
 				indexDesc->next->prev = indexDesc->prev;
 				
-			delete indexDesc;	
 			break;
 			}
 }
@@ -450,11 +445,10 @@ bool StorageTableShare::validateIndex(int indexId, StorageIndexDesc *indexTarget
 
 void StorageTableShare::deleteIndexes()
 {
-	for (StorageIndexDesc *indexDesc; (indexDesc = indexes);)
-		{
-		indexes = indexDesc->next;
-		delete indexDesc;
-		}
+	// Somebody may be reading the list without a lock. The collector reclaims
+	// it when they have finished.
+
+	indexes = NULL;
 }
 
 int StorageTableShare::numberIndexes()
@@ -617,11 +611,7 @@ void StorageTableShare::registerCollation(const char* collationName, void* arg)
 	Collation *collation = CollationManager::findCollation(name);
 	
 	if (collation)
-		{
-		collation->release();
-		
 		return;
-		}
 	
 	collation = new MySQLCollation(name, arg);
 	CollationManager::addCollation(collation);

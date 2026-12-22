@@ -96,11 +96,7 @@ Collation* CollationManager::find(const char* collationName)
 	
 	for (Collation *collation = hashTable[slot]; collation; collation = collation->collision)
 		if (strcmp (collation->getName(), collationName) == 0)
-			{
-			collation->addRef();
-			
 			return collation;
-			}
 	
 	return NULL;
 }
@@ -111,11 +107,7 @@ void CollationManager::flush(void)
 	sync.lock(Exclusive);
 	
 	for (int n = 0; n < COLLATION_HASH_SIZE; ++n)
-		for (Collation *collation; (collation = hashTable[n]);)
-			{
-			hashTable[n] = collation->collision;
-			collation->release();
-			}
+		hashTable[n] = NULL;
 }
 
 } // namespace Nfs

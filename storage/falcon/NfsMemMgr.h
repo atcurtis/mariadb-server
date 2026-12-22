@@ -18,6 +18,9 @@
 
 #include <stddef.h>
 
+#pragma push_macro("new")
+#undef new
+
 namespace Nfs {
 
 /*
@@ -27,12 +30,32 @@ namespace Nfs {
 	for references in Falcon's static data, in unmanaged memory, and on the
 	stacks of attached threads. It does not look in memory which came from
 	malloc, including the server's own memory and C++ exception objects.
+
+	Objects of a class derived from NfsMemMgr are managed. Nobody has to delete
+	them, and they stay valid for any thread which still refers to them. Their
+	destructors are not called.
 */
 
 class NfsMemMgr
 {
 public:
+	static inline void* operator new(size_t size)
+		{ return allocateManaged(size); }
+
+	static inline void* operator new(size_t size, const char *file, int line)
+		{ return allocateManaged(size); }
+
+	static inline void operator delete(void *object)
+		{ }
+
+	static inline void operator delete(void *object, const char *file, int line)
+		{ }
+
 	static void		start(void);
+
+	// Reclaimed by the collector, and searched for references
+
+	static void*	allocateManaged(size_t size);
 
 	// Reclaimed by the collector, and must not contain references
 
@@ -76,5 +99,7 @@ public:
 };
 
 } // namespace Nfs
+
+#pragma pop_macro("new")
 
 #endif

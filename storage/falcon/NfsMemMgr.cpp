@@ -43,10 +43,15 @@ static void* checkMemory(void *memory)
 
 #ifdef FALCON_SYSTEM_MALLOC
 
-// For AddressSanitizer and similar tools. Text is never reclaimed.
+// For AddressSanitizer and similar tools. Managed memory is never reclaimed.
 
 void NfsMemMgr::start(void)
 {
+}
+
+void* NfsMemMgr::allocateManaged(size_t size)
+{
+	return checkMemory(calloc(1, size));
 }
 
 char* NfsMemMgr::allocateText(size_t size)
@@ -126,6 +131,13 @@ void NfsMemMgr::start(void)
 
 	pthread_join(thread, NULL);
 	started = true;
+}
+
+void* NfsMemMgr::allocateManaged(size_t size)
+{
+	Scope scope;
+
+	return checkMemory(GC_malloc(size));
 }
 
 char* NfsMemMgr::allocateText(size_t size)

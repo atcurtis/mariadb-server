@@ -24,12 +24,15 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+#include "NfsMemMgr.h"
+
 namespace Nfs {
 
 class Value;
 class IndexKey;
 
-class Collation
+// Collations are shared by any number of fields, and reclaimed by the collector
+class Collation : public NfsMemMgr
 {
 public:
 	Collation();
@@ -41,16 +44,12 @@ public:
 	virtual char	getPadChar(void) = 0;
 	virtual const char *getName () = 0;
 	virtual int		truncate(Value *value, int partialLength) = 0;
-	
-	void			addRef(void);
-	void			release(void);
 
 protected:
 	virtual ~Collation();
 
 public:	
 	Collation	*collision;
-	int			useCount;
 };
 
 } // namespace Nfs

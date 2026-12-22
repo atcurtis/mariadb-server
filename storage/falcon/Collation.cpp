@@ -28,7 +28,6 @@ namespace Nfs {
 
 Collation::Collation()
 {
-	useCount = 1;
 }
 
 Collation::~Collation()
@@ -36,16 +35,5 @@ Collation::~Collation()
 
 }
 
-
-void Collation::addRef(void)
-{
-	++useCount;
-}
-
-void Collation::release(void)
-{
-	if (--useCount == 0)
-		delete this;
-}
 
 } // namespace Nfs

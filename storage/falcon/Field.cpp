@@ -123,9 +123,6 @@ Field::Field(Table *tbl, int fieldId, const char *fieldName, Type typ, int len, 
 Field::~Field()
 {
 	delete defaultValue;
-	
-	if (collation)
-		collation->release();
 }
 
 const char* Field::getName()

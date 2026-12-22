@@ -18,6 +18,7 @@
 
 #include "JString.h"
 #include "SyncObject.h"
+#include "NfsMemMgr.h"
 
 #ifndef _WIN32
 #define __int64			long long
@@ -73,7 +74,7 @@ struct StorageSegment {
 	};
 
 // StorageIndexDesc maps a server-side index to a Falcon index
-class StorageIndexDesc
+class StorageIndexDesc : public NfsMemMgr
 {
 public:
 	StorageIndexDesc();
