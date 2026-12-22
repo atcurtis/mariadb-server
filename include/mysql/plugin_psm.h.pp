@@ -837,6 +837,7 @@ struct st_mysql_psmlanguage
 {
   int interface_version;
   const char *language;
+  unsigned long psm_flags;
   int (*find)(THD*, MYSQL_PSM_ROUTINE *handle,
               const char *name, size_t name_length,
               const struct st_mysql_psm_param *params, int param_count);

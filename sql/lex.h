@@ -246,6 +246,7 @@ SYMBOL symbols[] = {
   { "FAST",		SYM(FAST_SYM)},
   { "FAULTS",  SYM(FAULTS_SYM)},
   { "FEDERATED", SYM(FEDERATED_SYM)},
+  { "FENCED",           SYM(FENCED_SYM)},
   { "FETCH",            SYM(FETCH_SYM)},
   { "FIELDS",		SYM(COLUMNS)},
   { "FILE",		SYM(FILE_SYM)},

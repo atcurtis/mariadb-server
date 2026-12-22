@@ -697,6 +697,7 @@ bool st_sp_chistics::read_from_mysql_proc_row(THD *thd, TABLE *table)
     return true;
   set_language(str);
   result_sets= 0;
+  fence= SP_FENCE_DEFAULT;
 
   return false;
 }

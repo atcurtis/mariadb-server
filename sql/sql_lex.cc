@@ -8460,16 +8460,19 @@ bool LEX::sp_body_finalize_routine(THD *thd)
   if (!(sphead->m_flags & sp_head::HAS_EXTERNAL_BODY))
   {
     const st_sp_chistics &chistics= sphead->chistics();
-    if (chistics.is_external() || chistics.result_sets)
+    if (chistics.is_external() || chistics.result_sets || chistics.fence)
     {
       my_error(ER_WRONG_USAGE, MYF(0),
-               chistics.is_external() ? "LANGUAGE" : "DYNAMIC RESULT SETS",
+               chistics.is_external() ? "LANGUAGE" :
+               chistics.result_sets ? "DYNAMIC RESULT SETS" :
+               chistics.fence == SP_FENCED ? "FENCED" : "NOT FENCED",
                "an SQL routine body");
       return true;
     }
   }
   sphead->set_stmt_end(thd, thd->m_parser_state->m_lip.get_cpp_tok_start());
-  if (sphead->chistics().result_sets && sphead->add_result_sets_to_body(thd))
+  if ((sphead->chistics().result_sets || sphead->chistics().fence) &&
+      sphead->add_chistics_to_body(thd))
     return true;
   sphead->restore_thd_mem_root(thd);
   return false;
@@ -8597,6 +8600,16 @@ bool LEX::sp_block_external_start(THD *thd, const Lex_spblock_st &decls,
   if (chistics.is_external())
     thd->m_parser_state->m_lip.m_expect_inline_body= true;
   return false;
+}
+
+
+/* FENCED or NOT FENCED after the language of a block */
+
+void LEX::sp_block_external_fence(enum enum_sp_fence fence)
+{
+  st_sp_chistics chistics= sphead->chistics();
+  chistics.fence= fence;
+  sphead->set_c_chistics(chistics);
 }
 
 

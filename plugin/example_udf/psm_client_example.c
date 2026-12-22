@@ -430,6 +430,7 @@ static struct st_mysql_psmlanguage client_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
   NULL,
+  0,
   client_psm_find,
   NULL,
   client_psm_release,

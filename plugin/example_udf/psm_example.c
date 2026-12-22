@@ -1340,6 +1340,7 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version           */
   NULL,                             /* language: the plugin's name */
+  PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                   */
   simple_psm_find,                  /* function resolution function */
   simple_psm_compile,               /* compile function */
   simple_psm_release,               /* function release function   */
@@ -1356,6 +1357,7 @@ static struct st_mysql_psmlanguage session_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version           */
   NULL,                             /* language: the plugin's name */
+  PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                   */
   session_psm_find,                 /* function resolution function */
   NULL,                             /* compile function */
   simple_psm_release,               /* function release function   */
@@ -1400,10 +1402,25 @@ static struct st_mysql_psmlanguage alias_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
   "Deep_Session",
+  0,
   alias_psm_find,
   NULL,
   simple_psm_release,
   alias_psm_execute,
+  NULL,
+  NULL
+};
+
+/* The language of Deep_Thought, but its routines are only run fenced */
+static struct st_mysql_psmlanguage fenced_psm_descriptor=
+{
+  MariaDB_PSM_INTERFACE_VERSION,
+  NULL,
+  PSM_FLAGS_FENCE_SUPPORTED | PSM_FLAGS_FENCE_REQUIRED,
+  simple_psm_find,
+  simple_psm_compile,
+  simple_psm_release,
+  simple_psm_execute,
   NULL,
   NULL
 };
@@ -1485,6 +1502,21 @@ maria_declare_plugin(psm_example)
   "Deep_Alias",
   "Antony T Curtis",
   "PSM Language Demo found by the name of its language",
+  PLUGIN_LICENSE_GPL,
+  simple_psm_plugin_init,
+  simple_psm_plugin_deinit,
+  0x0001,
+  NULL,
+  NULL,
+  "0.1",
+  MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
+},
+{
+  MariaDB_PSM_PLUGIN,
+  &fenced_psm_descriptor,
+  "Deep_Fenced",
+  "Antony T Curtis",
+  "PSM Language Demo whose routines are only run fenced",
   PLUGIN_LICENSE_GPL,
   simple_psm_plugin_init,
   simple_psm_plugin_deinit,

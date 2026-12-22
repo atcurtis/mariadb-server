@@ -387,7 +387,7 @@ public:
   set_stmt_end(THD *thd, const char *cpp_body_end);
 
   bool
-  add_result_sets_to_body(THD *thd);
+  add_chistics_to_body(THD *thd);
 
   /* Statements which use this routine are not safe to log as statements */
   void set_unsafe(LEX::enum_binlog_stmt_unsafe type)

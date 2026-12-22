@@ -305,6 +305,7 @@ static struct st_mysql_psmlanguage java_udf_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version            */
   NULL,                             /* language: the plugin's name  */
+  0,                                /* psm_flags                    */
   java_udf_find,                    /* function resolution function */
   NULL,                             /* compile: no javac inside     */
   java_udf_release,                 /* function release function   */

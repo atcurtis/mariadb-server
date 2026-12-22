@@ -912,6 +912,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  <kwd>  FAST_SYM
 %token  <kwd>  FAULTS_SYM
 %token  <kwd>  FEDERATED_SYM                 /* MariaDB privilege */
+%token  <kwd>  FENCED_SYM
 %token  <kwd>  FILE_SYM
 %token  <kwd>  FIRST_SYM                     /* SQL-2003-N */
 %token  <kwd>  FIXED_SYM
@@ -2065,6 +2066,7 @@ rule:
 %type <NONE> sp_unlabeled_block_not_atomic
 %type <NONE> opt_sp_block_external_params sp_block_external_params
 %type <NONE> sp_block_external_param sp_block_external_body
+%type <NONE> opt_sp_block_fence
 %type <NONE> sp_proc_stmt_in_returns_clause
 %type <lex_str> sp_label
 %type <spblock> sp_decl_handler
@@ -3368,6 +3370,8 @@ sp_chistic:
 sp_c_chistic:
           sp_chistic            { }
         | opt_not DETERMINISTIC_SYM { Lex->sp_chistics.detistic= ! $1; }
+        | FENCED_SYM         { Lex->sp_chistics.fence= SP_FENCED; }
+        | NOT_SYM FENCED_SYM { Lex->sp_chistics.fence= SP_NOT_FENCED; }
         | LANGUAGE_SYM ident
           {
             Lex->sp_chistics.set_language($2);
@@ -16787,6 +16791,7 @@ keyword_sp_var_not_label:
         | EXAMINED_SYM
         | EXCLUDE_SYM
         | EXECUTE_SYM
+        | FENCED_SYM
         | FLUSH_SYM
         | FOLLOWING_SYM
         | GET_SYM
@@ -19849,10 +19854,17 @@ sp_unlabeled_block_not_atomic:
             if (unlikely(Lex->sp_block_external_start(thd, $1, $4)))
               MYSQL_YYABORT;
           }
+          opt_sp_block_fence
           opt_sp_block_external_params
           sp_block_external_body
           END
           {}
+        ;
+
+opt_sp_block_fence:
+          _empty {}
+        | FENCED_SYM         { Lex->sp_block_external_fence(SP_FENCED); }
+        | NOT_SYM FENCED_SYM { Lex->sp_block_external_fence(SP_NOT_FENCED); }
         ;
 
 opt_sp_block_external_params:
