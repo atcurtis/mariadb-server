@@ -100,55 +100,8 @@ inline int inline_cas (volatile int *target, int compare, int exchange)
 	   Need to perform explicit type casting to make the compiler happy.
 	*/
 	return COMPARE_EXCHANGE((volatile long *) target, compare, exchange);
-#elif (defined(__i386) || defined(__x86_64__)) && defined(__GNUC__)
-	char ret;
-	__asm__ __volatile__ (
-		"lock\n\t"
-		"cmpxchg %2,%1\n\t"
-		"sete %0\n\t"
-		: "=q" (ret), "+m" (*(target))
-		: "r" (exchange), "a" (compare)
-		: "cc", "memory"
-		);
-	return ret;
-#elif defined(__ppc__) || defined(__powerpc__)
-	char ret= 0, tmp;
-	__asm__ __volatile__ (
-		"lwsync\n\t"
-		"0:\n\t"
-		"lwarx %1,0,%4\n\t"		/* load and reserve */
-		"cmpw %2,%1\n\t"		/* are the operands equal? */
-		"bne- 1f\n\t"			/* skip if not */
-		"stwcx. %3,0,%4\n\t"	/* store new value if still reserved */
-		"bne- 0b\n\t"			/* loop if lost reservation */
-		"addi %0,0,1\n\t"
-		"isync\n\t"
-		"b 2f\n\t"
-		"1:\n\t"
-		"stwcx. %1,0,%4\n\t"	/* remove reservation */
-		"2:\n\t"
-		: "+r" (ret), "=&r" (tmp)
-		: "r" (compare), "r" (exchange), "b" (target)
-		: "cr0", "memory");
-	return ret;
-    /*
-       We are running gcc on SPARC.
-     */
-#elif defined(__sparc__)
-	char ret;
-	__asm__ __volatile__ (
-		"membar #LoadLoad | #LoadStore | #StoreLoad | #StoreStore\n\t"
-		"cas [%2],%0,%1\n\t"
-		"cmp %0,%1\n\t"
-		"be,a 0f\n\t"
-		"mov 1,%0\n\t"		/* one insn after branch always executed */
-		"clr %0\n\t"
-		"0:\n\t"
-		: "=r" (ret), "+r" (exchange)
-		: "r" (target), "0" (compare)
-		: "memory", "cc"
-		);
-	return ret;
+#elif defined(__GNUC__) && !defined(__SUNPRO_CC)
+	return __sync_bool_compare_and_swap(target, compare, exchange);
     /*
        We are running Sun Studio on Solaris >= 10 (SPARC or x86), use libc implementation
        Todo: get assembler version of atomic_cas_uint().
@@ -171,95 +124,8 @@ inline char inline_cas_pointer (volatile void **target, void *compare, void *exc
 {
 #ifdef _WIN32
 	return COMPARE_EXCHANGE_POINTER(target, compare, exchange);
-#elif (defined(__i386) || defined(__x86_64__)) && defined(__GNUC__)
-	char ret;
-	__asm__ __volatile__ (
-		"lock\n\t"
-		"cmpxchg %2,%1\n\t"
-		"sete %0\n\t"
-		: "=q" (ret), "+m" (*(target))
-		: "r" (exchange), "a" (compare)
-		: "cc", "memory");
-	return ret;
-#elif defined(__ppc__) || defined(__powerpc__)
-	void *ret;
-	if (sizeof(void*) == 8)
-	{
-		__asm__ __volatile__ (
-			"lwsync\n\t"
-			"0:\n\t"
-			"ldarx %0,0,%3\n\t"	/* load and reserve */
-			"cmpw %1,%0\n\t"	/* are the operands equal? */
-			"bne- 1f\n\t"		/* skip if not */
-			"stdcx. %2,0,%3\n\t"	/* store new value if still reserved */
-			"bne- 0b\n\t"		/* loop if lost reservation */
-			"isync\n\t"
-			"b 2f\n\t"
-			"1:\n\t"
-			"stdcx. %0,0,%3\n\t"	/* remove reservation */
-			"2:\n\t"
-			: "=&r" (ret)
-			: "r" (compare), "r" (exchange), "b" (target)
-			: "cr0", "memory"
-			);
-	}
-	else
-	{
-		__asm__ __volatile__ (
-			"lwsync\n\t"
-			"0:\n\t"
-			"lwarx %0,0,%3\n\t"	/* load and reserve */
-			"cmpw %1,%0\n\t"	/* are the operands equal? */
-			"bne- 1f\n\t"		/* skip if not */
-			"stwcx. %2,0,%3\n\t"	/* store new value if still reserved */
-			"bne- 0b\n\t"		/* loop if lost reservation */
-			"isync\n\t"
-			"b 2f\n\t"
-			"1:\n\t"
-			"stwcx. %0,0,%3\n\t"	/* remove reservation */
-			"2:\n\t"
-			: "=&r" (ret)
-			: "r" (compare), "r" (exchange), "b" (target)
-			: "cr0", "memory"
-			);
-	}
-	return (char) (ret == compare);
-    /*
-       We are running gcc on SPARC.
-     */
-#elif defined(__sparc__)
-	char ret;
-	if (sizeof(void*) == 8)
-	{
-		__asm__ __volatile__ (
-			"membar #LoadLoad | #LoadStore | #StoreLoad | #StoreStore\n\t"
-			"casx [%2],%0,%1\n\t"
-			"cmp %0,%1\n\t"
-			"be,a 0f\n\t"
-			"mov 1,%0\n\t"		/* one insn after branch always executed */
-			"clr %0\n\t"
-			"0:\n\t"
-			: "=r" (ret), "+r" (exchange)
-			: "r" (target), "0" (compare)
-			: "memory", "cc"
-			);
-	}
-	else
-	{
-		__asm__ __volatile__ (
-			"membar #LoadLoad | #LoadStore | #StoreLoad | #StoreStore\n\t"
-			"cas [%2],%0,%1\n\t"
-			"cmp %0,%1\n\t"
-			"be,a 0f\n\t"
-			"mov 1,%0\n\t"		/* one insn after branch always executed */
-			"clr %0\n\t"
-			"0:\n\t"
-			: "=r" (ret), "+r" (exchange)
-			: "r" (target), "0" (compare)
-			: "memory", "cc"
-			);
-	}
-	return ret;
+#elif defined(__GNUC__) && !defined(__SUNPRO_CC)
+	return __sync_bool_compare_and_swap((void *volatile*) target, compare, exchange);
     /*
        We are running Sun Studio on Solaris >= 10 (SPARC or x86), use libc implementation
        Todo: get assembler version of atomic_cas_ptr().
@@ -282,31 +148,8 @@ inline INTERLOCK_TYPE interlockedIncrement(volatile INTERLOCK_TYPE *ptr)
 {
 #ifdef _WIN32
 	return InterlockedIncrement ((long*) ptr);
-#elif (defined(__i386) || defined(__x86_64__)) && defined(__GNUC__)
-	INTERLOCK_TYPE ret = 1;
-	__asm__ __volatile__ (
-		"lock\n\t"
-		"xaddl %0,%1\n\t"
-		: "+r" (ret)
-		: "m" (*ptr)
-		: "memory"
-		);
-	return ret + 1;
-#elif defined(__ppc__) || defined(__powerpc__)
-	INTERLOCK_TYPE ret;
-	__asm__ __volatile__ (
-		"lwsync\n\t"
-		"0:\n\t"
-		"lwarx %0,0,%2\n\t"
-		"addi %0,%0,1\n\t"
-		"stwcx. %0,0,%2\n\t"
-		"bne- 0b\n\t"
-		"isync\n\t"
-		: "=&b" (ret), "+m" (*ptr)
-		: "b" (ptr)
-		: "cr0", "memory"
-		);
-	return ret;
+#elif defined(__GNUC__) && !defined(__SUNPRO_CC)
+	return __sync_add_and_fetch(ptr, 1);
 #else
 	for (;;)
 	{
@@ -323,31 +166,8 @@ inline INTERLOCK_TYPE interlockedDecrement(volatile INTERLOCK_TYPE *ptr)
 {
 #ifdef _WIN32
 	return InterlockedDecrement ((long*) ptr);
-#elif (defined(__i386) || defined(__x86_64__)) && defined(__GNUC__)
-	INTERLOCK_TYPE ret = -1;
-	__asm__ __volatile__ (
-		"lock\n\t"
-		"xaddl %0,%1\n\t"
-		: "+r" (ret)
-		: "m" (*ptr)
-		: "memory"
-		);
-	return ret - 1;
-#elif defined(__ppc__) || defined(__powerpc__)
-	INTERLOCK_TYPE ret;
-	__asm__ __volatile__ (
-		"lwsync\n\t"
-		"0:\n\t"
-		"lwarx %0,0,%2\n\t"
-		"addi %0,%0,-1\n\t"
-		"stwcx. %0,0,%2\n\t"
-		"bne- 0b\n\t"
-		"isync\n\t"
-		: "=&b" (ret), "+m" (*ptr)
-		: "b" (ptr)
-		: "cr0", "memory"
-		);
-	return ret;
+#elif defined(__GNUC__) && !defined(__SUNPRO_CC)
+	return __sync_sub_and_fetch(ptr, 1);
 #else
 	for (;;)
 	{
@@ -365,31 +185,8 @@ inline INTERLOCK_TYPE interlockedAdd(volatile INTERLOCK_TYPE* addend,
 {
 #ifdef _WIN32
 	return InterlockedExchangeAdd((long*) addend, value);
-#elif (defined(__i386) || defined(__x86_64__)) && defined(__GNUC__)
-	INTERLOCK_TYPE ret = value;
-	__asm__ __volatile__ (
-		"lock\n\t"
-		"xadd %0,%1\n\t"
-		: "=r" (ret)
-		: "m" (*(addend)), "0" (ret)
-		: "memory"
-		);
-	return ret + value;
-#elif defined(__ppc__) || defined(__powerpc__)
-	INTERLOCK_TYPE ret;
-	__asm__ __volatile__ (
-		"lwsync\n\t"
-		"0:\n\t"
-		"lwarx %0,0,%2\n\t"
-		"add %0,%0,%1\n\t"
-		"stwcx. %0,0,%2\n\t"
-		"bne- 0b\n\t"
-		"isync\n\t"
-		: "=&b" (ret)
-		: "r" (value), "b" (addend)
-		: "cr0", "memory"
-		);
-	return ret;
+#elif defined(__GNUC__) && !defined(__SUNPRO_CC)
+	return __sync_add_and_fetch(addend, value);
 #else
 	for (;;)
 	{
@@ -407,41 +204,8 @@ inline INTERLOCK_TYPE interlockedExchange(volatile INTERLOCK_TYPE* addend,
 {
 #ifdef _WIN32
 	return InterlockedExchange((long*) addend, value);
-#elif (defined(__i386) || defined(__x86_64__)) && defined(__GNUC__)
-	long ret = value;
-	__asm__ __volatile__ (
-		"lock\n\t"
-		"xchg %0,%1\n\t"
-		: "=r" (ret)
-		: "m" (*(addend)), "0" (ret)
-		: "memory"
-		);
-	return ret;
-#elif defined(__ppc__) || defined(__powerpc__)
-	INTERLOCK_TYPE ret;
-	__asm__ __volatile__ (
-		"lwsync\n\t"
-		"0:\n\t"
-		"lwarx %0,0,%3\n\t"	/* ret= *addend */
-		"stwcx. %2,0,%3\n\t"	/* if (reservation == addend)
-					     *addend= value */
-		"bne- 0b\n\t"		/* else
-					    goto 0 */
-		: "=&b" (ret), "+m" (*addend)
-		: "r" (value), "b" (addend)
-		: "cr0", "memory"
-		);
-	return ret;
-#elif defined(__sparc__)
-	INTERLOCK_TYPE ret;
-	__asm__ __volatile__ (
-		"membar #LoadLoad | #LoadStore | #StoreLoad | #StoreStore\n\t"
-		"swap [%1],%0\n\t"
-		: "=r" (ret)
-		: "r" (addend), "0" (value)
-		: "memory"
-		);
-	return ret;
+#elif defined(__GNUC__) && !defined(__SUNPRO_CC)
+	return __atomic_exchange_n(addend, value, __ATOMIC_SEQ_CST);
 #else
 	for (;;)
 	{
