@@ -71,7 +71,7 @@ Record::Record(Table *table, int32 recordNum, Stream *stream)
 	recordNumber = recordNum;
 	const short *p = (short*) stream->segments->address;
 	size = getSize();
-	generation = table->database->currentGeneration;
+	generation = table->database->currentDBGeneration;
 	SET_THIS_RECORD_ACTIVE(false);
 
 	if (*p > 0)
@@ -118,7 +118,7 @@ Record::Record(Table * tbl, Format *fmt)
 	size = sizeof (RecordVersion);
 	encoding = noEncoding;
 	state = recData;
-	generation = format->table->database->currentGeneration;
+	generation = format->table->database->currentDBGeneration;
 	SET_THIS_RECORD_ACTIVE(false);
 
 #ifdef COLLECT_RECORD_HISTORY
@@ -149,7 +149,7 @@ Record::Record(Database *database, Serialize* stream)
 	size = stream->getInt();
 	int len = stream->getDataLength();
 	highWater = 0;
-	generation = database->currentGeneration;
+	generation = database->currentDBGeneration;
 	SET_THIS_RECORD_ACTIVE(true);
 
 #ifdef COLLECT_RECORD_HISTORY
@@ -188,8 +188,11 @@ void Record::setValue(TransactionState * transaction, int id, Value * value, boo
 		{
 		case noEncoding:
 			if (data.record != NULL)
-				DELETE_RECORD (data.record);
+				RECORD_DATA_POOL_DELETE (data.record);
 
+			// this is NOT counted against the record cache because we don't
+			// implement a "placement delete" see MemoryManger.h for
+			// AN implementation
 			data.record = (char*) NEW Value[format->count];
 			encoding = valueVector;
 		case valueVector:
@@ -548,7 +551,7 @@ void Record::release()
 		Table *t = table;
 		const char *tableName = table->name;
 		***/
-		delete this;
+		RECORD_POOL_DELETE(this);
 		}
 }
 
@@ -711,9 +714,12 @@ int Record::setEncodedRecord(Stream *stream, bool interlocked)
 	if (data.record)
 		{
 		if (encoding == valueVector)
+			// this is NOT counted against the record cache because we don't
+			// implement a "placement delete" see MemoryManger.h for
+			// AN implementation
 			delete [] (Value*) data.record;
 		else
-			DELETE_RECORD (data.record);
+			RECORD_DATA_POOL_DELETE (data.record);
 		
 		data.record = NULL;
 		}
@@ -728,7 +734,7 @@ int Record::setEncodedRecord(Stream *stream, bool interlocked)
 	
 	highWater = 0;
 	size +=  vectorLength + stream->totalLength;
-	generation = format->table->database->currentGeneration;
+	generation = format->table->database->currentDBGeneration;
 
 	if (interlocked)
 		{
@@ -738,7 +744,7 @@ int Record::setEncodedRecord(Stream *stream, bool interlocked)
 		
 		if (!COMPARE_EXCHANGE_POINTER(ptr, NULL, dataBuffer))
 			{
-			DELETE_RECORD(dataBuffer);
+			RECORD_DATA_POOL_DELETE(dataBuffer);
 			totalLength = 0;
 			}
 		}
@@ -842,7 +848,7 @@ bool Record::isNull(int fieldId)
 
 void Record::poke()
 {
-	uint64 gen = format->table->database->currentGeneration;
+	uint64 gen = format->table->database->currentDBGeneration;
 	
 	if (generation != gen)
 		generation = gen;
@@ -886,7 +892,7 @@ int Record::setRecordData(const UCHAR * dataIn, int dataLength)
 	
 	if (!COMPARE_EXCHANGE_POINTER(ptr, NULL, dataBuffer))
 		{
-		DELETE_RECORD(dataBuffer);
+		RECORD_DATA_POOL_DELETE(dataBuffer);
 		totalLength = 0;
 		}
 		
@@ -906,6 +912,9 @@ void Record::deleteData(bool now)
 		switch (encoding)
 			{
 			case valueVector:
+				// this is NOT counted against the record cache because we don't
+				// implement a "placement delete" see MemoryManger.h for
+				// AN implementation
 				if (now)
 					delete [] (Value*) data.record;
 				else
@@ -915,7 +924,7 @@ void Record::deleteData(bool now)
 			default:
 				if (now)
 					{
-					DELETE_RECORD (data.record);
+					RECORD_DATA_POOL_DELETE (data.record);
 					}
 				else
 					format->table->queueForDelete((char *) data.record);
@@ -943,32 +952,27 @@ void Record::validateData(void)
 }
 
 // Allocate a record data buffer from the record cache.
-// Use an non-thread-safe increment of recordPoolAllocCount.  It allows 
-// full concurrency by multiple threads but it may miss a check every 
-// now and then.  This keeps the code from doing this check every time.
-// It is done about every 128 allocations from the record cache.
-
 char* Record::allocRecordData(int length)
 {
 	for (int n = 1;; ++n)
 		try
 			{
-			if (format && format->table)
-				if ((++format->table->database->recordPoolAllocCount & 0x7F) == 0)
-					format->table->database->checkRecordScavenge();
-
-			return POOL_NEW(format->table->database->recordDataPool) char[length];
+			char *retMe;
+			retMe = (char *) RECORD_DATA_POOL_NEW(length);
+			RECORD_DATA_POOL_CHECK_SCAVENGE(format->table->database);
+			return retMe;
 			}
 		catch (SQLException& exception)
 			{
-			// If the error was out-of-memory, signal the scavenger,
-			// sleep(10),and try again. But try a limited number of times.
+			// If the error was out-of-memory, force a scavenger run,
+			// sleep(SomeTime),and try again.
+			// But try a limited number of times.
 
 			if (   exception.getSqlcode() != OUT_OF_RECORD_MEMORY_ERROR
 				|| n > OUT_OF_RECORD_MEMORY_RETRIES)
 				throw;
 			
-			format->table->database->signalScavenger(true);
+			format->table->database->scavengerThreadWakeup(true);
 
 			// Give the scavenger thread a chance to release memory.
 			// Increase the wait time per iteration.

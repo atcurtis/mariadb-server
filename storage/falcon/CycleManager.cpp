@@ -186,7 +186,7 @@ void CycleManager::cycleManager(void)
 		for (BufferList *bufferList; (bufferList = doomedBuffers);)
 			{
 			doomedBuffers = bufferList->next;
-			DELETE_RECORD (bufferList->zombie);
+			RECORD_DATA_POOL_DELETE (bufferList->zombie);
 			delete bufferList;
 			}
 		}

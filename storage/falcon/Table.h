@@ -41,9 +41,9 @@ static const int PreCommit	= 64;
 static const int PostCommit	= 128;
 
 static const int BL_SIZE			= 128;
-static const int FORMAT_HASH_SIZE	= 20;
-static const int SYNC_VERSIONS_SIZE	= 32; // 16;
-static const int SYNC_THAW_SIZE		= 32; // 16;
+static const int FORMAT_HASH_SIZE	= 32;
+static const int SYNC_VERSIONS_SIZE	= 64;
+static const int SYNC_THAW_SIZE		= 32;
 
 #define FOR_FIELDS(field,table)	{for (Field *field=table->fields; field; field = field->next){
 
@@ -261,6 +261,8 @@ public:
 	TableSpace		*tableSpace;
 	uint64			cardinality;
 	uint64			priorCardinality;
+	uint64			lastChangeGeneration;
+	uint64			priorCardinalityGeneration;
 	int				tableId;
 	int				dataSectionId;
 	int				blobSectionId;
@@ -274,7 +276,7 @@ public:
 	bool			alterIsActive;
 	bool			deleting;					// dropping or truncating.
 	int32			recordBitmapHighWater;
-	int32			ageGroup;
+	//int32			ageGroup;
 	uint32			debugThawedRecords;
 	uint64			debugThawedBytes;
 

@@ -965,6 +965,14 @@ SOURCE=.\SyncObject.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\SyncObjectV2Atomic.cpp
+# End Source File
+# Begin Source File
+
+SOURCE=.\SyncObjectTracked.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\SyncWait.cpp
 # End Source File
 # Begin Source File

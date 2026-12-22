@@ -207,6 +207,7 @@ Index* Table::addIndex(const char * name, int numberFields, int type)
 	Sync sync(&syncObject, "Table::addIndex");
 	sync.lock(Exclusive);
 
+	lastChangeGeneration = database->currentDBGeneration;
 	Index *index = NEW Index(this, name, numberFields, type);
 	addIndex(index);
 
@@ -221,6 +222,7 @@ void Table::dropIndex(const char* indexName, Transaction* transaction)
 	Sync sync(&syncObject, "Table::dropIndex");
 	sync.lock(Exclusive);
 	
+	lastChangeGeneration = database->currentDBGeneration;
 	Index *index = findIndex(indexName);
 		
 	if (index)
@@ -324,6 +326,7 @@ void Table::save()
 
 void Table::insert(Transaction *transaction, int count, Field **fieldVector, Value **values)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	CycleLock cycleLock(database);
 	
@@ -494,6 +497,7 @@ void Table::reformat()
 
 void Table::updateRecord (RecordVersion * record)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	FOR_OBJECTS (TableAttachment*, attachment, &attachments)
 		if (attachment->mask & POST_COMMIT)
 			attachment->postCommit(this, record);
@@ -515,6 +519,7 @@ int Table::numberFields()
 
 Record* Table::fetchNext(int32 start)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	if (view)
 		throw SQLEXCEPTION(BUG_CHECK, "attempted physical access to view");
 
@@ -695,7 +700,7 @@ Record* Table::fetchNext(int32 start)
 Record* Table::databaseFetch(int32 recordNumber)
 {
 	Stream stream;
-	ageGroup = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 
 	if (!dataSection)
 		findSections();
@@ -749,6 +754,7 @@ Record* Table::databaseFetch(int32 recordNumber)
 
 void Table::deleteIndex(Index * index, Transaction *transaction)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	if (index == primaryKey)
 		primaryKey = NULL;
 
@@ -873,7 +879,7 @@ void Table::loadIndexes()
 
 void Table::init(int id, const char *schema, const char *tableName, TableSpace *tblSpace)
 {
-	ageGroup = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 
 	if ( (tableSpace = tblSpace) )
 		dbb = tableSpace->dbb;
@@ -914,6 +920,8 @@ void Table::init(int id, const char *schema, const char *tableName, TableSpace *
 	debugThawedBytes = 0;
 	cardinality = 0;
 	priorCardinality = 0;
+	priorCardinalityGeneration = 0;
+	lastChangeGeneration = 0;
 	alterIsActive = false;
 	syncObject.setName("Table::syncObject");
 	syncTriggers.setName("Table::syncTriggers");
@@ -929,6 +937,7 @@ Record* Table::fetch(int32 recordNumber)
 	sync.lock (Shared);
 	Record *record;
 	
+	lastChangeGeneration = database->currentDBGeneration;
 	for (;;)
 		{
 		if (records)
@@ -999,6 +1008,7 @@ Record* Table::treeFetch(int32 recordNumber)
 	Sync sync (&syncObject, "Table::treeFetch");
 	sync.lock (Shared);
 
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!records)
 		return NULL;
 		
@@ -1107,6 +1117,7 @@ int32 Table::getBlobId(Value * value, int32 oldId, bool cloneFlag, TransactionSt
 {
 	int32 id;
 
+	lastChangeGeneration = database->currentDBGeneration;
 	if (cloneFlag)
 		switch (value->getType())
 			{
@@ -1189,6 +1200,7 @@ int32 Table::getBlobId(Value * value, int32 oldId, bool cloneFlag, TransactionSt
 
 int32 Table::getIndirectId(BlobReference *reference, TransactionState *transaction)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!blobSection)
 		blobSection = dbb->findSection(blobSectionId);
 
@@ -1330,6 +1342,7 @@ void Table::insertIndexes(Transaction *transaction, RecordVersion *record)
 
 void Table::update(Transaction * transaction, Record * oldRecord, int numberFields, Field** updateFields, Value * * values)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	RecordVersion *record = NULL;
 	bool updated = false;
@@ -1549,6 +1562,7 @@ ForeignKey* Table::findForeignKey(ForeignKey * key)
 
 void Table::deleteRecord(Transaction * transaction, Record * orgRecord)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	CycleLock cycleLock(database);
 
@@ -1762,7 +1776,7 @@ void Table::truncate(Transaction *transaction)
 
 	// Reset remaining Table attributes
 	
-	ageGroup = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
 	debugThawedRecords = 0;
 	debugThawedBytes = 0;
 	alterIsActive = false;
@@ -1993,9 +2007,9 @@ void Table::retireRecords(RecordScavenge *recordScavenge)
 
 bool Table::insertIntoTree(Record * record, Record *prior, int recordNumber)
 {
-	ageGroup = database->currentGeneration;
+	lastChangeGeneration = database->currentDBGeneration;
+	Sync sync(&syncObject, "Table::insertIntoTree");
 
-	Sync sync(&syncObject, "Table::insert");
 	
 	if (!record || !records)
 		sync.lock(Exclusive);
@@ -2046,6 +2060,7 @@ bool Table::duplicateBlob(Value * blob, int fieldId, Record * recordChain)
 {
 	bool isDuplicate = false;
 
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!recordChain)
 		return isDuplicate;
 
@@ -2119,6 +2134,7 @@ void Table::expungeBlob(Value * blob)
 	Section *section;
 	int recordNumber = 0;
 
+	lastChangeGeneration = database->currentDBGeneration;
 	switch (blob->getType())
 		{
 		case BlobPtr:
@@ -2923,6 +2939,7 @@ void Table::clearIndexesRebuild()
 
 void Table::deleteRecord(RecordVersion *record, Transaction *transaction)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	if (record->recordNumber >= 0)
 		dbb->logRecord(dataSectionId, record->recordNumber, NULL, transaction);
 }
@@ -2941,6 +2958,7 @@ void Table::insertView(Transaction *transaction, int count, Field **fieldVector,
 
 void Table::deleteRecord(int recordNumber)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	dbb->logRecord(dataSectionId, recordNumber, NULL, 0);
 }
 
@@ -3044,6 +3062,7 @@ void Table::getIndirectBlob(int recordId, BlobReference *blob)
 
 uint Table::insert(Transaction *transaction, Stream *stream)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	RecordVersion *record = NULL;
 	bool insertedIntoTree = false;
@@ -3114,6 +3133,7 @@ uint Table::insert(Transaction *transaction, Stream *stream)
 
 void Table::update(Transaction * transaction, Record *orgRecord, Stream *stream)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	database->preUpdate();
 	
 	Record *candidate = fetch(orgRecord->recordNumber);
@@ -3282,6 +3302,7 @@ void Table::rename(const char *newSchema, const char *newName)
 
 int Table::storeBlob(Transaction *transaction, uint32 length, const UCHAR *data)
 {
+	lastChangeGeneration = database->currentDBGeneration - 1;
 	if (!blobSection)
 		blobSection = dbb->findSection(blobSectionId);
 		
@@ -3295,6 +3316,7 @@ int Table::storeBlob(Transaction *transaction, uint32 length, const UCHAR *data)
 
 void Table::getBlob(int recordNumber, Stream *stream)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	if (!blobSection)
 		blobSection = dbb->findSection(blobSectionId);
 		
@@ -3655,21 +3677,18 @@ bool Table::setAlter(void)
 	return true;
 }
 
-#undef new
-
 // Allocate a RecordVersion object from the record cache.
-// Use an non-thread-safe increment of recordPoolAllocCount.  It allows 
-// full concurrency by multiple threads but it may miss a check every 
-// now and then.  This keeps the code from doing this check every time.
-// It is done about every 128 allocations from the record cache.
-
 RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transaction, Record* priorVersion)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	for (int n = 1;; ++n)
 		{
 		try
 			{
-			return POOL_NEW(database->recordVersionPool) RecordVersion(this, format, transaction, priorVersion);
+			RecordVersion *retMe;
+			retMe = RECORD_VERSION_POOL_NEW RecordVersion(this, format, transaction, priorVersion);
+			RECORD_VERSION_POOL_CHECK_SCAVENGE(database);
+			return retMe;
 			}
 
 		catch (SQLException& exception)
@@ -3678,7 +3697,7 @@ RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transactio
 				|| n > OUT_OF_RECORD_MEMORY_RETRIES)
 				throw;
 
-			database->signalScavenger(true);
+			database->scavengerThreadWakeup(true);
 
 			// Give the scavenger thread a chance to release memory.
 			// Increase the wait time per iteration.
@@ -3692,18 +3711,17 @@ RecordVersion* Table::allocRecordVersion(Format* format, Transaction* transactio
 }
 
 // Allocate a Record object from the record cache.
-// Use an non-thread-safe increment of recordPoolAllocCount.  It allows 
-// full concurrency by multiple threads but it may miss a check every 
-// now and then.  This keeps the code from doing this check every time.
-// It is done about every 128 allocations from the record cache.
-
 Record* Table::allocRecord(int recordNumber, Stream* stream)
 {
+	lastChangeGeneration = database->currentDBGeneration;
 	for (int n = 1;; ++n)
 		{
 		try
 			{
-			return POOL_NEW(database->recordPool) Record (this, recordNumber, stream);
+			Record * retMe;
+			retMe = RECORD_POOL_NEW Record (this, recordNumber, stream);
+			RECORD_POOL_CHECK_SCAVENGE(database);
+			return retMe;
 			}
 
 		catch (SQLException& exception)
@@ -3712,7 +3730,7 @@ Record* Table::allocRecord(int recordNumber, Stream* stream)
 				|| n > OUT_OF_RECORD_MEMORY_RETRIES)
 				throw;
 
-			database->signalScavenger(true);
+			database->scavengerThreadWakeup(true);
 
 			// Give the scavenger thread a chance to release memory.
 			// Increase the wait time per iteration.

@@ -168,7 +168,7 @@ Transaction::~Transaction()
 		ASSERT(false);
 		
 		if (transactionState->syncIsActive.ourExclusiveLock())
-			transactionState->syncIsActive.unlock();
+			transactionState->syncIsActive.unlock(NULL, Exclusive);
 		}
 
 	if (inList)
@@ -303,7 +303,7 @@ void Transaction::commit()
 	syncCommitted.unlock();
 	syncActiveTransactions.unlock();
 	
-	transactionState->syncIsActive.unlock(); // signal waiting transactions
+	transactionState->syncIsActive.unlock(NULL, Exclusive); // signal waiting transactions
 	
 	// signal a gopher to start processing this transaction
 
@@ -359,7 +359,7 @@ void Transaction::commitNoUpdates(void)
 	writePending = false;
 	transactionState->state = Available;
 	syncActiveTransactions.unlock();
-	transactionState->syncIsActive.unlock();
+	transactionState->syncIsActive.unlock(NULL, Exclusive);
 	release();
 }
 
@@ -454,7 +454,7 @@ void Transaction::rollback()
 	transactionManager->activeTransactions.remove(this);
 	syncActiveTransactions.unlock();
 	transactionState->state = RolledBack;
-	transactionState->syncIsActive.unlock();
+	transactionState->syncIsActive.unlock(NULL, Exclusive);
 
 	// Finish the SerialLogTransaction and signal a gopher
 
@@ -546,8 +546,10 @@ void Transaction::chillRecords()
 
 	syncSP.unlock();
 
+#if ENABLE_BACKLOGING
 	if (database->lowMemory && !systemTransaction)
 		backlogRecords();
+#endif	// ENABLE_BACKLOGING
 
 	Log::log(LogInfo, "%d: Record chill: transaction %ld, %ld records, %ld bytes\n", database->deltaTime, transactionId, chilledRecords-chilledBefore,
 				(uint32)(totalDataBefore-totalRecordData), committedRecords);
@@ -631,9 +633,11 @@ void Transaction::addRecord(RecordVersion * record)
 			record->state = saveState;
 		}
 
+#if ENABLE_BACKLOGING
 	if (database->lowMemory && !systemTransaction
 		&& deletedRecords > MAX_LOW_MEMORY_RECORDS)
 		backlogRecords();
+#endif	// ENABLE_BACKLOGING
 
 	// Now that Chilling and Backlogging is done for this transaction, 
 	// it is safe to add the current record

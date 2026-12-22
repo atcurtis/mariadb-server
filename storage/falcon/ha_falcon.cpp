@@ -26,6 +26,7 @@
 #pragma pack()
 #endif
 
+#include "PerfTreeOptions.h"
 #include "ha_falcon.h"
 #include "StorageConnection.h"
 #include "StorageTable.h"
@@ -2495,7 +2496,7 @@ int StorageInterface::check_if_supported_alter(TABLE *altered_table, HA_CREATE_I
 			bool found = false;
 			
 			for (uint n = 0; n < table->s->fields; n++)
-				if (found = (strcmp(table->s->field[n]->field_name, field->field_name) == 0))
+				if ((found = (strcmp(table->s->field[n]->field_name, field->field_name) == 0)))
 					break;
 		
 			if (field && !found)
@@ -3442,6 +3443,104 @@ NfsPluginHandler::~NfsPluginHandler()
 {
 }
 
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+//*****************************************************************************
+//
+// PERFORMANCE FALCON_SYSTEM_MEMORY_SUMMARY
+//
+//*****************************************************************************
+ST_FIELD_INFO perfSystemMemorySummaryFieldInfo[]=
+{
+	{"CURRENT_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Current Bytes", SKIP_OPEN_TABLE},
+	{"ACTIVE_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Active Bytes", SKIP_OPEN_TABLE},
+	{"TOTAL_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Bytes", SKIP_OPEN_TABLE},
+	{"STALL_COUNT",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Stall Count", SKIP_OPEN_TABLE},
+	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
+
+	{"ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Alloc Count", SKIP_OPEN_TABLE},
+	{"DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "DeAlloc Count", SKIP_OPEN_TABLE},
+	{"MISSED_ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed Alloc Count", SKIP_OPEN_TABLE},
+	{"MISSED_DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed DeAlloc Count", SKIP_OPEN_TABLE},
+	{"LARGE_BYPASS",		4, MYSQL_TYPE_LONGLONG,			0, 0, "Large Bypass", SKIP_OPEN_TABLE},
+	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+};
+
+int NfsPluginHandler::getPerfSystemMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond)
+{
+	//return(pluginHandler->fillPerfSystemMemorySummaryTable(thd, tables, cond));
+	InfoTableImpl infoTable(thd, tables, system_charset_info);
+
+	if (storageHandler)
+		storageHandler->getMemorySummaryInfo(&infoTable);
+
+	return infoTable.error;
+}
+
+int NfsPluginHandler::initPerfSystemMemorySummaryInfo(void *p)
+{
+	DBUG_ENTER("initPerfSystemMemorySummaryInfo");
+	ST_SCHEMA_TABLE *schema = (ST_SCHEMA_TABLE *)p;
+	schema->fields_info = perfSystemMemorySummaryFieldInfo;
+	schema->fill_table = NfsPluginHandler::getPerfSystemMemorySummaryInfo;
+
+	DBUG_RETURN(0);
+}
+
+int NfsPluginHandler::deinitPerfSystemMemorySummaryInfo(void *p)
+{
+	DBUG_ENTER("deinitPerfSystemMemorySummaryInfo");
+	DBUG_RETURN(0);
+}
+
+//*****************************************************************************
+//
+// PERFORMANCE FALCON_RECORD_MEMORY_SUMMARY
+//
+//*****************************************************************************
+ST_FIELD_INFO perfRecordMemorySummaryFieldInfo[]=
+{
+	{"CURRENT_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Current Bytes", SKIP_OPEN_TABLE},
+	{"ACTIVE_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Active Bytes", SKIP_OPEN_TABLE},
+	{"TOTAL_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Bytes", SKIP_OPEN_TABLE},
+	{"STALL_COUNT",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Stall Count", SKIP_OPEN_TABLE},
+	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
+
+	{"ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Alloc Count", SKIP_OPEN_TABLE},
+	{"DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "DeAlloc Count", SKIP_OPEN_TABLE},
+	{"MISSED_ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed Alloc Count", SKIP_OPEN_TABLE},
+	{"MISSED_DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed DeAlloc Count", SKIP_OPEN_TABLE},
+	{"LARGE_BYPASS",		4, MYSQL_TYPE_LONGLONG,			0, 0, "Large Bypass", SKIP_OPEN_TABLE},
+	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+};
+
+int NfsPluginHandler::getPerfRecordMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond)
+{
+	//return(pluginHandler->fillPerfSystemMemorySummaryTable(thd, tables, cond));
+	InfoTableImpl infoTable(thd, tables, system_charset_info);
+
+	if (storageHandler)
+		storageHandler->getRecordCacheSummaryInfo(&infoTable);
+
+	return infoTable.error;
+}
+
+int NfsPluginHandler::initPerfRecordMemorySummaryInfo(void *p)
+{
+	DBUG_ENTER("initPerfRecordMemorySummaryInfo");
+	ST_SCHEMA_TABLE *schema = (ST_SCHEMA_TABLE *)p;
+	schema->fields_info = perfRecordMemorySummaryFieldInfo;
+	schema->fill_table = NfsPluginHandler::getPerfRecordMemorySummaryInfo;
+
+	DBUG_RETURN(0);
+}
+
+int NfsPluginHandler::deinitPerfRecordMemorySummaryInfo(void *p)
+{
+	DBUG_ENTER("deinitPerfRecordMemorySummaryInfo");
+	DBUG_RETURN(0);
+}
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
+
 //*****************************************************************************
 //
 // FALCON_SYSTEM_MEMORY_DETAIL
@@ -3494,8 +3593,10 @@ int NfsPluginHandler::getSystemMemorySummaryInfo(THD *thd, TABLE_LIST *tables, C
 	//return(pluginHandler->fillSystemMemorySummaryTable(thd, tables, cond));
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 	if (storageHandler)
 		storageHandler->getMemorySummaryInfo(&infoTable);
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 1
 
 	return infoTable.error;
 }
@@ -3580,8 +3681,10 @@ int NfsPluginHandler::getRecordCacheSummaryInfo(THD *thd, TABLE_LIST *tables, CO
 {
 	InfoTableImpl infoTable(thd, tables, system_charset_info);
 
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 	if (storageHandler)
 		storageHandler->getRecordCacheSummaryInfo(&infoTable);
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 1
 
 	return infoTable.error;
 }
@@ -3634,8 +3737,9 @@ ST_FIELD_INFO tableSpaceIOFieldInfo[]=
 	{"TABLESPACE",	  120, MYSQL_TYPE_STRING,	0, 0, "Tablespace", SKIP_OPEN_TABLE},
 	{"PAGE_SIZE",		4, MYSQL_TYPE_LONG,		0, 0, "Page Size", SKIP_OPEN_TABLE},
 	{"BUFFERS",			4, MYSQL_TYPE_LONG,		0, 0, "Buffers", SKIP_OPEN_TABLE},
-	{"PHYSICAL_READS",	4, MYSQL_TYPE_LONG,		0, 0, "Physical Reads", SKIP_OPEN_TABLE},
-	{"WRITES",			4, MYSQL_TYPE_LONG,		0, 0, "Writes", SKIP_OPEN_TABLE},
+	{"DISK_READS",	4, MYSQL_TYPE_LONG,		0, 0, "Disk Reads", SKIP_OPEN_TABLE},
+	{"DISK_WRITES",			4, MYSQL_TYPE_LONG,		0, 0, "Disk Writes", SKIP_OPEN_TABLE},
+	{"PAGES_WRITTEN",			4, MYSQL_TYPE_LONG,		0, 0, "PgsWritten", SKIP_OPEN_TABLE},
 	{"LOGICAL_READS",	4, MYSQL_TYPE_LONG,		0, 0, "Logical Reads", SKIP_OPEN_TABLE},
 	{"FAKES",			4, MYSQL_TYPE_LONG,		0, 0, "Fakes", SKIP_OPEN_TABLE},
 	{0,					0, MYSQL_TYPE_STRING,	0, 0, 0, SKIP_OPEN_TABLE}
@@ -4011,7 +4115,7 @@ static MYSQL_SYSVAR_STR(scavenge_schedule, falcon_scavenge_schedule,
 static MYSQL_SYSVAR_ULONGLONG(record_memory_max, falcon_record_memory_max,
   PLUGIN_VAR_RQCMDARG, // | PLUGIN_VAR_READONLY,
   "The maximum size of the record memory cache.",
-  NULL, StorageInterface::updateRecordMemoryMax, 250LL<<20, 0, (ulonglong) max_memory_address, 1LL<<20);
+  NULL, StorageInterface::updateRecordMemoryMax, 1LL<<30, 1LL<<22, (ulonglong) max_memory_address, 1LL<<20);
 
 static MYSQL_SYSVAR_ULONGLONG(serial_log_file_size, falcon_serial_log_file_size,
   PLUGIN_VAR_RQCMDARG,
@@ -4028,7 +4132,7 @@ static MYSQL_SYSVAR_UINT(allocation_extent, falcon_allocation_extent,
 static MYSQL_SYSVAR_ULONGLONG(page_cache_size, falcon_page_cache_size,
   PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_READONLY,
   "The amount of memory to be used for the database page cache.",
-  NULL, NULL, 4LL<<20, 2LL<<20, (ulonglong) max_memory_address, 1LL<<20);
+  NULL, NULL, 2LL<<30, 1LL<<22, (ulonglong) ~0, 1LL<<20);
 
 static MYSQL_THDVAR_BOOL(consistent_read, PLUGIN_VAR_OPCMDARG,
    "Enable Consistent Read Mode for Repeatable Reads",
@@ -4072,6 +4176,10 @@ static struct st_mysql_sys_var* falconVariables[]= {
 static st_mysql_storage_engine falcon_storage_engine			=	{ MYSQL_HANDLERTON_INTERFACE_VERSION};
 static st_mysql_information_schema falcon_system_memory_detail	=	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
 static st_mysql_information_schema falcon_system_memory_summary =	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+static st_mysql_information_schema falcon_perf_system_memory_summary =	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
+static st_mysql_information_schema falcon_perf_record_memory_summary	=	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 0
 static st_mysql_information_schema falcon_record_cache_detail	=	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
 static st_mysql_information_schema falcon_record_cache_summary	=	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
 static st_mysql_information_schema falcon_tablespace_io			=	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
@@ -4126,6 +4234,38 @@ mysql_declare_plugin(falcon)
 	NULL,										/* system variables */
 	NULL										/* config options */
 	},
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
+	{
+	MYSQL_INFORMATION_SCHEMA_PLUGIN,
+	&falcon_perf_system_memory_summary,
+	"FALCON_PERF_SYSTEM_MEMORY_SUMMARY",
+	"MySQL AB",
+	"Falcon Performance System Memory Summary.",
+	PLUGIN_LICENSE_GPL,
+	NfsPluginHandler::initPerfSystemMemorySummaryInfo,	/* plugin init */
+	NfsPluginHandler::deinitPerfSystemMemorySummaryInfo,	/* plugin deinit */
+	0x0005,
+	NULL,										/* status variables */
+	NULL,										/* system variables */
+	NULL										/* config options */
+	},
+
+	{
+	MYSQL_INFORMATION_SCHEMA_PLUGIN,
+	&falcon_perf_record_memory_summary,
+	"FALCON_PERF_RECORD_MEMORY_SUMMARY",
+	"MySQL AB",
+	"Falcon Performance Record Memory Summary.",
+	PLUGIN_LICENSE_GPL,
+	NfsPluginHandler::initPerfRecordMemorySummaryInfo,	/* plugin init */
+	NfsPluginHandler::deinitPerfRecordMemorySummaryInfo,	/* plugin deinit */
+	0x0005,
+	NULL,										/* status variables */
+	NULL,										/* system variables */
+	NULL										/* config options   */
+	},
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 9999
 
 	{
 	MYSQL_INFORMATION_SCHEMA_PLUGIN,

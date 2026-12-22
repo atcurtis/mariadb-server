@@ -149,7 +149,7 @@ Cache* Dbb::create(const char * fileName, int pageSz, int64 cacheSize, FileType 
 	odsMinorVersion = ODS_MINOR_VERSION;
 	sequence = 1;
 
-	init(pageSz, (int) ((cacheSize + pageSz - 1) / pageSz));
+	init(pageSz, cacheSize);
 	if(useExistingFile)
 		openFile(fileName, false);
 	else
@@ -173,12 +173,12 @@ Cache* Dbb::create(const char * fileName, int pageSz, int64 cacheSize, FileType 
 	return cache;
 }
 
-void Dbb::init(int pageSz, int cacheSize)
+void Dbb::init(int pageSz, int64 cacheSize)
 {
 	pageSize = pageSz;
 
 	if (!cache && cacheSize)
-		cache = new Cache (database, pageSize, cacheSize / 2, cacheSize);
+		cache = new Cache (database, pageSize, cacheSize);
 
 	init();
 }
@@ -207,13 +207,13 @@ void Dbb::initRepository(Hdr *header)
 
 Bdb* Dbb::fakePage(int32 pageNumber, PageType pageType, TransId transId)
 {
-	++fakes;
+	++dbbFakes;
 	return cache->fakePage (this, pageNumber, pageType, transId);
 }
 
 Bdb* Dbb::fetchPage(int32 pageNumber, PageType pageType, LockType lockType)
 {
-	++fetches;
+	++dbbFetches;
 
 	return cache->fetchPage (this, pageNumber, pageType, lockType);
 }
@@ -225,7 +225,7 @@ Bdb* Dbb::trialFetch(int32 pageNumber, PageType pageType, LockType lockType)
 	
 	if (bdb)
 		{
-		++fetches;
+		++dbbFetches;
 		
 		return bdb;
 		}
@@ -264,6 +264,7 @@ void Dbb::reallocPage(int32 pageNumber)
 
 Bdb* Dbb::handoffPage(Bdb * bdb, int32 pageNumber, PageType pageType, LockType lockType)
 {
+	ASSERT(bdb->pageNumber != pageNumber);
 	Bdb *newBdb = fetchPage (pageNumber, pageType, lockType);
 	BDB_HISTORY(newBdb);
 	bdb->release(REL_HISTORY);
@@ -465,7 +466,7 @@ Cache* Dbb::open(const char * fileName, int64 cacheSize, TransId transId)
 	if (n != 1 || header.pageSize < 1024 || header.pageSize > 32768)
 		throw SQLError(VERSION_ERROR, "invalid database header page size (%d)", header.pageSize);
 		
-	init(header.pageSize, (int) ((cacheSize + header.pageSize - 1) / header.pageSize));
+	init(header.pageSize, cacheSize);
 	Bdb *bdb = fetchPage (HEADER_PAGE, PAGE_header, Exclusive);
 	BDB_HISTORY(bdb);
 	bdb->mark(transId);
@@ -1083,23 +1084,25 @@ void Dbb::reportStatistics()
 	if (!Log::isActive(LogInfo))
 		return;
 		
-	int deltaReads = reads - priorReads;
-	int deltaWrites = writes - priorWrites;
-	int deltaFlushWrites = flushWrites - priorFlushWrites;
-	int deltaFetches = fetches - priorFetches;
+	int deltaReads = dbbReads - priorReads;
+	int deltaPageWrites = dbbPageWrites - priorPageWrites;
+	int deltaWrites = dbbWrites - priorWrites;
+	int deltaFlushWrites = dbbFlushWrites - priorFlushWrites;
+	int deltaFetches = dbbFetches - priorFetches;
 	//int deltaFakes = reads - priorFakes;
 
 	if (!deltaReads && !deltaWrites && !deltaFetches)
 		return;
 
-	Log::log (LogInfo, "%d: Activity on %s: %d fetches, %d reads, %d writes, %d flushWrites\n", database->deltaTime,
-				(const char*) fileName, deltaFetches, deltaReads, deltaWrites, deltaFlushWrites);
+	Log::log (LogInfo, "%d: Activity on %s: %d fetches, %d reads, %d pg writes, %d writes, %d flushWrites\n", database->deltaTime,
+				(const char*) fileName, deltaFetches, deltaReads, deltaPageWrites, deltaWrites, deltaFlushWrites);
 	
-	priorReads = reads;
-	priorWrites = writes;
-	priorFetches = fetches;
-	priorFakes = fakes;
-	priorFlushWrites = flushWrites;
+	priorReads = dbbReads;
+	priorPageWrites = dbbPageWrites;
+	priorWrites = dbbWrites;
+	priorFetches = dbbFetches;
+	priorFakes = dbbFakes;
+	priorFlushWrites = dbbFlushWrites;
 }
 
 void Dbb::dropDatabase()

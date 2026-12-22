@@ -15,7 +15,6 @@
 
 
 #include <memory.h>
-#include <limits.h>
 #include "Engine.h"
 #include "TransactionManager.h"
 #include "Transaction.h"

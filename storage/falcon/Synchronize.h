@@ -51,17 +51,21 @@ class Synchronize
 {
 public:
 	virtual void shutdown();
+	virtual bool isSleeping(void);
+	virtual LockType getLockType(void);
+	virtual void prepareWaitForLock(LockType type);
 	virtual void wake();
 	virtual bool sleep (int milliseconds);
 	virtual bool sleep (int milliseconds, Mutex *callersMutex);
 	virtual void sleep();
+	virtual int64 sleepNano(int64 waitNanoSecs);
 	Synchronize();
 	virtual ~Synchronize();
 
 	bool			shutdownInProgress;
 	bool			sleeping;
-	volatile bool	wakeup;
-	int64			waitTime;
+	int				wakeup;
+	LockType		lockType;			// requested lock type (see SyncObject)
 
 #ifdef _WIN32
 	void	*event;
@@ -69,7 +73,7 @@ public:
 
 #ifdef _PTHREADS
 	pthread_cond_t	condition;
-	pthread_mutex_t	mutex;
+	pthread_mutex_t	mutex; // protects wakeup, sleeping, lockType
 #endif
 	static void freeze(void);
 	static void freezeSystem(void);

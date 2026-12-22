@@ -18,6 +18,9 @@
 
 #include "Mutex.h"
 #include "Priority.h"
+#if PERFORMANCE_TREE_PRIORITY_VERSION == 1
+#include "atomicfast.h"
+#endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 
 class Thread;
 
@@ -26,14 +29,24 @@ class PriorityScheduler
 public:
 	PriorityScheduler(void);
 	~PriorityScheduler(void);
-	
 	void	schedule(int priority);
 	void	finished(int priority);
 
-	int		currentPriority;
-	int		count;
-	Thread	*waitingThreads[PRIORITY_MAX];
+private:
 	Mutex	mutex;
+	int		currentPriority;
+	Thread	*waitingThreads[PRIORITY_MAX];
+#if PERFORMANCE_TREE_PRIORITY_VERSION == 1
+	void QueueAdd(Thread *curThread, int priority);
+	void QueueRemove(Thread *curThread, int priority);
+	int WakeOldest(int priority);
+	int WakeAll(int priority);
+
+	atomicfast_t	active[PRIORITY_MAX];
+	int				reserveAllowed[PRIORITY_MAX];
+#else // PERFORMANCE_TREE_PRIORITY_VERSION == 1
+	int		count;
+#endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 };
 
 #endif

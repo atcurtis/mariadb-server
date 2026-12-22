@@ -29,6 +29,8 @@ AM_CPPFLAGS = -I$(top_srcdir)/include \
 
 falcon_headers= Agent.h Alias.h Application.h \
 		AsciiBlob.h \
+		atomic64.h atomic64-x86_64.h atomic64-sparc.h atomic64-win32.h \
+		atomicfast.h \
 		BackLog.h \
 		BDB.h \
 		BigInt.h \
@@ -107,9 +109,11 @@ falcon_headers= Agent.h Alias.h Application.h \
 		PageInventoryPage.h PagePrecedence.h PageType.h PageWriter.h \
 		Parameter.h Parameters.h PreparedStatement.h PrettyPrint.h \
 		Priority.h \
+		PerfTreeOptions.h \
 		PriorityScheduler.h \
 		Privilege.h PrivilegeObject.h PrivType.h Properties.h \
-		Protocol.h PStatement.h Queue.h QueryString.h RecordGroup.h \
+		Protocol.h PStatement.h QueueTracked.h Queue.h QueryString.h \
+		RecordGroup.h \
 		Record.h RecordLeaf.h \
 		RecordLocatorPage.h \
 		RecordSection.h \
@@ -194,6 +198,7 @@ falcon_headers= Agent.h Alias.h Application.h \
 		Synchronize.h \
 		SyncHandler.h \
 		SyncObject.h \
+		SyncObjectTracked.h \
 		SyncTest.h \
 		SyncWait.h \
 		Syntax.h \
@@ -278,6 +283,7 @@ falcon_sources= Agent.cpp Alias.cpp \
 		MemControl.cpp \
 		MemFreeBlock.cpp \
 		MemMgr.cpp \
+		MemMgrV0SysDefault.cpp \
 		MemoryResultSetColumn.cpp \
 		MemoryResultSet.cpp MemoryResultSetMetaData.cpp \
 		MetaDataResultSet.cpp Module.cpp \
@@ -381,6 +387,8 @@ falcon_sources= Agent.cpp Alias.cpp \
 		Synchronize.cpp \
 		SyncHandler.cpp \
 		SyncObject.cpp\
+		SyncObjectV2Atomic.cpp\
+		SyncObjectTracked.cpp\
 		SyncTest.cpp\
 		Syntax.cpp\
 		TableAttachment.cpp \

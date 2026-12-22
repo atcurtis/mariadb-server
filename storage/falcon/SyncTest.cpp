@@ -19,111 +19,316 @@
 #include "Sync.h"
 #include "Thread.h"
 #include "Threads.h"
+#include "atomicfast.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif // _WIN32
+
+#ifdef _PTHREADS
+#include <pthread.h>
+#endif // _PTHREADS
+
+typedef struct _call_param_s {
+	SyncTest *thisThread;
+	int SharedOrExclusive;
+} call_param_t;
 
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
 #endif
 
+static const int MAX_THREADS    = 16;
+static const int TEST_TIME	= 5000;
+static call_param_t Params[MAX_THREADS];
+static atomicfast_t StartReady;
+#ifdef SYNC_TEST_VERIFY_CORRECT
+static atomicfast_t ExclNum;
+#endif // SYNC_TEST_VERIFY_CORRECT
+
+#ifdef _WIN32
+HANDLE startEvent;
+static inline void START_ALL(void)
+{
+	SetEvent (startEvent);
+}
+static inline int WAIT_FOR_START(void)
+{
+	int ret = WaitForSingleObject(startEvent, 1000 * 10); // 10 seconds
+	if (ret == WAIT_TIMEOUT)
+		return(1);
+	return(0);
+}
+#endif // _WIN32
+
+#ifdef _PTHREADS
+static pthread_mutex_t StartMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t StartCondition = PTHREAD_COND_INITIALIZER;
+static inline void START_ALL(void)
+{
+	pthread_cond_broadcast(&StartCondition); // everybody GO
+}
+static inline int WAIT_FOR_START(void)
+{
+	pthread_mutex_lock(&StartMutex);
+	pthread_cond_wait(&StartCondition, &StartMutex);
+	pthread_mutex_unlock(&StartMutex);
+	return(0);
+}
+#endif
+
+static inline void ZERO_START_READY(void)
+{
+	atomicfast_set(&StartReady, 0);
+}
+static inline void INC_START_READY(void)
+{
+	atomicfast_inc(&StartReady);
+}
+static inline int64 READ_START_READY(void)
+{
+	int64 Ret;
+	Ret = atomicfast_read(&StartReady);
+	return(Ret);
+}
+
 SyncTest::SyncTest(void) : Thread("SyncTest")
 {
-	threads = NULL;
+	myThreads = NULL;
+	myThreadBarn = NULL;
+#ifdef _WIN32
+	startEvent = CreateEvent (NULL, false, false, NULL);
+#endif
 }
 
 SyncTest::~SyncTest(void)
 {
+#ifdef _WIN32
+	CloseHandle (startEvent);
+#endif
 	useCount = 0;
-	delete [] threads;
+	delete [] myThreads;
+	//delete myThreadBarn;
 }
 
-void SyncTest::test()
+void SyncTest::test(void)
 {
-	if (!threads)
-		threads = new SyncTest[MAX_THREADS];
+	if (!myThreads)
+		myThreads = new SyncTest[MAX_THREADS];
 	
-	Sync sync(&starter, "SyncTest::test");
-	Threads *threadBarn = new Threads(NULL, MAX_THREADS);
-	int grandTotal = 0;
-		
-	for (int n = 1; n <= MAX_THREADS; ++n)
+	if (!myThreadBarn)
+		myThreadBarn = new Threads(NULL, MAX_THREADS);
+
+	for (int loop = 0; loop < MAX_THREADS; loop++)
 		{
-		sync.lock(Exclusive);
+		SyncTest *thread = myThreads + loop;
+		thread->parent = this;
+		Params[loop].thisThread = thread;
+		}
+
+	for (int loop=0; loop < MAX_THREADS; loop ++) {
+		Params[loop].SharedOrExclusive = 0;
+	}
+	oneRun("Shared Only");
+
+	for (int loop=0; loop < MAX_THREADS; loop ++) {
+		Params[loop].SharedOrExclusive = 0;
+	}
+	Params[0].SharedOrExclusive = 1;
+	oneRun("Single Exclusive");
+
+	for (int loop=0; loop < MAX_THREADS; loop ++) {
+		if ((loop % 2) == 0) {
+			Params[loop].SharedOrExclusive = 0;
+		} else {
+			Params[loop].SharedOrExclusive = 1;
+		}
+	}
+	oneRun("50/50-ShFirst");
+
+	for (int loop=0; loop < MAX_THREADS; loop ++) {
+		if ((loop % 2) == 1) {
+			Params[loop].SharedOrExclusive = 0;
+		} else {
+			Params[loop].SharedOrExclusive = 1;
+		}
+	}
+	oneRun("50/50-ExFirst");
+
+	for (int loop=0; loop < MAX_THREADS; loop ++) {
+		Params[loop].SharedOrExclusive = 1;
+	}
+	Params[0].SharedOrExclusive = 0;
+	oneRun("Single Shared");
+
+	for (int loop=0; loop < MAX_THREADS; loop ++) {
+		Params[loop].SharedOrExclusive = 1;
+	}
+	oneRun("Exclusive Only");
+
+	myThreadBarn->release();
+	printf("\nFalcon::SyncTest Complete\n");
+	fflush(stdout);
+}
+
+void SyncTest::oneRun(const char *const comment)
+{
+	int grandTotal = 0;
+	int loop;
+
+	printf("\n%-14.14s:test time %s mili-seconds\n", comment, (const char *)format(TEST_TIME));
+	fflush(stdout);
+
+	//Thread::sleep(5000); // idle for a few moments
+	for (int thdcnt = 1; thdcnt <= MAX_THREADS; ++thdcnt)
+		{
+#ifdef TRACE_SYNC_OBJECTS
 		int collisions = syncObject.getCollisionCount();
-		stop = false;
-		int thd;
-		
-		for (thd = 0; thd < n; ++thd)
+#endif // TRACE_SYNC_OBJECTS
+		st_stop = false;
+#ifdef SYNC_TEST_VERIFY_CORRECT
+		st_num = 0;
+		atomicfast_set(&ExclNum,0);
+#endif // SYNC_TEST_VERIFY_CORRECT
+
+		ZERO_START_READY();
+
+		for (loop = 0; loop < thdcnt; loop++)
 			{
-			SyncTest *thread = threads + thd;
-			thread->parent = this;
-			thread->ready = false;
-			threadBarn->start("", testThread, thread);
+			myThreadBarn->start("", testThread, &Params[loop]);
 			}
-		
+
 		for(;;)
 			{
-			bool waiting = false;
-			
-			for (thd = 0; thd < n; ++thd)
-				if (!threads[thd].ready)
-					{
-					waiting = true;
-					break;
-					}
-			
-			if (!waiting)
+			if (READ_START_READY() == thdcnt)
+				{
 				break;
-				
+				}
 			Thread::sleep(100);
 			}
-			
-		sync.unlock();
-		Thread::sleep(1000);
-		stop = true;
-		threadBarn->waitForAll();
+
+		START_ALL();
+
+		Thread::sleep(TEST_TIME);
+		st_stop = true;
+		myThreadBarn->waitForAll();
+		
+		// s... -- shared
+		// e... -- exclusive
+		// b... -- both (shared + exclusive)
+		int stot=0, scnt=0, etot=0, ecnt=0, btot=0, bcnt=0;
 		int total = 0;
-		
-		for (thd = 0; thd < n; ++thd)
-			total += threads[thd].count;
-		
-		if (n != 1)
+
+		printf("%-14.14s: Threads %d: Detail:",comment, thdcnt);
+		for (int thd = 0; thd < thdcnt; ++thd) {
+			total += myThreads[thd].st_count;
+			//printf(" thd=%d thdcnt=%d %p [%d]=%p\n", thd,thdcnt, myThreads,thd, &myThreads[thd]);
+	//fflush(stdout);
+			if (Params[thd].SharedOrExclusive == 0) {
+				printf(" %d(S)", myThreads[thd].st_count);
+				stot += myThreads[thd].st_count;
+				scnt ++;
+			} else {
+				printf(" %d(E)", myThreads[thd].st_count);
+				etot += myThreads[thd].st_count;
+				ecnt ++;
+			}
+		} // for all threads
+
+		if (thdcnt != 1)
 			grandTotal += total;
-			
-		printf("%d threads, %s cycles, %s collisions\n", n, 
+
+		btot = etot + stot;
+		bcnt = ecnt + scnt;
+		printf("\n%-14.14s: Threads %d: Summary: Excl=%s/%s=%s Shrd=%s/%s=%s Both=%s/%s=%s\n",
+			comment,
+			thdcnt,
+			(const char *)format(etot),
+			(const char *)format(ecnt),
+			(const char *)format(ecnt >0? etot/ecnt : 0),
+			(const char *)format(stot),
+			(const char *)format(scnt),
+			(const char *)format(scnt >0? stot/scnt : 0),
+			(const char *)format(btot),
+			(const char *)format(bcnt),
+			(const char *)format(bcnt >0? btot/bcnt : 0));
+		
+#ifdef TRACE_SYNC_OBJECTS
+		printf("%-14.14s: Threads %d: Collisions: %s cycles, %s collisions\n", 
+				comment, thdcnt, 
 				(const char*) format(total), 
 				(const char*) format(syncObject.getCollisionCount() - collisions));
+#else // TRACE_SYNC_OBJECTS
+		printf("%-14.14s: Threads %d: Collisions: %s cycles, NA collisions\n",
+				comment, thdcnt, 
+				(const char*) format(total));
+#endif // TRACE_SYNC_OBJECTS
+		/*** KELLY VERSION
+		for (int thd = 0; thd < n; ++thd)
+			printf("thread[%d] %s locks\n", thd,
+					(const char*) format(myThreads[thd].st_count));
+		KELLY VERSION ***/
 
-		/***
-		for (thd = 0; thd < n; ++thd)
-			printf(" %d", threads[thd].count);
-					
-		printf("\n");
-		***/
 		}
 	
-	printf ("Average cycles %s\n", (const char*) format(grandTotal / (MAX_THREADS - 1)));
-	threadBarn->shutdownAll();
-	threadBarn->waitForAll();
-	threadBarn->release();
+	printf ("%-14.14s: Average cycles (ignoring single thread value) %s\n", comment, (const char*) format(grandTotal / (MAX_THREADS - 1)));
+	fflush(stdout);
+	myThreadBarn->shutdownAll();
+	myThreadBarn->waitForAll();
 }
 
 void SyncTest::testThread(void* parameter)
 {
-	((SyncTest*) parameter)->testThread();
+	call_param_t *MyParam;
+
+	MyParam = (call_param_t *)parameter;
+	if (MyParam->SharedOrExclusive == 0)
+		MyParam->thisThread->sharedTestThread();
+	else
+		MyParam->thisThread->exclusiveTestThread();
 }
 
-void SyncTest::testThread(void)
+void SyncTest::sharedTestThread(void)
 {
-	count = 0;
-	Sync syncStart(&starter, "SyncTest::testThread(1)");
-	ready = true;
-	syncStart.lock(Shared);
-	Sync sync(&parent->syncObject, "SyncTest::testThread(2)");
-	
-	while (!parent->stop)
+	Sync sync(&parent->syncObject, "SyncTest::sharedTestThread");
+	st_count = 0;
+
+	INC_START_READY();
+	if (WAIT_FOR_START() != 0) {
+		return;
+	}
+
+	while (!parent->st_stop)
 		{
-		++count;
+		++st_count;
 		sync.lock(Shared);
+#ifdef SYNC_TEST_VERIFY_CORRECT
+		ASSERT(parent->st_num == atomicfast_read(&ExclNum));
+#endif // SYNC_TEST_VERIFY_CORRECT
+		sync.unlock();
+		}
+}
+
+void SyncTest::exclusiveTestThread(void)
+{
+	st_count = 0;
+	Sync sync(&parent->syncObject, "SyncTest::exclusiveTestThread");
+
+	INC_START_READY();
+	if (WAIT_FOR_START() != 0) {
+		return;
+	}
+
+	while (!parent->st_stop)
+		{
+		++st_count;
+		sync.lock(Exclusive);
+#ifdef SYNC_TEST_VERIFY_CORRECT
+		// the order of these increments is important
+		atomicfast_inc(&ExclNum);
+		parent->st_num ++;
+#endif // SYNC_TEST_VERIFY_CORRECT
 		sync.unlock();
 		}
 }

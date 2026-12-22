@@ -119,7 +119,8 @@ SET(FALCON_SOURCES
 		Log.cpp
 		LogLock.cpp
 		LogStream.cpp 
-		MemMgr.cpp 
+		MemMgr.cpp
+		MemMgrV0SysDefault.cpp
 		MemControl.cpp 
 		MemFreeBlock.cpp 
 		MemoryResultSetColumn.cpp
@@ -278,6 +279,8 @@ SET(FALCON_SOURCES
 		Synchronize.cpp
 		SyncHandler.cpp
 		SyncObject.cpp
+		SyncObjectV2Atomic.cpp
+		SyncObjectTracked.cpp
 		SyncTest.cpp
 		Syntax.cpp
 		TableAttachment.cpp

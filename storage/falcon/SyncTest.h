@@ -19,8 +19,7 @@
 
 #include "Thread.h"
 #include "SyncObject.h"
-
-static const int MAX_THREADS	= 10;
+//#define SYNC_TEST_VERIFY_CORRECT 1
 
 class SyncTest : public Thread
 {
@@ -28,19 +27,22 @@ public:
 	SyncTest(void);
 	~SyncTest(void);
 	
-	SyncTest	*threads;
+	SyncTest	*myThreads;
+	Threads		*myThreadBarn;
 	static void testThread(void* parameter);
-	void		test();
-	void		testThread(void);
+	void		oneRun(const char *const comment);
+	void		test(void);
+	void		sharedTestThread(void);
+	void		exclusiveTestThread(void);
 	JString		format(long number);
 	
-	bool		stop;
-	bool		ready;
-	int			count;
-	int			lockCollisions;
-	int			unlockCollisions;
+	bool		st_stop;
+	bool		st_ready;
+	int			st_count;
+#ifdef SYNC_TEST_VERIFY_CORRECT
+	int64		st_num;
+#endif // SYNC_TEST_VERIFY_CORRECT
 	SyncTest	*parent;
-	SyncObject	starter;
 	SyncObject	syncObject;
 };
 

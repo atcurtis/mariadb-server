@@ -159,8 +159,10 @@ void Threads::shutdownAll()
 
 void Threads::clear()
 {
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	for (Thread *thread = activeThreads.first; thread; thread = thread->next)
 		thread->marked = false;
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 }
 
 void Threads::waitForAll()

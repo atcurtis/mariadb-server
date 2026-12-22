@@ -13,9 +13,12 @@
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
+#include "Engine.h"
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+//#warning performance tree: falcon memory manager large/small blocks used.
 
 #include <stdio.h>
-#include "Engine.h"
 #include "MemMgr.h"
 #include "MemFreeBlock.h"
 
@@ -481,3 +484,4 @@ int MemFreeBlock::count(void)
 		
 	return count;
 }
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1

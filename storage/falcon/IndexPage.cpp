@@ -1199,7 +1199,9 @@ void IndexPage::logIndexPage(Bdb *bdb, TransId transId, Index *index)
 		return;
 
 	ASSERT(bdb->useCount > 0);
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	ASSERT(bdb->lockType == Exclusive);
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	ASSERT(bdb->isDirty);
 	IndexPage *indexPage = (IndexPage*) bdb->buffer;
 	dbb->serialLog->logControl->indexPage.append(

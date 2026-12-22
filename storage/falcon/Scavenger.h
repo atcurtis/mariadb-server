@@ -37,7 +37,6 @@ class Scavenger : public Schedule
 {
 public:
 	virtual void execute (Scheduler *scheduler);
-	void scavenge();
 	Scavenger(Database *db, ScavengerType scavengerType, const char *schedule);
 
 protected:

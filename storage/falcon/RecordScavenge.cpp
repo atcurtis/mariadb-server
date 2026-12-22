@@ -29,13 +29,13 @@
 RecordScavenge::RecordScavenge(Database *db, uint64 generation, bool forceScavenge)
 								: database(db), baseGeneration(generation), forced(forceScavenge)
 {
-	cycle = ++database->scavengeCycle;
+	scavengeCycle = database->scavengeCycle++;
 
 	memset(ageGroups, 0, sizeof(ageGroups));
 	veryOldRecords = 0;
 	veryOldRecordSpace = 0;
 
-	startingActiveMemory = database->recordMemoryControl->getCurrentMemory(MemMgrRecordData);
+	startingActiveMemory = MemMgrGetRecordDataPoolSize();
 	prunedActiveMemory = 0;
 	retiredActiveMemory = 0;
 
@@ -216,19 +216,17 @@ Record* RecordScavenge::inventoryRecord(Record* record)
 
 		if (rec == record)
 			{
-			int64 age = (int64) baseGeneration - (int64) rec->generation;
+			int64 age = (int64) baseGeneration - (int64) rec->generation + 1;
 
 			// While this inventory is happening, newer records could be
 			// created that are a later generation than our baseGeneration.
 			// So check for age < 0.
 
-			if (age < 0)
+			if (age < 1)
 				ageGroups[0] += size;
-			else if (age < 1)
-				ageGroups[0] += size;
-			else if (age < (int64) AGE_GROUPS)
+			else if (age < (int64) RETIRE_AGE_GROUPS)
 				ageGroups[age] += size;
-			else	// age >= AGE_GROUPS
+			else	// age >= RETIRE_AGE_GROUPS
 				{
 				veryOldRecords++;
 				veryOldRecordSpace += size;
@@ -241,25 +239,29 @@ Record* RecordScavenge::inventoryRecord(Record* record)
 
 uint64 RecordScavenge::computeThreshold(uint64 spaceToRetire)
 {
-	uint64 totalSpace = veryOldRecordSpace;
-	scavengeGeneration = baseGeneration;
+	uint64 reclaimableSpace = veryOldRecordSpace;
+	scavengeGeneration = 0;
 	
+#if ENABLE_BACKLOGING
 	// Don't mess around if memory is critical
-	
 	if (database->lowMemory)
-		return scavengeGeneration;
+		return baseGeneration;
+#endif	// ENABLE_BACKLOGING
 
-	// The baseGeneration is the currentGeneration when the scavenge started
+	// The baseGeneration is the currentDBGeneration when the scavenge started
 	// It is in ageGroups[0].  Next oldest in ageGroups[1], etc.
 	// Find the youngest generation to start scavenging.
 	// Scavenge that scavengeGeneration and older.
 
-	for (int n = AGE_GROUPS - 1; n && !scavengeGeneration; n--)
+	for (int n = RETIRE_AGE_GROUPS - 1; n > 0; n--)
 		{
-		totalSpace += ageGroups[n];
+		reclaimableSpace += ageGroups[n];
 
-		if (totalSpace >= spaceToRetire)
+		if (reclaimableSpace >= spaceToRetire)
+			{
 			scavengeGeneration = baseGeneration - n;
+			break;
+			}
 		}
 
 	return scavengeGeneration;
@@ -268,7 +270,7 @@ uint64 RecordScavenge::computeThreshold(uint64 spaceToRetire)
 void RecordScavenge::print(void)
 {
 	Log::log(LogScavenge, "=== Scavenge Cycle " I64FORMAT " - %s - %d seconds\n",
-		cycle, (const char*) database->name, retireStop - scavengeStart);
+		scavengeGeneration, (const char*) database->name, retireStop - scavengeStart);
 
 	if (!recordsPruned && !recordsRetired)
 		return;
@@ -277,63 +279,67 @@ void RecordScavenge::print(void)
 
 	// Find the maximum age group represented
 
-	for (max = AGE_GROUPS - 1; max > 0; --max)
+	for (max = RETIRE_AGE_GROUPS - 1; max > 0; --max)
 		if (ageGroups[max])
 			break;
 
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Base Generation=" I64FORMAT 
 		"  Scavenge Generation=" I64FORMAT
-		"  Forced=%d"
+		"  Forced=%d\n",
+		scavengeCycle, baseGeneration, scavengeGeneration, (int)forced);
+#if ENABLE_BACKLOGING
+	Log::log (LogScavenge,
 		"  Low Memory=%d\n", 
-		cycle, baseGeneration, scavengeGeneration, (int)forced, (int)database->lowMemory);
+		(int)database->lowMemory);
+#endif	// ENABLE_BACKLOGING
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Oldest Active Transaction=%d\n", 
-		cycle, oldestActiveTransaction);
+		scavengeCycle, oldestActiveTransaction);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Threshold=" I64FORMAT 
 		"  Floor=" I64FORMAT 
 		"  Now=" I64FORMAT "\n", 
-		cycle, database->recordScavengeThreshold, 
+		scavengeCycle, database->recordScavengeThreshold, 
 		database->recordScavengeFloor,
 		retiredActiveMemory );
 	for (uint64 n = 0; n <= max; ++n)
 		if (ageGroups [n])
 			Log::log (LogScavenge,"Cycle=" I64FORMAT 
 				"  Age=" I64FORMAT "  Size=" I64FORMAT "\n", 
-				cycle, baseGeneration - n, ageGroups[n]);
+				scavengeCycle, baseGeneration - n, ageGroups[n]);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Very Old Records=" I64FORMAT " Size=" I64FORMAT "\n", 
-		cycle, veryOldRecords, veryOldRecordSpace);
+		scavengeCycle, veryOldRecords, veryOldRecordSpace);
 
 	// Results of the inventory
 
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Inventory; Total records=" I64FORMAT " containing " I64FORMAT " bytes\n", 
-		cycle, totalRecords, totalRecordSpace);
+		scavengeCycle, totalRecords, totalRecordSpace);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Inventory; Pruneable records=" I64FORMAT " containing " I64FORMAT " bytes\n", 
-		cycle, pruneableRecords, pruneableSpace);
+		scavengeCycle, pruneableRecords, pruneableSpace);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Inventory; Retireable records=" I64FORMAT " containing " I64FORMAT " bytes\n", 
-		cycle, retireableRecords, retireableSpace);
+		scavengeCycle, retireableRecords, retireableSpace);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Inventory; unScavengeable records=" I64FORMAT " containing " I64FORMAT " bytes\n", 
-		cycle, unScavengeableRecords, unScavengeableSpace);
+		scavengeCycle, unScavengeableRecords, unScavengeableSpace);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Inventory; max prior reord chain length=" I64FORMAT "\n", 
-		cycle, maxChainLength);
+		scavengeCycle, maxChainLength);
 
 	// Results of the Scavenge Cycle;
 
 	Log::log(LogScavenge, "Cycle=" I64FORMAT 
 		"  Results; Pruned " I64FORMAT " records, " I64FORMAT 
 		" bytes in %d seconds\n", 
-		cycle, recordsPruned, spacePruned, pruneStop - scavengeStart);
+		scavengeCycle, recordsPruned, spacePruned, pruneStop - scavengeStart);
 	Log::log(LogScavenge, "Cycle=" I64FORMAT 
 		"  Results; Retired " I64FORMAT " records, " I64FORMAT 
 		" bytes in %d seconds\n", 
-		cycle, recordsRetired, spaceRetired, retireStop - pruneStop);
+		scavengeCycle, recordsRetired, spaceRetired, retireStop - pruneStop);
 
 	if (!recordsRetired)
 		{
@@ -344,14 +350,14 @@ void RecordScavenge::print(void)
 	Log::log(LogScavenge, "Cycle=" I64FORMAT 
 		"  Results; Remaining " I64FORMAT 
 		" Records, " I64FORMAT " remaining bytes\n", 
-		cycle, recordsRemaining, spaceRemaining);
+		scavengeCycle, recordsRemaining, spaceRemaining);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Results; Active memory at Scavenge Start=" I64FORMAT "\n", 
-		cycle, startingActiveMemory);
+		scavengeCycle, startingActiveMemory);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Results; Active memory after Pruning Records=" I64FORMAT "\n", 
-		cycle, prunedActiveMemory);
+		scavengeCycle, prunedActiveMemory);
 	Log::log (LogScavenge,"Cycle=" I64FORMAT 
 		"  Results; Active memory after Retiring Records=" I64FORMAT "\n", 
-		cycle, retiredActiveMemory );
+		scavengeCycle, retiredActiveMemory );
 }

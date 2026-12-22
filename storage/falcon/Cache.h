@@ -28,6 +28,17 @@
 #include "SyncObject.h"
 #include "Queue.h"
 
+// uncomment DEBUG_SYNC_HASH_TABLE_SIZE to cause more contention and test for race conditions
+//#define DEBUG_SYNC_HASH_TABLE_SIZE (0x01 << 1)
+#ifdef DEBUG_SYNC_HASH_TABLE_SIZE
+#  define DEBUG_SYNC_HASH_TABLE_MASK (DEBUG_SYNC_HASH_TABLE_SIZE - 1)
+#  define PAGENUM_2_LOCK_INDEX(_pgnum, _slot) ((_pgnum) & DEBUG_SYNC_HASH_TABLE_MASK)
+#else /* DEBUG_SYNC_HASH_TABLE_SIZE */
+#  define PAGENUM_2_LOCK_INDEX(_pgnum, _slot) ((_slot))
+#endif /* DEBUG_SYNC_HASH_TABLE_SIZE */
+
+#define PAGENUM_2_SLOT(_pgnum) ((_pgnum) & hashMask)
+
 class Bdb;
 class Dbb;
 class PageWriter;
@@ -54,26 +65,26 @@ public:
 	void	markClean (Bdb *bdb);
 	void	markDirty (Bdb *bdb);
 	void	validate();
-	void	moveToHead (Bdb *bdb);
 	void	flush(int64 arg);
 	void	validateCache(void);
 	void	syncFile(Dbb *dbb, const char *text);
 	void	ioThread(void);
 	void	shutdownThreads(void);
-	bool	continueWrite(Bdb* startingBdb);
 	
 	static void ioThread(void* arg);
 		
-	Bdb*		fakePage (Dbb *dbb, int32 pageNumber, PageType type, TransId transId);
-	Bdb*		fetchPage (Dbb *dbb, int32 pageNumber, PageType type, LockType lockType);
+	Bdb*		fakePage (Dbb *dbb, int32 pageNumber, PageType pageType, TransId transId);
+	Bdb*		fetchPage (Dbb *dbb, int32 pageNumber, PageType pageType, LockType lockType);
 	Bdb*		trialFetch(Dbb* dbb, int32 pageNumber, LockType lockType);
 
 	void		analyzeFlush(void);
 	static void	openTraceFile(void);
 	static void	closeTraceFile(void);
 
-	Cache(Database *db, int pageSize, int hashSize, int numberBuffers);
+	Cache(Database *db, int64 pageSizeIn, int64 cacheSizeIn);
 	virtual ~Cache();
+	int getNumberBuffers(void);
+	int evictAllPages(void);
 
 private:
 	void	startThreads();
@@ -82,43 +93,57 @@ public:
 	SyncObject	syncObject;
 	PageWriter	*pageWriter;
 	Database	*database;
-	int			numberBuffers;
 	bool		shuttingDown;
 	bool		panicShutdown;
 	bool		flushing;
 	bool		recovering;
 
 protected:
-	Bdb*		findBuffer (Dbb *dbb, int pageNumber, LockType lockType);
-	Bdb*		findBdb(Dbb* dbb, int32 pageNumber);
+	void hashTableAdd(Bdb *bdbAddMe, int slot);
+	void hashTableRemove(Bdb *bdbRemoveMe, int slot);
+	void moveToHead(Bdb * bdb);
+	void moveToHeadAlreadyLocked(Bdb * bdb);
+	void moveToTail(Bdb * bdb);
+	void moveToTailAlreadyLocked(Bdb * bdb);
+	bool continueWrite(Bdb* startingBdb);
 
+	Bdb*		getFreeBuffer(void);
+	Bdb*		findBdb(Dbb* dbb, int32 pageNumber, int slot);
+	Bdb*		findBdb(Dbb* dbb, int32 pageNumber);
+	Bdb*		lockFindBdbIncrementUseCount(Dbb* dbb, int32 pageNumber);
+	Bdb*		lockFindBdbForWriteIncrementUseCount(int32 pageNumber, int slot);
+	int			allocMoreBuffers(int maxBdbsDesired);
+	void		updateFlushBitmap(void);
 	int64		flushArg;
+	int			maxBdbs;
+	int			curBdbs;
 	Bdb			*bdbs;
-	Bdb			*endBdbs;
 	Queue<Bdb>	bufferQueue;
 	Bdb			**hashTable;
+	SyncObject  *syncHashTable;
 	Bdb			*firstDirty;
 	Bdb			*lastDirty;
 	Bitmap		*flushBitmap;
+	int			maxHunks;
+	int			curHunks;
 	char		**bufferHunks;
 	Thread		**ioThreads;
 	SectorCache	*sectorCache;
 	SyncObject	syncFlush;
 	SyncObject	syncDirty;
-	SyncObject	syncThreads;
 	SyncObject	syncWait;
 	time_t		flushStart;
 	int			flushPages;
 	int			physicalWrites;
 	int			hashSize;
-	int			pageSize;
-	int			upperFraction;
-	int			numberHunks;
-	int			numberDirtyPages;
+	unsigned int	hashMask;
+	int64			pageSize;
+	unsigned int upperFraction;
 	int			numberIoThreads;
-	volatile int bufferAge;
+	volatile uint64 bufferAge;
 
 private:
+	SyncObject	syncThreads;
 	int			numberIoThreadsStarted;
 
 public:

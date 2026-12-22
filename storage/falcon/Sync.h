@@ -48,8 +48,10 @@ public:
 	LockType	request;
 	Sync		*prior;
 	const char	*location;
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	const char	*marked;
 	void mark(const char* text);
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 };
 
 #endif // !defined(AFX_SYNC_H__59333A55_BC53_11D2_AB5E_0000C01D2301__INCLUDED_)

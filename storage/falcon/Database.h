@@ -25,6 +25,11 @@
 #endif // _MSC_VER >= 1000
 
 #include "SyncObject.h"
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#include "SyncObjectTracked.h"
+#else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
+#define SyncObjectTracked SyncObject
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
 
 #define ODS_VERSION1		1
 #define ODS_VERSION2		2		// Fixed numeric index sign problem, 1/22/2002
@@ -54,21 +59,15 @@ static const int FALC0N_FREEZE				= 8;
 static const int FALC0N_REPORT_WRITES		= 16;
 static const int FALC0N_SYNC_HANDLER		= 32;
 static const int FALC0N_TEST_BITMAP			= 64;
+static const int FALC0N_PAGE_CACHE_EVICT	= 128;
 
 // This constant defines how many times a thread will sleep(10) while 
 // waiting for record cache memory to be freed up by the scavenger thread
 // before it gives up and returns OUT_OF_RECORD_MEMORY_ERROR.
-
 static const int OUT_OF_RECORD_MEMORY_RETRIES = 10;
 
 // Milliseconds per iteration to wait for the Scavenger
-
-static const int SCAVENGE_WAIT_MS			  = 50;
-
-// Scavenger cycles per call to updateCardinalities()
-
-static const int CARDINALITY_FREQUENCY		  = 20;
-
+static const int SCAVENGE_WAIT_MS			  = 20;
 
 #define TABLE_HASH_SIZE		101
 
@@ -150,11 +149,6 @@ public:
 	const char*		fetchTemplate (JString applicationName, JString templateName, TemplateContext *context);
 	void			licenseCheck();
 	void			serverOperation (int op, Parameters *parameters);
-	void			scavenge(bool forced = false);
-	void			scavengeCompiledStatements(void);
-	void			scavengeRecords(bool forced = false);
-	void			pruneRecords(RecordScavenge* recordScavenge);
-	void			retireRecords(RecordScavenge* recordScavenge);
 	int				getMemorySize (const char *string);
 	JString			analyze(int mask);
 	void			upgradeSystemTables();
@@ -164,7 +158,6 @@ public:
 	const char*		getSymbol (const char *string);
 	Role*			findRole (const WCString *schema, const WCString *roleName);
 	PreparedStatement* prepareStatement (Connection *connection, const WCString *sqlStr);
-	CompiledStatement* compileStatement (Connection *connection, JString sqlString);
 	CompiledStatement* getCompiledStatement (Connection *connection, const WCString *sqlString);
 	void			rebuildIndexes();
 	void			removeFromInversion (InversionFilter *filter, Transaction *transaction);
@@ -173,12 +166,6 @@ public:
 	int				createSequence(int64 initialValue);
 	void			ticker();
 	static void		ticker (void *database);
-	static void		cardinalityThreadMain(void * database);
-	void			cardinalityThreadMain(void);
-	void			cardinalityThreadWakeup(void);
-	static void		scavengerThreadMain(void * database);
-	void			scavengerThreadMain(void);
-	void			scavengerThreadWakeup(void);
 	void			validate (int optionMask);
 	Role*			findRole(const char *schemaName, const char * roleName);
 	User*			findUser (const char *account);
@@ -242,7 +229,6 @@ public:
 	void			getTransactionSummaryInfo(InfoTable* infoTable);
 	void			getTableSpaceInfo(InfoTable* infoTable);
 	void			getTableSpaceFilesInfo(InfoTable* infoTable);
-	void			updateCardinalities(void);
 	void			getIOInfo(InfoTable* infoTable);
 	void			getTransactionInfo(InfoTable* infoTable);
 	void			getSerialLogInfo(InfoTable* infoTable);
@@ -251,19 +237,45 @@ public:
 	void			setRecordMemoryMax(uint64 value);
 	void			setRecordScavengeThreshold(int value);
 	void			setRecordScavengeFloor(int value);
-	void			checkRecordScavenge(void);
-	void			signalCardinality(void);
-	void			signalScavenger(bool force = false);
 	void			debugTrace(void);
 	void			pageCacheFlushed(int64 flushArg);
 	JString			setLogRoot(const char *defaultPath, bool create);
 	void			setIOError(SQLException* exception);
 	void			clearIOError(void);
 	void			flushWait(void);
+#if ENABLE_BACKLOGING
 	void			setLowMemory(uint64 spaceNeeded);
 	void			clearLowMemory(void);
+#endif	// ENABLE_BACKLOGING
 
+	void			scavengerThreadWakeup(bool requestForced);
+	void			increaseDBGeneration(void);
+	uint64			scavengeCycle;
+	uint64			lastForceScavengeGeneration;
+private:
+	static void		scavengerThreadMain(void * database);
+	void			scavengerThreadMain(void);
+	void			scavenge(void);
+	void			scavengeCompiledStatements(void);
+	void			scavengeRecords(bool forcedThisCycle);
+	void			pruneRecords(RecordScavenge* recordScavenge);
+	void			retireRecords(RecordScavenge* recordScavenge, bool forcedThisCycle);
+	Scavenger		*scavenger;
+	Thread			*scavengerThread;
+	uint64			scavengeGeneration;
+	volatile INTERLOCK_TYPE	scavengeForced;
+	int				scavengeForcedLast;
 
+	static void		cardinalityThreadMain(void * database);
+	void			cardinalityThreadMain(void);
+	void			cardinalityThreadShutdown(void);
+	void			cardinalityThreadWakeup(void);
+	void			updateCardinalities(void);
+	Thread			*cardinalityThread;
+	uint64			cardinalityGeneration;
+	PreparedStatement	*updateCardinality;
+
+public:
 	Dbb					*dbb;
 	Cache				*cache;
 	JString				name;
@@ -289,31 +301,22 @@ public:
 	bool				panicShutdown;
 	bool				shuttingDown;
 	bool				longSync;
-	bool				lowMemory;
 	int					useCount;
 	int					sequence;
 	int					stepNumber;
-	int					scavengeCycle;
 	Java				*java;
 	Applications		*applications;
 	SyncObject			syncObject;
-	SyncObject			syncTables;
+	SyncObjectTracked	syncTables;
 	SyncObject			syncStatements;   // exclusive lock ok only if syncTables not exclusive
 	SyncObject			syncAddStatement;
 	SyncObject			syncResultSets;
 	SyncObject			syncConnectionStatements;
-	SyncObject			syncScavenge;
-	SyncObject			syncSysDDL;
-	Mutex				syncCardinality;
-	Mutex				syncMemory;
+	SyncObjectTracked	syncSysDDL;
 	PriorityScheduler	*ioScheduler;
 	Threads				*threads;
 	Scheduler			*scheduler;
 	Scheduler			*internalScheduler;
-	Scavenger			*scavenger;
-#ifndef STORAGE_ENGINE
-	Scavenger			*garbageCollector;
-#endif
 	TemplateManager		*templateManager;
 	ImageManager		*imageManager;
 	SessionManager		*sessionManager;
@@ -329,19 +332,11 @@ public:
 	SyncHandler			*syncHandler;
 	SearchWords			*searchWords;
 	Thread				*tickerThread;
-	Thread				*cardinalityThread;
-	Thread				*scavengerThread;
-	volatile INTERLOCK_TYPE	cardinalityThreadSleeping;
-	volatile INTERLOCK_TYPE	cardinalityThreadSignaled;
-	volatile INTERLOCK_TYPE	scavengerThreadSleeping;
-	volatile INTERLOCK_TYPE	scavengerThreadSignaled;
-	volatile INTERLOCK_TYPE	scavengeForced;
 	PageWriter			*pageWriter;
-	PreparedStatement	*updateCardinality;
-	MemControl			*recordMemoryControl;
-	MemMgr				*recordDataPool;	// Record data pool (no object metadata)
-	MemMgr				*recordPool;		// Record object pool
-	MemMgr				*recordVersionPool;	// RecordVersion object pool
+	//MemControl			*recordMemoryControl;
+	//MemMgr				*recordDataPool;	// Record data pool (no object metadata)
+	//MemMgr				*recordPool;		// Record object pool
+	//MemMgr				*recordVersionPool;	// RecordVersion object pool
 	time_t				startTime;
 	
 	volatile int		deltaTime;
@@ -356,18 +351,21 @@ public:
 	int					pendingIOErrorCode;
 	uint32				serialLogBlockSize;
 
-	volatile INTERLOCK_TYPE	currentGeneration;
+	volatile INTERLOCK_TYPE	currentDBGeneration;
 	uint64				recordMemoryMax;
 	uint64				recordScavengeThreshold;
-	uint64				recordScavengeMaxGroupSize;
 	uint64				recordScavengeFloor;
-	uint64				recordPoolAllocCount;
-	uint64				lastGenerationMemory;
-	uint64				lastActiveMemoryChecked;
-	uint64				scavengeCount;
+	//uint64				recordPoolAllocCount;
+	//uint64				lastGenerationMemory;
+	//uint64				lastActiveMemoryChecked;
+	//uint64				scavengeCount;
+#if ENABLE_BACKLOGING
 	uint64				lowMemoryCount;
+	bool				lowMemory;
+#endif	// ENABLE_BACKLOGING
 	time_t				creationTime;
-	volatile time_t		lastScavenge;
+private:
+	CompiledStatement* compileStatement (Connection *connection, JString sqlString);
 };
 
 #endif // !defined(AFX_DATABASE_H__5EC961D1_A406_11D2_AB5B_0000C01D2301__INCLUDED_)

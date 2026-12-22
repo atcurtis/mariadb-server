@@ -63,5 +63,6 @@ void Sequence::rename(const char *newSchema, const char* newName)
 
 Sequence* Sequence::recreate(void)
 {
+	id = 0;
 	return database->sequenceManager->recreateSequence(this);
 }

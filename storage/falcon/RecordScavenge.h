@@ -16,9 +16,6 @@
 #ifndef _RECORD_SCAVENGE_H_
 #define _RECORD_SCAVENGE_H_
 
-static const uint64 AGE_GROUPS = 100;
-static const uint64 AGE_GROUPS_IN_CACHE = 50;
-
 static const int CANNOT_SCAVENGE = 1;
 static const int CAN_BE_RETIRED  = 2;
 static const int CAN_BE_PRUNED   = 3;
@@ -29,7 +26,7 @@ class Record;
 class RecordScavenge
 {
 public:
-	RecordScavenge(Database *db, uint64 generation, bool forceScavenge = false);
+	RecordScavenge(Database *db, uint64 generation, bool forceScavenge);
 	~RecordScavenge(void);
 
 	bool     canBeRetired(Record* record);
@@ -39,7 +36,7 @@ public:
 
 	Database	*database;
 	TransId		oldestActiveTransaction;
-	uint64		cycle;
+	uint64		scavengeCycle;
 	uint64		startingActiveMemory;
 	uint64		prunedActiveMemory;
 	uint64		retiredActiveMemory;
@@ -69,7 +66,7 @@ public:
 	uint64		unScavengeableRecords;
 	uint64		unScavengeableSpace;
 	uint64		maxChainLength;
-	uint64		ageGroups[AGE_GROUPS];
+	uint64		ageGroups[RETIRE_AGE_GROUPS];
 	uint64		veryOldRecords;
 	uint64		veryOldRecordSpace;
 	

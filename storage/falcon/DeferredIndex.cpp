@@ -73,6 +73,48 @@ DeferredIndex::~DeferredIndex(void)
 	freeHunks();
 }
 
+#if PERFORMANCE_TREE_USE_SPECIALIZED_MEMORY_MANAGER_FOR_DI == 0
+// unfortunately we still need to keep track of each alloc call so
+// we can release the sub-memory in the destructor
+typedef struct _memptr_s {
+	struct _memptr_s *NextMemPtr;
+} memptr_t;
+
+void DeferredIndex::initializeSpace(void)
+{
+	hunks = NULL;
+}
+
+void DeferredIndex::freeHunks(void)
+{
+	memptr_t *MemHunk,*MemHunkNext;
+
+	for (MemHunk = (memptr_t *)hunks; MemHunk != NULL; MemHunk = MemHunkNext) {
+		MemHunkNext = MemHunk->NextMemPtr;
+		delete MemHunk;
+	}
+}
+
+void* DeferredIndex::alloc(uint length)
+{
+	memptr_t *MemHunk;
+	void  *returnMemAddr;
+
+	MemHunk = (memptr_t *) new unsigned char[sizeof(memptr_t) + length];
+	returnMemAddr = (void *) &(((unsigned char *)MemHunk)[sizeof(memptr_t)]);
+	MemHunk->NextMemPtr = (memptr_t *)hunks;
+	hunks = (DIHunk *)MemHunk;
+
+	return(returnMemAddr);
+}
+#else // PERFORMANCE_TREE_USE_SPECIALIZED_MEMORY_MANAGER_FOR_DI
+void DeferredIndex::initializeSpace(void)
+{
+	hunks = NULL;
+	base = initialSpace;
+	currentHunkOffset = sizeof(initialSpace);
+}
+
 void DeferredIndex::freeHunks(void)
 {
 	for (DIHunk *hunk; (hunk = hunks);)
@@ -80,13 +122,6 @@ void DeferredIndex::freeHunks(void)
 		hunks = hunk->next;
 		delete hunk;
 		}
-}
-
-void DeferredIndex::initializeSpace(void)
-{
-	hunks = NULL;
-	base = initialSpace;
-	currentHunkOffset = sizeof(initialSpace);
 }
 
 void* DeferredIndex::alloc(uint length)
@@ -107,6 +142,7 @@ void* DeferredIndex::alloc(uint length)
 	
 	return base + currentHunkOffset;
 }
+#endif // PERFORMANCE_TREE_USE_SPECIALIZED_MEMORY_MANAGER_FOR_DI
 
 void DeferredIndex::addNode(IndexKey* indexKey, int32 recordNumber)
 {
@@ -187,7 +223,7 @@ void DeferredIndex::addNode(IndexKey* indexKey, int32 recordNumber)
 	
 	DILeaf *leaf = (DILeaf*) bucket;
 	
-	// If node fix in bucket, find the spot and stick it in.  Good enough.
+	// If node fits in bucket, find the spot and stick it in.  Good enough.
 	
 	if (leaf->count < DEFERRED_INDEX_FANOUT)
 		{

@@ -43,30 +43,17 @@ Scavenger::~Scavenger()
 
 }
 
-
-void Scavenger::scavenge()
-{
-	switch (type)
-		{
-#ifndef STORAGE_ENGINE
-		case scvJava:
-			database->java->garbageCollect();
-			break;
-#endif
-
-		case scvRecords:
-			database->scavenge();
-			break;
-		
-		default:
-			break;
-		}
-}
-
 void Scavenger::execute(Scheduler * scheduler)
 {
-	bool forced = database->scavengeForced || database->lowMemory;
-	database->signalScavenger(forced);
+	if (database->lastForceScavengeGeneration != (uint64)database->currentDBGeneration)
+		{
+		database->lastForceScavengeGeneration = (uint64)database->currentDBGeneration;
+		database->scavengerThreadWakeup(true);
+		}
+		else
+		{
+		database->scavengerThreadWakeup(false);
+		}
 	getNextEvent();
 	scheduler->addEvent (this);
 }

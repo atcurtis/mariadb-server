@@ -56,7 +56,9 @@ Bdb::Bdb()
 #ifdef CHECK_STALLED_BDB
 	stallCount = 0;
 #endif // CHECK_STALLED_BDB
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	markingThread = NULL;
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	priorDirty = nextDirty = NULL;
 	flushIt = false;
 	dbb = NULL;
@@ -65,10 +67,11 @@ Bdb::Bdb()
 
 #ifdef COLLECT_BDB_HISTORY
 	syncHistory.setName("Bdb::syncHistory");
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	lockType = None;
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	initCount = 0;
-	historyCount = 0;
-	memset(history, 0, sizeof(history));
+	addHistory(initCount, __FILE__, __LINE__);
 #endif
 }
 
@@ -81,7 +84,9 @@ Bdb::~Bdb()
 void Bdb::mark(TransId transId)
 {
 	ASSERT(useCount > 0);
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	ASSERT(lockType == Exclusive);
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	ASSERT(!dbb->isReadOnly);
 	transactionId = transId;
 	//cache->validateCache();
@@ -92,11 +97,13 @@ void Bdb::mark(TransId transId)
 		Log::debug("Marking page %d/%d\n", pageNumber, dbb->tableSpaceId);
 #endif
 
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	if (!markingThread)
 		{
 		markingThread = syncObject.getExclusiveThread();
 		++markingThread->pageMarks;
 		}
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 
 	if (!isDirty)
 		{
@@ -109,20 +116,23 @@ void Bdb::addRef(LockType lType)
 {
 	incrementUseCount();
 	syncObject.lock (NULL, lType);
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	lockType = lType;
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 }
 
 void Bdb::release()
 {
 	ASSERT (useCount > 0);
-	decrementUseCount();
 
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	if (markingThread)
 		{
 		//cache->validateCache();
 		--markingThread->pageMarks;
 		markingThread = NULL;
 		}
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 
 	if (isRegistered)
 		{
@@ -130,8 +140,15 @@ void Bdb::release()
 		cache->pageWriter->writePage(dbb, pageNumber, transactionId);
 		}
 
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	syncObject.unlock (NULL, lockType);
+#else // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
+	syncObject.unlock();
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 
+	decrementUseCount();
+
+#ifdef PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 	if (cache->panicShutdown)
 		{
 		Thread *thread = Thread::getThread("Cache::fetchPage");
@@ -139,10 +156,11 @@ void Bdb::release()
 		if (thread->pageMarks == 0)
 			throw SQLError(RUNTIME_ERROR, "Emergency shut is underway");
 		}
+#endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 
 }
 
-void Bdb::setPageHeader(short type)
+void Bdb::setPageHeader(int16 type)
 {
 	buffer->pageType = type;
 
@@ -151,10 +169,22 @@ void Bdb::setPageHeader(short type)
 #endif
 }
 
+void Bdb::setPageHeader(int16 pg_type, int32 pg_num)
+{
+	buffer->pageType = pg_type;
+
+	pageNumber = pg_num;
+#ifdef HAVE_PAGE_NUMBER
+	buffer->pageNumber = pg_num;
+#endif
+}
+
 void Bdb::downGrade(LockType lType)
 {
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	ASSERT (lockType == Exclusive);
 	lockType = lType;
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	syncObject.downGrade (lType);
 }
 
@@ -222,13 +252,15 @@ void Bdb::addHistory(int delta, const char *file, int line)
 
 	// lockType is never set to None from Shared since a shared lock 
 	// can be added concurrently.   So let's try to catch a lock of None here.
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	history[historyOffset].lockType = lockType;
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	if (syncObject.getState() == 0)
 		history[historyOffset].lockType = None;
 
 	history[historyOffset].useCount = useCount;
 	history[historyOffset].delta  = delta;
-	strncpy(history[historyOffset].file, file, BDB_HISTORY_FILE_LEN - 1);
+	history[historyOffset].file = file;
 	history[historyOffset].line = line;
 }
 #endif

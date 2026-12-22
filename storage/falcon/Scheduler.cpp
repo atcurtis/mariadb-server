@@ -101,7 +101,9 @@ void Scheduler::schedule()
 {
 	addRef();
 	Thread *thread = Thread::getThread("Scheduler::schedule");
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	ASSERT (thread->activeLocks == 0);
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 	Sync sync (&syncObject, "Scheduler::schedule");
 
 	for (;;)
@@ -135,12 +137,14 @@ void Scheduler::schedule()
 			sync.unlock();
 			if (!schedule->deleted)
 				schedule->execute (this);
+#if PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 			if (thread->activeLocks)
 				{
 				Log::logBreak ("active lock exitting scheduled process\n");
 				thread->print();
 				ASSERT (thread->activeLocks == 0);
 				}
+#endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 			schedule->release();
 			currentTime = time (NULL);
 			sync.lock (Exclusive);

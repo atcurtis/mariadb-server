@@ -1,3 +1,7 @@
+#ifndef _MEMCONTROL_H_
+#define _MEMCONTROL_H_
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
+
 /* Copyright (C) 2007 MySQL AB
 
    This program is free software; you can redistribute it and/or modify
@@ -13,9 +17,6 @@
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
-
-#ifndef _MEMCONTROL_H_
-#define _MEMCONTROL_H_
 
 class MemMgr;
 
@@ -34,5 +35,5 @@ public:
 	void setMaxSize(uint64 size);
 	void setMaxSize(int mgrId, uint64 size);
 };
-
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1
 #endif

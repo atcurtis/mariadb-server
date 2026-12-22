@@ -14,6 +14,8 @@
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
 #include "Engine.h"
+
+#if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 1
 #include "MemControl.h"
 #include "MemMgr.h"
 
@@ -118,3 +120,4 @@ uint64 MemControl::getCurrentMemory(int poolMask)
 	
 	return inUse;
 }
+#endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1

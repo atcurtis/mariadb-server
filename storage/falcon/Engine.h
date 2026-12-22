@@ -39,9 +39,8 @@ const char SEPARATOR = '\\';
 const char SEPARATOR = '/';
 #endif
 
-#ifdef MEMORY_MANAGER
-#include "MemoryManager.h"
-#endif
+class Stream;
+class InfoTable;
 
 #ifdef NAMESPACE
 namespace NAMESPACE{}		// declare namespace before use
@@ -135,6 +134,12 @@ typedef int64				RecordId;
 
 #ifndef INTERLOCK_TYPE
 #define INTERLOCK_TYPE	int
+#endif
+
+#include "PerfTreeOptions.h"
+
+#ifdef MEMORY_MANAGER
+#include "MemoryManager.h"
 #endif
 
 #ifdef FALCONDB

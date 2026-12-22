@@ -119,7 +119,7 @@ public:
 	Cache*	create(const char *fileName, int pageSize, int64 cacheSize, FileType fileType, 
 		TransId transId, const char *logRoot, bool useExistingFile = false);
 	void	close();
-	void	init(int pageSz, int cacheSize);
+	void	init(int pageSz, int64 cacheSize);
 	void	init();
 	void	initRepository(Hdr *header);
 	void	setODSMinorVersion(int minor);
