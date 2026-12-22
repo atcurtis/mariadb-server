@@ -1,0 +1,81 @@
+#
+# JavaScript routines run fenced as in the server
+#
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= 'JavaScript';
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= 1;
+SET @before= (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'PSM_FENCE_PROCESSES');
+CREATE FUNCTION js_pow(a INT, b INT) RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ let x = Math.pow(a, b); return x; $$;
+SELECT js_pow(2, 3);
+js_pow(2, 3)
+8
+SELECT (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'PSM_FENCE_PROCESSES') - @before AS fence_processes;
+fence_processes
+1
+CREATE FUNCTION js_said_fenced() RETURNS TEXT LANGUAGE JAVASCRIPT FENCED
+AS $$ return 'fenced'; $$;
+SELECT js_said_fenced();
+js_said_fenced()
+fenced
+CREATE PROCEDURE js_out(IN a INT, OUT b INT, INOUT c TEXT) LANGUAGE JAVASCRIPT
+AS $$ b = a * 2; c = c + '!'; return; $$;
+SET @c= 'hi';
+CALL js_out(21, @b, @c);
+SELECT @b, @c;
+@b	@c
+42	hi!
+# Promises
+CREATE FUNCTION js_await() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ let v = await new Promise(r => r(5)); return v; $$;
+SELECT js_await();
+js_await()
+5
+CREATE FUNCTION js_later() RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
+globalThis.t = 'before';
+Promise.resolve().then(() => { globalThis.t += ', later'; });
+return t;
+$$;
+SELECT js_later();
+js_later()
+before
+# SQL, in the session of the caller
+CREATE PROCEDURE js_all(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const res = session.sql('SELECT seq FROM seq_1_to_3').execute();
+const rows = res.fetchAll();
+r = [rows.length, rows.map(row => row.seq).join('+'),
+res.fetchOne() === undefined, res.hasData()].join(',');
+$$;
+CALL js_all(@r);
+SELECT @r;
+@r
+3,1+2+3,true,true
+SET @in_caller= 'seen';
+CREATE FUNCTION js_var() RETURNS TEXT LANGUAGE JAVASCRIPT AS $$
+return session.sql('SELECT @in_caller AS v').execute().fetchOne().v;
+$$;
+SELECT js_var();
+js_var()
+seen
+# The console writes into the server's error log
+CREATE FUNCTION js_log() RETURNS INT LANGUAGE JAVASCRIPT
+AS $$ console.log('fenced hello', 1); console.warn('fenced careful'); return 1 $$;
+SELECT js_log();
+js_log()
+1
+FOUND 1 /\[Note\] .*JavaScript: [0-9]+ test.js_log: fenced hello 1/ in mysqld.1.err
+FOUND 1 /\[Warning\] .*JavaScript: [0-9]+ test.js_log: fenced careful/ in mysqld.1.err
+DROP FUNCTION js_pow;
+DROP FUNCTION js_said_fenced;
+DROP PROCEDURE js_out;
+DROP FUNCTION js_await;
+DROP FUNCTION js_later;
+DROP PROCEDURE js_all;
+DROP FUNCTION js_var;
+DROP FUNCTION js_log;
+SET GLOBAL psm_fenced= @fenced;
+SET GLOBAL psm_fence_pool_size= @pool;

@@ -1,0 +1,99 @@
+--source include/have_psmperl_plugin.inc
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_dbd_mariadb.inc
+--source include/have_innodb.inc
+--source include/count_sessions.inc
+
+--echo #
+--echo # Perl routines run fenced as in the server
+--echo #
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= 'Perl';
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= 1;
+CREATE FUNCTION perl_pid() RETURNS INT NO SQL LANGUAGE Perl
+AS $$ use POSIX (); return POSIX::getpid(); $$;
+CREATE FUNCTION server_pid() RETURNS INT NO SQL LANGUAGE Perl NOT FENCED
+AS $$ use POSIX (); return POSIX::getpid(); $$;
+SELECT perl_pid() <> server_pid() AS in_a_fence_process;
+
+--echo # JSON
+SET NAMES utf8mb4;
+CREATE FUNCTION keys_of(a JSON) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_keys';
+CREATE FUNCTION json_same(a JSON) RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+CREATE FUNCTION json_person(a INT) RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::person';
+CREATE PROCEDURE json_grow(INOUT a JSON)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_grow';
+SELECT keys_of('{"b": 1, "a": [2]}') AS k;
+SELECT json_same('{"b": [1, {"c": null}], "a": "\\u00fc"}') AS j;
+SELECT json_person(42) AS j, json_same(NULL) AS n;
+SET @a= '[0]';
+CALL json_grow(@a);
+CALL json_grow(@a);
+SELECT @a;
+DROP FUNCTION keys_of;
+DROP FUNCTION json_same;
+DROP FUNCTION json_person;
+DROP PROCEDURE json_grow;
+SET NAMES DEFAULT;
+
+--echo # Numbers
+CREATE FUNCTION nums(a INT, b BIGINT UNSIGNED, c BIGINT, d DECIMAL(10,2),
+                     e DOUBLE, f FLOAT, g YEAR, h BIT(8), i DECIMAL(30,10),
+                     j TEXT, k TINYINT) RETURNS TEXT NO SQL LANGUAGE Perl
+AS $$ return JSON::PP->new->allow_bignum->encode([@_]); $$;
+SELECT nums(42, 18446744073709551615, -9223372036854775808, 12.50, 1.5e300,
+            1.1, 2026, b'101', 12345678901234567890.1234567890, '42', NULL)
+  AS n;
+DROP FUNCTION nums;
+
+--echo # DBI, in the session of the caller, through the fence program's
+--echo # mysql_real_connect()
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY, b VARCHAR(40), c BLOB)
+  ENGINE=InnoDB CHARACTER SET utf8mb4;
+CREATE PROCEDURE cases(p INT) DYNAMIC RESULT SETS 1
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::cases';
+CALL cases(0);
+DELETE FROM t1;
+CREATE PROCEDURE transaction1(a TEXT)
+  LANGUAGE Perl EXTERNAL NAME 'PsmDBI::transaction';
+CALL transaction1('commit');
+CALL transaction1('rollback');
+SELECT b FROM t1;
+SELECT @@autocommit, @@in_transaction;
+DROP PROCEDURE cases;
+DROP PROCEDURE transaction1;
+DROP TABLE t1;
+
+--echo # A Perl global of one session is not seen by the next session of the
+--echo # same process
+CREATE FUNCTION set_global(v TEXT) RETURNS TEXT NO SQL LANGUAGE Perl
+AS $$ $main::fenced_global= $_[0]; return $main::fenced_global; $$;
+CREATE FUNCTION get_global() RETURNS TEXT NO SQL LANGUAGE Perl
+AS $$ return defined $main::fenced_global ? $main::fenced_global : 'unset'; $$;
+connect (con1,localhost,root);
+SELECT perl_pid() INTO @first;
+SELECT set_global('con1') AS v1, get_global() AS v2;
+let $first= `SELECT @first`;
+disconnect con1;
+connection default;
+--source include/wait_until_count_sessions.inc
+connect (con2,localhost,root);
+--disable_query_log
+eval SELECT perl_pid() = $first AS same_process;
+--enable_query_log
+SELECT get_global() AS v;
+disconnect con2;
+connection default;
+--source include/wait_until_count_sessions.inc
+
+DROP FUNCTION set_global;
+DROP FUNCTION get_global;
+DROP FUNCTION perl_pid;
+DROP FUNCTION server_pid;
+SET GLOBAL psm_fenced= @fenced;
+SET GLOBAL psm_fence_pool_size= @pool;

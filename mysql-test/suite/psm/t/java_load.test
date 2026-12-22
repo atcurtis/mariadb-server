@@ -27,16 +27,36 @@ while ($n <= 5)
     '--loose-java-config-file=/nowhere/jvm.cnf',
     '--loose-java-config-file=$dir/bad_option.cnf',
     '--loose-java-config-file=$dir/no_library.cnf')`;
+  # A file which isn't there fails INSTALL; what only the virtual machine
+  # can find fails the first lookup, which starts it
+  let $at_install= `SELECT ELT($n, 1, 0, 1, 0, 0)`;
   let $restart_noprint= 2;
   --source include/restart_mysqld.inc
   --echo # $n
-  --replace_result $plugin PLUGIN $dir DIR
-  --error ER_CANT_INITIALIZE_UDF
-  eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
-  --echo # And again
-  --replace_result $plugin PLUGIN $dir DIR
-  --error ER_CANT_INITIALIZE_UDF
-  eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
+  if ($at_install)
+  {
+    --replace_result $plugin PLUGIN $dir DIR
+    --error ER_CANT_INITIALIZE_UDF
+    eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
+    --echo # And again
+    --replace_result $plugin PLUGIN $dir DIR
+    --error ER_CANT_INITIALIZE_UDF
+    eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
+  }
+  if (!$at_install)
+  {
+    eval INSTALL PLUGIN java SONAME '$PSM_JAVA_SO';
+    CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+    --replace_result $plugin PLUGIN $dir DIR
+    --error ER_CANT_INITIALIZE_UDF
+    SELECT f(1);
+    --echo # And again
+    --replace_result $plugin PLUGIN $dir DIR
+    --error ER_CANT_INITIALIZE_UDF
+    SELECT f(1);
+    DROP FUNCTION f;
+    UNINSTALL PLUGIN java;
+  }
   SELECT 'alive';
   inc $n;
 }

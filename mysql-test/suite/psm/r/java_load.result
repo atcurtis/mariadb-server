@@ -4,19 +4,23 @@ call mtr.add_suppression("Plugin .Java. registration as a PSM LANGUAGE failed");
 #
 # 1
 INSTALL PLUGIN java SONAME 'psm_java.so';
-ERROR HY000: Java: /nowhere/libjvm.so: cannot open shared object file: No such file or directory
+ERROR HY000: Java: can not read java_library '/nowhere/libjvm.so'
 # And again
 INSTALL PLUGIN java SONAME 'psm_java.so';
-ERROR HY000: Java: /nowhere/libjvm.so: cannot open shared object file: No such file or directory
+ERROR HY000: Java: can not read java_library '/nowhere/libjvm.so'
 SELECT 'alive';
 alive
 alive
 # 2
 INSTALL PLUGIN java SONAME 'psm_java.so';
+CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+SELECT f(1);
 ERROR HY000: Java: PLUGIN is not a Java virtual machine
 # And again
-INSTALL PLUGIN java SONAME 'psm_java.so';
+SELECT f(1);
 ERROR HY000: Java: PLUGIN is not a Java virtual machine
+DROP FUNCTION f;
+UNINSTALL PLUGIN java;
 SELECT 'alive';
 alive
 alive
@@ -31,19 +35,27 @@ alive
 alive
 # 4
 INSTALL PLUGIN java SONAME 'psm_java.so';
+CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+SELECT f(1);
 ERROR HY000: Java: the virtual machine did not start with the options in 'DIR/bad_option.cnf', error -1
 # And again
-INSTALL PLUGIN java SONAME 'psm_java.so';
+SELECT f(1);
 ERROR HY000: Java: the virtual machine did not start with the options in 'DIR/bad_option.cnf', error -1
+DROP FUNCTION f;
+UNINSTALL PLUGIN java;
 SELECT 'alive';
 alive
 alive
 # 5
 INSTALL PLUGIN java SONAME 'psm_java.so';
+CREATE FUNCTION f(a INT) RETURNS INT NO SQL LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+SELECT f(1);
 ERROR HY000: Java: java.lang.NoClassDefFoundError: com/mysql/udf/UDFException
 # And again
-INSTALL PLUGIN java SONAME 'psm_java.so';
+SELECT f(1);
 ERROR HY000: Java: java.lang.NoClassDefFoundError: com/mysql/udf/UDFException
+DROP FUNCTION f;
+UNINSTALL PLUGIN java;
 SELECT 'alive';
 alive
 alive

@@ -20,7 +20,9 @@
 #include <mysqld_error.h>
 #include <mysql.h>
 #include <mysql/plugin_psm.h>
+#include <mutex>
 #include <string>
+#include <unistd.h>
 #include "native_jvm.h"
 #include "java_call.h"
 #include "jnicallback.h"
@@ -151,19 +153,27 @@ static void find_version(JNIEnv *env)
 }
 
 
-static int java_udf_init(void *arg __attribute__((unused)))
+/*
+  The virtual machine and the classes of this plugin, once in the process:
+  the first lookup starts them, so that a server whose Java routines all run
+  fenced has none. Returns true for an error, which is reported.
+*/
+static std::mutex start_mutex;
+
+static bool java_start()
 {
   char message[FN_REFLEN + 200];
+  std::lock_guard<std::mutex> lock(start_mutex);
 
+  if (java.module)
+    return false;
   /* This library stays in memory, and so does the virtual machine */
   if (!jvm.is_running() &&
       jvm.start(java_library, java_config_file, message, sizeof(message)))
   {
     my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: %s", MYF(0), message);
-    return 1;
+    return true;
   }
-  if (java.module)
-    return 0;
   if (jvm.is_foreign())
     my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: another plugin has started "
                     "the virtual machine, so java_config_file is not used",
@@ -175,15 +185,41 @@ static int java_udf_init(void *arg __attribute__((unused)))
   {
     my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: can not attach a thread",
                     MYF(0));
-    return 1;
+    return true;
   }
   if (find_java_part(env))
   {
     my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: %s", MYF(0),
                     get_exception(env).c_str());
-    return 1;
+    return true;
   }
   find_version(env);
+  return false;
+}
+
+
+/*
+  A fence process starts the virtual machine now, as it runs only Java. The
+  server starts it at the first lookup, and checks now only what it can
+  without it: that the files named by java_library and java_config_file are
+  there.
+*/
+static int java_udf_init(void *arg __attribute__((unused)))
+{
+  if (psm_in_fence())
+    return java_start();
+  if (strchr(java_library, '/') && access(java_library, R_OK))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: can not read java_library "
+                    "'%s'", MYF(0), java_library);
+    return 1;
+  }
+  if (access(java_config_file, R_OK))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF, "Java: can not read "
+                    "java_config_file '%s'", MYF(0), java_config_file);
+    return 1;
+  }
   return 0;
 }
 
@@ -211,6 +247,8 @@ static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                          const struct st_mysql_psm_param *params __attribute__((unused)),
                          int param_count __attribute__((unused)))
 {
+  if (java_start())
+    return -1;
   Java_call call(jvm, thd, NULL);
   JNIEnv *env= call.env();
   jstring text;
@@ -305,7 +343,7 @@ static struct st_mysql_psmlanguage java_udf_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,    /* interface version            */
   NULL,                             /* language: the plugin's name  */
-  0,                                /* psm_flags                    */
+  PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                    */
   java_udf_find,                    /* function resolution function */
   NULL,                             /* compile: no javac inside     */
   java_udf_release,                 /* function release function   */

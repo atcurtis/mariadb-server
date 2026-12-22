@@ -6,6 +6,9 @@ public class PsmTest {
 
     public static int same(int a) { return a; }
 
+    // The process which runs it, fenced or the server
+    public static long pid(int a) { return ProcessHandle.current().pid(); }
+
     // What a routine should not do
 
     public static int exit(int a) { System.exit(a); return 1; }
