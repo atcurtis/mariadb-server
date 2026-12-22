@@ -2293,6 +2293,11 @@ int StorageInterface::external_lock(THD *thd, int lock_type)
 			
 			if (storageConnection->startImplicitTransaction(isolation))
 				trans_register_ha(thd, false, falcon_hton, 0);
+
+			// If this fails, extra() has to take the rows back
+
+			if (thd_sql_command(thd) == SQLCOM_CREATE_TABLE)
+				storageConnection->markVerb();
 			}
 
 		switch (thd_tx_isolation(mySqlThread))
@@ -3118,8 +3123,17 @@ void StorageInterface::decodeRecord(uchar *buf)
 
 int StorageInterface::extra(ha_extra_function operation)
 {
+	NfsMemMgr::Scope gcScope;
 	DBUG_ENTER("StorageInterface::extra");
-	
+
+	// When CREATE TABLE ... SELECT fails, the server unlocks and drops the table
+	// before it rolls the statement back. Falcon won't drop a table with
+	// uncommitted rows, so take back the statement's rows now.
+
+	if (operation == HA_EXTRA_ABORT_COPY && storageConnection && mySqlThread
+	 && thd_sql_command(mySqlThread) == SQLCOM_CREATE_TABLE)
+		storageConnection->rollbackVerb();
+
 	DBUG_RETURN(0);
 }
 
