@@ -791,6 +791,8 @@ private:
                              unsigned long *microseconds);
   static int seconds_to_time(MYSQL_PSM_CONTEXT context, long long seconds,
                              unsigned long microseconds, MYSQL_TIME *ltime);
+  static unsigned int session_status(MYSQL_PSM_CONTEXT context)
+  { return context->thd->server_status & ~SERVER_STATUS_CLEAR_SET; }
 };
 
 
@@ -815,7 +817,8 @@ const st_mysql_psmcallbacks Psm_context::callbacks=
   Psm_context::sql_close,
   Psm_context::set_error,
   Psm_context::time_to_seconds,
-  Psm_context::seconds_to_time
+  Psm_context::seconds_to_time,
+  Psm_context::session_status
 };
 
 

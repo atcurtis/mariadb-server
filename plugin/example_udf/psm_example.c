@@ -104,6 +104,7 @@ static int test_tz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_untz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_status(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -147,6 +148,7 @@ static const struct
   {"untz", test_untz},
   {"name", test_name},
   {"connection", test_connection},
+  {"status", test_status},
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
   {"signature", test_signature},
@@ -768,6 +770,15 @@ static int test_connection(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 }
 
 
+/* The session's status flags, session_status() */
+static int test_status(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                       MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_integer(context, -1,
+                                    context->cb->session_status(context), 1);
+}
+
+
 /* The bytes the hex digits of the first argument give, in cs */
 static int store_hex(MYSQL_PSM_CONTEXT context,
                      const struct charset_info_st *cs)
@@ -1157,6 +1168,7 @@ static int print_packet(MYSQL_PSM_CONTEXT context,
 
     =prepare <query>    =execute <n>    =cursor <n>    =fetch <n>
     =reset <n>    =close <n>    =db <name>    =ping    =raw <number>
+    =status (no command: a row with what session_status() gives)
 
   where n counts the prepared statements from 1.
 */
@@ -1185,6 +1197,17 @@ static int test_command(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 
     if (!(text= cb->val_string(context, i, &length, &cs)))
       goto err;
+    if (length == 7 && !memcmp(text, "=status", 7))
+    {
+      char line[64];
+      unsigned int status= cb->session_status(context);
+      snprintf(line, sizeof(line), "autocommit=%d in_trans=%d",
+               (status & SERVER_STATUS_AUTOCOMMIT) != 0,
+               (status & SERVER_STATUS_IN_TRANS) != 0);
+      if (print(context, "status ", (unsigned char *) line, strlen(line)))
+        goto err;
+      continue;
+    }
     free(packet);
     if (!(packet= (unsigned char *) calloc(1, length + 32)))
       goto err;

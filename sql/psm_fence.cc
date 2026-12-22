@@ -657,6 +657,7 @@ bool Psm_fence_process::serve(THD *thd, Psm_fence_msg type,
     w.u32((uint32) rc);
     if (!rc)
       w.bytes(reply, reply_length);
+    w.u32(cb->session_status(context));
     break;
   }
   case PSM_FENCE_SQL_CLOSE:
@@ -1322,6 +1323,7 @@ int Psm_language_fenced::execute(MYSQL_PSM_ROUTINE handle,
   w.u8((uint8) context->no_sql);
   w.bytes(context->routine_name, strlen(context->routine_name));
   w.u64(context->connection_id);
+  w.u32(cb->session_status(context));
   w.u32(context->arg_count);
   for (uint i= 0; i < context->arg_count; i++)
   {

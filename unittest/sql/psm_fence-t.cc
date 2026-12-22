@@ -275,6 +275,7 @@ static bool execute(Fence *f, uint64 id, uint64 handle, Reply *reply,
   w.u8(1);                      /* no_sql */
   w.bytes("test.f", 6);
   w.u64(42);
+  w.u32(SERVER_STATUS_AUTOCOMMIT);  /* session_status() */
   w.u32(arg ? 1 : 0);
   if (arg)
   {

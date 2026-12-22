@@ -40,7 +40,7 @@
 #include <string>
 #include <mutex>
 
-#define PSM_FENCE_PROTOCOL_VERSION 1
+#define PSM_FENCE_PROTOCOL_VERSION 2
 
 /*
   The messages, and their bodies. A variable is bytes, an option as on a
@@ -67,7 +67,8 @@
                  reply: uint64 handle
   EXECUTE        uint64 handle, uint8
                  is_function, uint8 no_sql, bytes routine_name, uint64
-                 connection_id, uint32 count, then for each argument uint32
+                 connection_id, uint32 session_status(), uint32 count, then
+                 for each argument uint32
                  param_type(), a value (string or NULL: what val_string()
                  gives), then uint8 which numbers follow (Psm_fence_numbers)
                  and those: what val_integer() gives, as an integer value,
@@ -91,7 +92,9 @@
                  bytes server_version, uint8 1 if no database, bytes db,
                  uint64 thread_id, uint32 server_status
   SQL_COMMAND    uint64 the connection, bytes packet
-                 reply: bytes the reply packets
+                 reply: bytes the reply packets (when the result is 0), then
+                 uint32 session_status() after the command: the routine's
+                 own SQL is how the status changes while it runs
   SQL_CLOSE      uint64 the connection
   TIME_TO_SECONDS  a value (time)
                  reply: int64 seconds, uint64 microseconds
