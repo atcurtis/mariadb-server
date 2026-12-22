@@ -1,0 +1,59 @@
+/* Copyright (C) 2006 MySQL AB, 2008 Sun Microsystems, Inc.
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
+
+// Scavenger.cpp: implementation of the Scavenger class.
+//
+//////////////////////////////////////////////////////////////////////
+
+#include <stdio.h>
+#include "Engine.h"
+#include "Scavenger.h"
+#include "Database.h"
+#include "Scheduler.h"
+
+#ifndef STORAGE_ENGINE
+#include "JavaVM.h"
+#include "Java.h"
+#endif
+
+//////////////////////////////////////////////////////////////////////
+// Construction/Destruction
+//////////////////////////////////////////////////////////////////////
+
+Scavenger::Scavenger (Database *db, ScavengerType scavengerType, const char *schedule) : Schedule (schedule)
+{
+	database = db;
+	type = scavengerType;
+}
+
+Scavenger::~Scavenger()
+{
+
+}
+
+void Scavenger::execute(Scheduler * scheduler)
+{
+	if (database->lastForceScavengeGeneration != (uint64)database->currentDBGeneration)
+		{
+		database->lastForceScavengeGeneration = (uint64)database->currentDBGeneration;
+		database->scavengerThreadWakeup(true);
+		}
+		else
+		{
+		database->scavengerThreadWakeup(false);
+		}
+	getNextEvent();
+	scheduler->addEvent (this);
+}
