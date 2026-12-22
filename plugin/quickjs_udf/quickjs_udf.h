@@ -37,6 +37,13 @@ struct js_session
   int depth;
   /* The connection of the running execute(), NULL until its first SQL */
   struct st_mysql *mysql;
+  /* The number of calls of execute(), for options which last one call */
+  unsigned long long calls;
+  /*
+    A callback set an error in the session: the exception JavaScript has
+    for it is not reported again, and the call fails
+  */
+  int server_error;
 };
 
 /*
@@ -114,6 +121,8 @@ JSValue js_from_sql(JSContext *ctx, int field_type, unsigned int flags,
 /* A date, a time or a datetime; null for a zero date */
 JSValue js_from_time(JSContext *ctx, MYSQL_PSM_CONTEXT context,
                      const MYSQL_TIME *ltime);
+/* A helper of the prelude, by its name, called with one argument */
+JSValue js_helper(JSContext *ctx, const char *name, JSValueConst arg);
 /* Parameter idx; JS_EXCEPTION for an error, of JavaScript or the server */
 JSValue js_argument(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
                     const struct js_type *type,

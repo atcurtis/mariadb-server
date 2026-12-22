@@ -146,9 +146,14 @@ static void report_exception(JSContext *ctx, JSValue exception,
 {
   struct js_session *session= session_of(ctx);
 
-  /* The server reports a KILL itself, and the interruption is its doing */
-  if (thd_kill_level(session->thd) != THD_IS_NOT_KILLED)
+  /*
+    The server reports a KILL itself, and the interruption is its doing; a
+    callback has set its error already
+  */
+  if (thd_kill_level(session->thd) != THD_IS_NOT_KILLED ||
+      session->server_error)
   {
+    session->server_error= 0;
     JS_FreeValue(ctx, exception);
     return;
   }
@@ -697,6 +702,7 @@ static int js_execute(MYSQL_PSM_ROUTINE routine, MYSQL_PSM_CONTEXT context)
     return report("out of memory");
   enter(session, context, &outer);
   session->mysql= NULL;
+  session->calls++;
 
   for (i= 0; i < argc; i++)
   {
@@ -749,6 +755,12 @@ end:
   free(args);
   JS_FreeValue(ctx, promise);
   JS_FreeValue(ctx, result);
+  /* An error a callback set, which the code caught, still fails the call */
+  if (session->server_error)
+  {
+    session->server_error= 0;
+    failed= 1;
+  }
   js_sql_close(session);
   session->mysql= outer_mysql;
   leave(session, outer);

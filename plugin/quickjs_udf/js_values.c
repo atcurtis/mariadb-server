@@ -144,6 +144,12 @@ static JSValue helper(JSContext *ctx, const char *name, JSValueConst arg)
 }
 
 
+JSValue js_helper(JSContext *ctx, const char *name, JSValueConst arg)
+{
+  return helper(ctx, name, arg);
+}
+
+
 JSValue js_new_string(JSContext *ctx, const char *str, size_t length,
                       const struct charset_info_st *cs)
 {

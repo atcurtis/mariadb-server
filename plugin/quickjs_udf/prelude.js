@@ -191,13 +191,83 @@
     }
   };
 
+  /* How values of SQL become values of JavaScript */
+  const IntegerType = { BIGINT: "BIGINT", STRING: "STRING",
+                        UNSAFE_BIGINT: "UNSAFE_BIGINT",
+                        UNSAFE_STRING: "UNSAFE_STRING" };
+  const DecimalType = { STRING: "STRING", NUMBER: "NUMBER" };
+  /* The numbers of the C core for them */
+  const integerCodes = { BIGINT: 0, STRING: 1, UNSAFE_BIGINT: 2, UNSAFE_STRING: 3 };
+  const decimalCodes = { STRING: 0, NUMBER: 1 };
+
+  const defaults = Object.freeze({ passResultToClient: false,
+                                   charsetName: "utf8mb4",
+                                   integerType: IntegerType.UNSAFE_STRING,
+                                   decimalType: DecimalType.STRING });
+  const checks = {
+    passResultToClient: (v) => typeof v === "boolean",
+    charsetName: (v) => typeof v === "string" && v.length > 0,
+    integerType: (v) => Object.hasOwn(integerCodes, v),
+    decimalType: (v) => Object.hasOwn(decimalCodes, v)
+  };
+
+  /* Options over others, each checked; an object frozen */
+  function withOptions(base, options) {
+    if (options === undefined || options === null)
+      return base;
+    if (typeof options !== "object")
+      throw new TypeError("the options are an object");
+    const merged = { ...base };
+    for (const [name, value] of Object.entries(options)) {
+      if (!Object.hasOwn(checks, name))
+        throw new TypeError(`there is no option ${name}`);
+      if (!checks[name](value))
+        throw new TypeError(`${String(value)} is not a value of the option ${name}`);
+      merged[name] = value;
+    }
+    return Object.freeze(merged);
+  }
+
+  /* What session.setOptions() sets, for the rest of the call */
+  let sessionOptions = defaults, optionsCall = -1;
+  function currentOptions() {
+    const call = native.call();
+    if (call !== optionsCall) {
+      sessionOptions = defaults;
+      optionsCall = call;
+    }
+    return sessionOptions;
+  }
+
+  const charsetOf = (options) =>
+    options.charsetName === "utf8mb4" ? undefined : options.charsetName;
+
+  /* What a statement gives: a SqlResult, or nothing when it is passed on */
+  function resultOf(result, options) {
+    if (options.passResultToClient) {
+      try {
+        native.sendResult(result);
+      } finally {
+        native.free(result);
+      }
+      return undefined;
+    }
+    return new SqlResult(result, options);
+  }
+
   /* All a statement sent: its result sets, then its status and warnings */
   class SqlResult {
     #result;
+    #integer;
+    #decimal;
     #names = null;
     #columns = null;
     #closed = false;
-    constructor(result) { this.#result = result; }
+    constructor(result, options) {
+      this.#result = result;
+      this.#integer = integerCodes[options.integerType];
+      this.#decimal = decimalCodes[options.decimalType];
+    }
     #native() {
       if (this.#closed)
         throw new TypeError("the result is closed");
@@ -209,7 +279,7 @@
       return this.#names;
     }
     fetchOne() {
-      const values = native.fetch(this.#native());
+      const values = native.fetch(this.#native(), this.#integer, this.#decimal);
       if (values === null)
         return undefined;
       return new Proxy(new Row(this.#labels(), values), rowHandler);
@@ -257,25 +327,86 @@
     #options;
     constructor(query, options) {
       this.#query = String(query);
-      this.#options = Object.freeze({ ...options });
+      this.#options = withOptions(currentOptions(), options);
     }
-    execute() { return new SqlResult(native.query(this.#query)); }
+    execute() {
+      return resultOf(native.query(this.#query, charsetOf(this.#options)),
+                      this.#options);
+    }
+    getOption(name) { return this.#options[name]; }
+  }
+
+  /*
+    A statement prepared on the server. Values stay bound: bind() sets them
+    from the first marker on, so a later bind() can give fewer.
+  */
+  class PreparedStatement {
+    #stmt;
+    #count;
+    #options;
+    #values = [];
+    #closed = false;
+    constructor(query, options) {
+      this.#options = withOptions(currentOptions(), options);
+      this.#stmt = native.prepare(String(query), charsetOf(this.#options));
+      this.#count = native.paramCount(this.#stmt);
+    }
+    #check() {
+      if (this.#closed)
+        throw new TypeError("the prepared statement is deallocated");
+    }
+    bind(...values) {
+      this.#check();
+      if (values.length > this.#count)
+        throw new TypeError(`${values.length} values for ${this.#count} markers`);
+      for (const value of values)
+        if (typeof value === "function" || typeof value === "symbol")
+          throw new TypeError(`a ${typeof value} can not be bound`);
+      values.forEach((value, i) => { this.#values[i] = value; });
+      return this;
+    }
+    execute() {
+      this.#check();
+      if (this.#values.length < this.#count)
+        throw new TypeError(`${this.#values.length} values for ${this.#count} markers`);
+      return resultOf(native.execute(this.#stmt, this.#values,
+                                     charsetOf(this.#options)),
+                      this.#options);
+    }
+    deallocate() {
+      if (!this.#closed) {
+        native.close(this.#stmt);
+        this.#closed = true;
+      }
+    }
     getOption(name) { return this.#options[name]; }
   }
 
   /* The session of the caller, which the routine's SQL runs in */
   const session = {
     sql(query, options) { return new SqlExecute(query, options); },
+    prepare(query, options) { return new PreparedStatement(query, options); },
     runSql(query, params, options) {
-      if (params !== undefined && !(Array.isArray(params) && params.length === 0))
-        throw new TypeError("runSql() takes no parameters");
-      return new SqlExecute(query, options).execute();
-    }
+      if (params === undefined || params === null ||
+          (Array.isArray(params) && params.length === 0))
+        return new SqlExecute(query, options).execute();
+      if (!Array.isArray(params))
+        throw new TypeError("the parameters of runSql() are an array");
+      const statement = new PreparedStatement(query, options);
+      try {
+        return statement.bind(...params).execute();
+      } finally {
+        statement.deallocate();
+      }
+    },
+    setOptions(options) { sessionOptions = withOptions(currentOptions(), options); },
+    getOption(name) { return currentOptions()[name]; }
   };
 
-  const mariadb = { SQLError: SqlError, Type };
+  const mariadb = { SQLError: SqlError, Type, IntegerType, DecimalType };
 
-  for (const cls of [SqlError, Column, Row, SqlResult, SqlExecute]) {
+  for (const cls of [SqlError, Column, Row, SqlResult, SqlExecute,
+                     PreparedStatement]) {
     Object.freeze(cls.prototype);
     Object.freeze(cls);
   }

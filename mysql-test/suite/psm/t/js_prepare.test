@@ -1,0 +1,134 @@
+--source include/have_psmjavascript_plugin.inc
+
+SET NAMES utf8mb4;
+
+--echo #
+--echo # Prepared statements and options from JavaScript, and results for the
+--echo # caller
+--echo #
+
+--echo # Values stay bound: a later bind() can give fewer
+CREATE PROCEDURE js_bind(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  const s = session.prepare('SELECT ? + ? AS sum');
+  const first = s.bind(1, 2).execute().fetchOne().sum;
+  const second = s.bind(10).execute().fetchOne().sum;
+  r = [first, second, s.getOption('integerType')].join(',');
+  s.deallocate();
+$$;
+CALL js_bind(@r);
+SELECT @r;
+
+--echo # Errors of a prepared statement
+CREATE PROCEDURE js_bind_errors(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  const found = [];
+  const attempt = (f) => {
+    try { f(); found.push('none'); } catch (e) { found.push(e.name); }
+  };
+  attempt(() => session.prepare('SELECT ? + ?').bind(1, 2, 3));
+  attempt(() => session.prepare('SELECT ? + ?').execute());
+  attempt(() => session.prepare('SELECT ?').bind(() => 1));
+  const s = session.prepare('SELECT ?');
+  s.deallocate();
+  attempt(() => s.bind(1));
+  attempt(() => s.execute());
+  attempt(() => session.prepare('SELEKT 1'));
+  r = found.join(',');
+$$;
+CALL js_bind_errors(@r);
+SELECT @r;
+
+--echo # runSql() with parameters
+CREATE PROCEDURE js_run(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  r = session.runSql('SELECT ? AS a', [41]).fetchOne().a + 1;
+$$;
+CALL js_run(@r);
+SELECT @r;
+
+--echo # Each type of JavaScript comes back as it went
+CREATE PROCEDURE js_bound(OUT r TEXT CHARACTER SET utf8mb4)
+  LANGUAGE JAVASCRIPT AS $$
+  const one = (v, options) => session.runSql('SELECT ?', [v], options).fetchOne()[0];
+  const big = { integerType: mariadb.IntegerType.BIGINT };
+  const bytes = one(new Uint8Array([0, 255]));
+  const when = new Date(Date.UTC(2026, 11, 21, 12, 34, 56));
+  r = [one(2 ** 53, big) === 2n ** 53n,
+       one(12345678901234567890n, big) === 12345678901234567890n,
+       one(-5n), one('h\u00e9llo'), one(1.5), one(true), one(null),
+       one(undefined), bytes instanceof Uint8Array && bytes.join('+'),
+       one(when).toISOString(), JSON.stringify(one({a: 1}))].join('|');
+$$;
+SET time_zone= '+00:00';
+CALL js_bound(@r);
+SET time_zone= DEFAULT;
+SELECT @r;
+
+--echo # Integer and DECIMAL types
+CREATE PROCEDURE js_types(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  const type = (q, options) => typeof session.sql(q, options).execute().fetchOne()[0];
+  const I = mariadb.IntegerType, D = mariadb.DecimalType;
+  r = [type('SELECT 1', { integerType: I.BIGINT }),
+       type('SELECT 1', { integerType: I.STRING }),
+       type('SELECT 1', { integerType: I.UNSAFE_BIGINT }),
+       type('SELECT 9007199254740992', { integerType: I.UNSAFE_BIGINT }),
+       type('SELECT 9007199254740992', { integerType: I.UNSAFE_STRING }),
+       type('SELECT 9007199254740992'),
+       type('SELECT 1.5'),
+       type('SELECT 1.5', { decimalType: D.NUMBER })].join(',');
+  session.setOptions({ integerType: I.STRING });
+  r += ',' + session.getOption('integerType') + ',' + type('SELECT 2') +
+       ',' + type('SELECT 2', { integerType: I.BIGINT });
+$$;
+CALL js_types(@r);
+SELECT @r;
+CREATE PROCEDURE js_bad_option() LANGUAGE JAVASCRIPT AS $$
+  session.sql('SELECT 1', { integerType: 'HUGE' }).execute();
+$$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL js_bad_option();
+
+--echo # The result for the caller
+CREATE TABLE t1 (a INT, b VARCHAR(10));
+INSERT INTO t1 VALUES (1, 'one'), (2, 'two');
+CREATE PROCEDURE js_pass(OUT r TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE JAVASCRIPT AS $$
+  r = typeof session.sql('SELECT a, b FROM t1 ORDER BY a',
+                         { passResultToClient: true }).execute();
+$$;
+CALL js_pass(@r);
+SELECT @r;
+CREATE PROCEDURE js_pass_prepared() DYNAMIC RESULT SETS 1
+  LANGUAGE JAVASCRIPT AS $$
+  session.prepare('SELECT a * ? AS a2, b FROM t1 ORDER BY a',
+                  { passResultToClient: true }).bind(10).execute();
+$$;
+CALL js_pass_prepared();
+CREATE PROCEDURE js_no_sets() LANGUAGE JAVASCRIPT AS $$
+  session.sql('SELECT a FROM t1', { passResultToClient: true }).execute();
+$$;
+--error ER_SP_BADSELECT
+CALL js_no_sets();
+
+--echo # A character set for one statement
+CREATE PROCEDURE js_charset(OUT r TEXT CHARACTER SET utf8mb4)
+  LANGUAGE JAVASCRIPT AS $$
+  const l = session.sql("SELECT '\u00e9' AS e, @@character_set_client AS c",
+                        { charsetName: 'latin1' }).execute().fetchOne();
+  const p = session.prepare('SELECT ? AS e, @@character_set_client AS c',
+                            { charsetName: 'latin1' }).bind('\u00e9').execute().fetchOne();
+  const after = session.sql('SELECT @@character_set_client').execute().fetchOne()[0];
+  r = [l.e, l.c, p.e, p.c, after, session.sql("SELECT HEX(CONVERT('\u00e9' USING latin1))", { charsetName: 'latin1' }).execute().fetchOne()[0]].join(',');
+$$;
+CALL js_charset(@r);
+SELECT HEX(@r), @r;
+
+DROP PROCEDURE js_bind;
+DROP PROCEDURE js_bind_errors;
+DROP PROCEDURE js_run;
+DROP PROCEDURE js_bound;
+DROP PROCEDURE js_types;
+DROP PROCEDURE js_bad_option;
+DROP PROCEDURE js_pass;
+DROP PROCEDURE js_pass_prepared;
+DROP PROCEDURE js_no_sets;
+DROP PROCEDURE js_charset;
+DROP TABLE t1;
