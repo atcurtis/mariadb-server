@@ -47,9 +47,11 @@ CREATE FUNCTION half() RETURNS TEXT
   LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
 
 --echo # The locale of the thread is the same before and after Perl
-SELECT half();
+# With this machine's Perl and the server's en_DK.UTF-8 it says 0,5; with
+# Debian 12's Perl 5.36 it says 0.5 before the routine already
+SELECT half() INTO @before;
 SELECT f_same(0.5);
-SELECT half();
+SELECT half() = @before AS same_locale;
 
 --echo # exit ends the routine, not the server
 --error ER_ERROR_WHEN_EXECUTING_COMMAND

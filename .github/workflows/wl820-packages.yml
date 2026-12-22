@@ -142,11 +142,18 @@ jobs:
               languages=$(cd "$PACKAGES" &&
                 ls mariadb-plugin-psm-*_*.deb | sed "s/_.*//")
               # What some of the tests need besides: the DBI driver for the
-              # Perl tests, Python for the XML-RPC server, and a locale
-              # with a decimal comma for perl_safety
+              # Perl tests where the distribution has it (Ubuntu 24.04 has
+              # none for amd64, and those tests skip), Python for the
+              # XML-RPC server, and a locale with a decimal comma for
+              # perl_safety
+              dbd=
+              if apt-cache policy libdbd-mariadb-perl |
+                grep -q "Candidate: [0-9]"; then
+                dbd=libdbd-mariadb-perl
+              fi
               apt-get install -y --no-install-recommends mariadb-server \
                 mariadb-test mariadb-test-data $languages \
-                libdbd-mariadb-perl python3 locales
+                $dbd python3 locales
               localedef -i en_DK -f UTF-8 en_DK.UTF-8
               cd /usr/share/mariadb/mariadb-test
               ./mariadb-test-run --suite=psm --parallel=$(nproc) --force \

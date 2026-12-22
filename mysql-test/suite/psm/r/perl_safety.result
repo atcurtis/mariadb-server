@@ -29,15 +29,13 @@ LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmEndless::f';
 CREATE FUNCTION half() RETURNS TEXT
 LANGUAGE Deep_Thought NO SQL EXTERNAL NAME 'half';
 # The locale of the thread is the same before and after Perl
-SELECT half();
-half()
-0,5
+SELECT half() INTO @before;
 SELECT f_same(0.5);
 f_same(0.5)
 0.5
-SELECT half();
-half()
-0,5
+SELECT half() = @before AS same_locale;
+same_locale
+1
 # exit ends the routine, not the server
 SELECT f_exit_now();
 ERROR HY000: Perl: the routine has called exit
