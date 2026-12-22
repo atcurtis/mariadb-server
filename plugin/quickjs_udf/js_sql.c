@@ -818,26 +818,16 @@ static int bind_value(JSContext *ctx, JSValueConst value,
   }
   if (tag == JS_TAG_BIG_INT || tag == JS_TAG_SHORT_BIG_INT)
   {
-    const char *digits= JS_ToCString(ctx, value);
-    char *end;
-    if (!digits)
+    int is_unsigned, res= js_bigint_bits(ctx, value, &bound->value.integer,
+                                         &is_unsigned);
+    if (res < 0)
       return -1;
-    errno= 0;
-    if (*digits == '-')
-      bound->value.integer= strtoll(digits, &end, 10);
-    else
+    if (res)
     {
-      bound->value.integer= (long long) strtoull(digits, &end, 10);
-      bind->is_unsigned= 1;
-    }
-    if (errno || *end)
-    {
-      JS_ThrowRangeError(ctx, "the BigInt %s does not fit in 64 bits",
-                         digits);
-      JS_FreeCString(ctx, digits);
+      JS_ThrowRangeError(ctx, "the BigInt does not fit in 64 bits");
       return -1;
     }
-    JS_FreeCString(ctx, digits);
+    bind->is_unsigned= is_unsigned;
     bind->buffer_type= MYSQL_TYPE_LONGLONG;
     bind->buffer= &bound->value.integer;
     return 0;
@@ -914,6 +904,29 @@ static int bind_value(JSContext *ctx, JSValueConst value,
   The rows of the result set of a statement, copied as text: each row one
   block of the lengths, then the values
 */
+/*
+  Integers and floating point numbers of a prepared statement's row are
+  kept as the binary protocol sends them, 8 bytes of a long long or a
+  double, so they never go through text: JS_BINARY_INTEGER or
+  JS_BINARY_DOUBLE, else 0 for a column kept as its text
+*/
+#define JS_BINARY_INTEGER 1
+#define JS_BINARY_DOUBLE 2
+
+static int binary_kind(int field_type)
+{
+  switch (field_type) {
+  case MYSQL_TYPE_TINY: case MYSQL_TYPE_SHORT: case MYSQL_TYPE_INT24:
+  case MYSQL_TYPE_LONG: case MYSQL_TYPE_LONGLONG: case MYSQL_TYPE_YEAR:
+    return JS_BINARY_INTEGER;
+  case MYSQL_TYPE_FLOAT: case MYSQL_TYPE_DOUBLE:
+    return JS_BINARY_DOUBLE;
+  default:
+    return 0;
+  }
+}
+
+
 static int copy_rows(JSContext *ctx, MYSQL_STMT *stmt, struct js_set *set,
                      MYSQL_RES *meta)
 {
@@ -943,7 +956,17 @@ static int copy_rows(JSContext *ctx, MYSQL_STMT *stmt, struct js_set *set,
     unsigned long size= fields[i].max_length > 64 ? fields[i].max_length : 64;
     if (!(buffers[i]= (char *) malloc(size + 1)))
       goto memory;
-    bind[i].buffer_type= MYSQL_TYPE_STRING;
+    switch (binary_kind(fields[i].type)) {
+    case JS_BINARY_INTEGER:
+      bind[i].buffer_type= MYSQL_TYPE_LONGLONG;
+      bind[i].is_unsigned= (fields[i].flags & UNSIGNED_FLAG) != 0;
+      break;
+    case JS_BINARY_DOUBLE:
+      bind[i].buffer_type= MYSQL_TYPE_DOUBLE;
+      break;
+    default:
+      bind[i].buffer_type= MYSQL_TYPE_STRING;
+    }
     bind[i].buffer= buffers[i];
     bind[i].buffer_length= size + 1;
     bind[i].length= &lengths[i];
@@ -962,7 +985,9 @@ static int copy_rows(JSContext *ctx, MYSQL_STMT *stmt, struct js_set *set,
     char *block, *to;
     for (i= 0; i < count; i++)
     {
-      if (!nulls[i] && lengths[i] >= bind[i].buffer_length)
+      if (bind[i].buffer_type != MYSQL_TYPE_STRING)
+        lengths[i]= 8;
+      else if (!nulls[i] && lengths[i] >= bind[i].buffer_length)
       {
         /* Longer than the buffer: read again with one big enough */
         char *bigger= (char *) realloc(buffers[i], lengths[i] + 1);
@@ -1303,8 +1328,24 @@ static JSValue native_fetch(JSContext *ctx,
   for (i= 0; i < count; i++)
   {
     JSValue value;
+    int kind= set->rows ? binary_kind(fields[i].type) : 0;
     if (lengths[i] == (unsigned long) -1)
       value= JS_NULL;
+    else if (kind == JS_BINARY_INTEGER)
+    {
+      long long nr;
+      memcpy(&nr, values[i], sizeof(nr));
+      /* YEAR is a Number, as from its text */
+      value= fields[i].type == MYSQL_TYPE_YEAR ? JS_NewInt32(ctx, (int) nr) :
+             js_from_integer(ctx, nr, (fields[i].flags & UNSIGNED_FLAG) != 0,
+                             &options);
+    }
+    else if (kind == JS_BINARY_DOUBLE)
+    {
+      double nr;
+      memcpy(&nr, values[i], sizeof(nr));
+      value= JS_NewFloat64(ctx, nr);
+    }
     else
       value= js_from_sql(ctx, fields[i].type, field_flags(&fields[i]),
                          values[i], lengths[i],
@@ -1385,10 +1426,29 @@ static JSValue native_send(JSContext *ctx,
         goto server;
       for (i= 0; i < count; i++)
       {
-        if (lengths[i] == (unsigned long) -1 ?
-            context->cb->store_null(context, -1) :
-            context->cb->store_string(context, -1, values[i], lengths[i],
-                                      field_charset(context, &fields[i])))
+        int kind= set->rows ? binary_kind(fields[i].type) : 0, failed;
+        long long nr;
+        double real;
+        if (lengths[i] == (unsigned long) -1)
+          failed= context->cb->store_null(context, -1);
+        else if (kind == JS_BINARY_INTEGER)
+        {
+          memcpy(&nr, values[i], sizeof(nr));
+          failed= context->cb->store_integer(context, -1, nr,
+                                             (fields[i].flags &
+                                              UNSIGNED_FLAG) != 0);
+        }
+        else if (kind == JS_BINARY_DOUBLE)
+        {
+          memcpy(&real, values[i], sizeof(real));
+          failed= context->cb->store_double(context, -1, real, -1);
+        }
+        else
+          failed= context->cb->store_string(context, -1, values[i],
+                                            lengths[i],
+                                            field_charset(context,
+                                                          &fields[i]));
+        if (failed)
           goto server;
       }
       if (context->cb->row_send(context))

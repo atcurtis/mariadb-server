@@ -188,6 +188,13 @@ $$;
 | `VECTOR` | `Uint8Array` of its bytes |
 | `NULL` | `null` |
 
+Numbers do not go through text where the protocol gives them as numbers:
+routine arguments and results, the values bound to a prepared statement
+(a `BigInt` as its 64 bits), and the integers and floating point numbers of
+a prepared statement's rows. The rows of a text query come as text, as the
+text protocol sends them, so a `FLOAT` there is the number its text gives,
+while from a prepared statement it is the float's own value as a double.
+
 Back to SQL, `null` and `undefined` are `NULL`; a `Date` is stored in the
 session's time zone, a `Set` as its members, bytes as a `Uint8Array`,
 another typed array or an `ArrayBuffer`, and a value for `JSON` by

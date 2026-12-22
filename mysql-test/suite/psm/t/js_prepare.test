@@ -103,6 +103,37 @@ SELECT @r;
 DROP PROCEDURE js_ends;
 DROP TABLE ty;
 
+--echo # Numbers of a prepared statement are not read through text: a FLOAT
+--echo # is the float's own value, as a double, where the text gives 1.1; a
+--echo # BigInt goes in as its 64 bits, and comes out as them
+CREATE TABLE tn (f FLOAT, u BIGINT UNSIGNED, s BIGINT, y YEAR, t TINYINT);
+INSERT INTO tn VALUES (1.1, 18446744073709551615, -9223372036854775808, 2026, -5);
+CREATE PROCEDURE js_binary(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  const I = mariadb.IntegerType;
+  const p = session.runSql('SELECT f, u, s, y, t FROM tn WHERE ? = 1', [1],
+                           { integerType: I.BIGINT }).fetchOne();
+  const q = session.runSql('SELECT f FROM tn').fetchOne();
+  const b = session.runSql('SELECT ? AS a, ? AS b, ? + 0 AS c',
+                           [18446744073709551615n, -9223372036854775808n, 5n],
+                           { integerType: I.BIGINT }).fetchOne();
+  r = [p.f, q.f, p.u, p.s, p.y, typeof p.y, p.t, typeof p.t,
+       b.a, typeof b.a, b.b, b.c].join(',');
+  for (const big of [18446744073709551616n, -9223372036854775809n])
+    try { session.runSql('SELECT ?', [big]); r += ',bound'; }
+    catch (e) { r += ',' + e.name; }
+$$;
+CALL js_binary(@r);
+SELECT @r;
+CREATE PROCEDURE js_binary_send() DYNAMIC RESULT SETS 1 LANGUAGE JAVASCRIPT
+AS $$
+  session.runSql('SELECT f, u, s, t FROM tn WHERE ? = 1', [1],
+                 { passResultToClient: true });
+$$;
+CALL js_binary_send();
+DROP PROCEDURE js_binary;
+DROP PROCEDURE js_binary_send;
+DROP TABLE tn;
+
 --echo # The result for the caller
 CREATE TABLE t1 (a INT, b VARCHAR(10));
 INSERT INTO t1 VALUES (1, 'one'), (2, 'two');

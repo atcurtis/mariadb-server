@@ -118,6 +118,16 @@ JSValue js_from_sql(JSContext *ctx, int field_type, unsigned int flags,
                     const char *str, size_t length,
                     const struct charset_info_st *cs,
                     const struct js_options *options);
+/* An integer by the integer type of the options */
+JSValue js_from_integer(JSContext *ctx, long long nr, int is_unsigned,
+                        const struct js_options *options);
+/*
+  A BigInt as its 64 bits, without text: *is_unsigned when it is above
+  2^63-1. Non-zero, with no exception, when it does not fit in 64 bits; -1
+  with an exception when it is not a BigInt.
+*/
+int js_bigint_bits(JSContext *ctx, JSValueConst value, long long *bits,
+                   int *is_unsigned);
 /* A date, a time or a datetime; null for a zero date */
 JSValue js_from_time(JSContext *ctx, MYSQL_PSM_CONTEXT context,
                      const MYSQL_TIME *ltime);

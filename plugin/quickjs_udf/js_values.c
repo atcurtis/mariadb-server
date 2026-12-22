@@ -230,6 +230,38 @@ string:
 }
 
 
+JSValue js_from_integer(JSContext *ctx, long long nr, int is_unsigned,
+                        const struct js_options *options)
+{
+  return integer_value(ctx, nr, is_unsigned, options);
+}
+
+
+int js_bigint_bits(JSContext *ctx, JSValueConst value, long long *bits,
+                   int *is_unsigned)
+{
+  int64_t low;
+  JSValue back;
+  int same;
+
+  /* The low 64 bits; the BigInt is them if one made of them is equal */
+  if (JS_ToBigInt64(ctx, &low, value))
+    return -1;
+  back= JS_NewBigInt64(ctx, low);
+  same= JS_StrictEq(ctx, back, value);
+  JS_FreeValue(ctx, back);
+  *bits= (long long) low;
+  *is_unsigned= 0;
+  if (same)
+    return 0;
+  back= JS_NewBigUint64(ctx, (uint64_t) low);
+  same= JS_StrictEq(ctx, back, value);
+  JS_FreeValue(ctx, back);
+  *is_unsigned= 1;
+  return same ? 0 : 1;
+}
+
+
 /* BIT, an unsigned number: a Number while it is exact, else a BigInt */
 static JSValue bit_value(JSContext *ctx, unsigned long long nr)
 {
@@ -567,24 +599,17 @@ static int store_number(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
 static int store_bit(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
                      JSValueConst value)
 {
-  size_t length;
-  const char *digits= JS_ToCStringLen(ctx, &length, value);
-  unsigned long long nr;
-  int error;
+  long long bits;
+  int is_unsigned, res= js_bigint_bits(ctx, value, &bits, &is_unsigned);
 
-  if (!digits)
+  if (res < 0)
     return -1;
-  if (digits[0] == '-' || length > 20 ||
-      (length == 20 && strcmp(digits, "18446744073709551615") > 0))
+  if (res || (!is_unsigned && bits < 0))
   {
-    JS_FreeCString(ctx, digits);
     JS_ThrowRangeError(ctx, "the BigInt is out of the range of BIT");
     return -1;
   }
-  nr= strtoull(digits, NULL, 10);
-  JS_FreeCString(ctx, digits);
-  error= context->cb->store_integer(context, idx, (long long) nr, 1);
-  return error ? -1 : 0;
+  return context->cb->store_integer(context, idx, bits, 1) ? -1 : 0;
 }
 
 
