@@ -50,6 +50,12 @@ sub nothing          { return; }
 sub rows($)          { return [map { [$_, "row $_"] } 1 .. $_[0]]; }
 sub people           { return [{ name => 'Arthur', id => 1 }, { id => 2, name => "Zaphod \x{FC}" }]; }
 sub person($)        { return { name => 'Ford', id => $_[0] }; }
+
+# JSON values are Perl data
+sub json_keys($)     { return join ',', sort keys %{$_[0]}; }
+sub json_kind($)     { return ref $_[0] || (defined $_[0] ? 'scalar' : 'undef'); }
+sub json_grow(\$)    { push @{${$_[0]}}, scalar @{${$_[0]}}; return undef; }
+sub json_true        { return \1; }
 sub wide_rows        { return [{ "\x{FC}" => "\x{1F42C}" }, { b => "\xFC" }]; }
 
 # The routine must not be able to use the context after, or instead of, the

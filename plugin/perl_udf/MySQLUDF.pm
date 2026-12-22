@@ -30,6 +30,7 @@ use 5.008008;
 use strict;
 use warnings;
 use Symbol qw(delete_package);
+use JSON::PP ();
 
 require Exporter;
 
@@ -66,6 +67,17 @@ BEGIN
 
 our %Cache;
 our %Stat;
+
+# JSON values are Perl data: decoded for the routine, encoded from it. Keys
+# in order, so the same data gives the same text.
+our $JSON= JSON::PP->new->allow_nonref->canonical;
+
+# The SQL type of a parameter or result is JSON
+sub is_json($)
+{
+  my $type= shift;
+  return defined $type && $type eq 'json';
+}
 
 # Preloaded methods go here.
 
@@ -155,7 +167,7 @@ sub find_udf_routine
 
 sub get_args
 {
-  my $context= shift;
+  my ($context, $types)= @_;
   my @values= ();
   
   my $arg_count= $context->get_arg_count();
@@ -164,7 +176,11 @@ sub get_args
   for ($idx= 0; $idx < $arg_count; $idx++)
   {  
     my $arg= undef;
-    $arg= $context->val_string($idx) if !($context->val_null($idx));
+    if (!($context->val_null($idx)))
+    {
+      $arg= $context->val_string($idx);
+      $arg= $JSON->decode($arg) if is_json($types->[$idx]);
+    }
     push @values, $arg;
   }
   return @values;
@@ -242,13 +258,19 @@ sub make_args
   return \@parameters;
 }
 
-sub send_elem($$;$)
+sub send_elem($$;$$)
 {
-  my ($context,$elem,$idx)= @_;
+  my ($context,$elem,$idx,$type)= @_;
   $idx=-1 if !defined $idx;
+  if (is_json($type))
+  {
+    # The data as it is: \1 and \0 are true and false in JSON
+    return $context->store_null($idx) if !defined $elem;
+    return $context->store_string($idx, $JSON->encode($elem));
+  }
   $elem= $$elem while 'SCALAR' eq ref $elem;
-  return $context->store_string($idx,"$elem") if defined $elem;
-  return $context->store_null($idx);
+  return $context->store_null($idx) if !defined $elem;
+  return $context->store_string($idx,"$elem");
 }
 
 sub send_row
@@ -325,7 +347,7 @@ sub exec_udf_routine
   die "undefined context" if !defined $context;
   die "undefined function" if !defined $func;
 
-  my @arguments= get_args($context);
+  my @arguments= get_args($context, $func->[2]);
   my $result= undef;
   
   if (defined $func->[1]) 
@@ -340,10 +362,11 @@ sub exec_udf_routine
     
     foreach (@references)
     {
+      # [array, index] for \@, else a reference to the scalar for \$
       my $value= $arguments[$_];
-      $value= $value->[0]->[$value->[1]] if 'ARRAY' eq ref $value;
+      $value= 'ARRAY' eq ref $value ? $value->[0]->[$value->[1]] : $$value;
       die "Failed to store back parameter $_" if
-      send_elem($context, $value, $_);
+      send_elem($context, $value, $_, $func->[2]->[$_]);
     }
   }
   else
@@ -353,7 +376,12 @@ sub exec_udf_routine
     $result= $func->[0]->(@arguments);
   }
 
-  if (defined $result)
+  # A JSON result is the data, also when it is a reference
+  if ($context->is_function() && is_json($func->[3]))
+  {
+    die "Unable to store result" if send_elem($context, $result, -1, 'json');
+  }
+  elsif (defined $result)
   {
     if ('HASH' eq ref $result)
     {

@@ -129,6 +129,41 @@ CREATE FUNCTION result_set() RETURNS TEXT
 --error ER_SP_NO_RETSET
 SELECT result_set();
 
+--echo # JSON is decoded for the routine and encoded from it
+CREATE FUNCTION keys_of(a JSON) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_keys';
+CREATE FUNCTION json_kind(a JSON) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_kind';
+CREATE FUNCTION kind_of_text(a TEXT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_kind';
+CREATE FUNCTION json_same(a JSON) RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+CREATE FUNCTION json_person(a INT) RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::person';
+CREATE FUNCTION json_true() RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_true';
+CREATE PROCEDURE json_grow(INOUT a JSON)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_grow';
+SELECT keys_of('{"b": 1, "a": [2]}') AS k;
+SELECT json_kind('[1]') AS a, json_kind('"x"') AS b, json_kind('null') AS c,
+       json_kind(NULL) AS d, kind_of_text('[1]') AS e;
+SELECT json_same('{"b": [1, {"c": null}], "a": "\\u00fc"}') AS j;
+SELECT json_person(42) AS j, json_true() AS t, json_same(NULL) AS n;
+SET @a= '[0]';
+CALL json_grow(@a);
+CALL json_grow(@a);
+SELECT @a;
+--replace_regex / at .* line [0-9]+// /'Perl'.*: /'Perl': /
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT json_kind('[1') AS bad;
+DROP FUNCTION keys_of;
+DROP FUNCTION json_kind;
+DROP FUNCTION kind_of_text;
+DROP FUNCTION json_same;
+DROP FUNCTION json_person;
+DROP FUNCTION json_true;
+DROP PROCEDURE json_grow;
+
 --echo # Errors
 CREATE FUNCTION fail(a TEXT) RETURNS TEXT
   LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::fail';

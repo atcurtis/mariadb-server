@@ -675,9 +675,41 @@ static void perl_udf_close_session(MYSQL_THD thd)
 }
 
 
+/*
+  The routine of a handle: [code, prototype, [type, ...], type of the
+  result or undef], from the [code, prototype] which MySQLUDF.pm gives.
+  That one can be shared by routines with other parameters, so the handle
+  has its own. The types are the type texts find() and compile() get.
+*/
+static SV *routine_with_types(pTHX_ SV *routine,
+                              const struct st_mysql_psm_param *params,
+                              int param_count)
+{
+  AV *from= (AV *) SvRV(routine), *to= newAV(), *types= newAV();
+  SV *result= &PL_sv_undef;
+  SV **elem;
+
+  for (int i= 0; i < 2; i++)
+    av_push(to, (elem= av_fetch(from, i, 0)) ? newSVsv(*elem) : newSV(0));
+  for (int i= 0; i < param_count; i++)
+  {
+    SV *type= newSVpvn_flags(params[i].type, params[i].type_length, SVf_UTF8);
+    if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
+      result= type;
+    else
+      av_push(types, type);
+  }
+  av_push(to, newRV_noinc((SV *) types));
+  av_push(to, result == &PL_sv_undef ? newSV(0) : result);
+  return newRV_noinc((SV *) to);
+}
+
+
 static int udf_find_routine(st_perl_thread *thread,
                             MYSQL_PSM_ROUTINE handle,
-                            const char *name, size_t name_length)
+                            const char *name, size_t name_length,
+                            const struct st_mysql_psm_param *params,
+                            int param_count)
 {
   int exited;
   dTHXa(thread->interp);
@@ -700,8 +732,8 @@ static int udf_find_routine(st_perl_thread *thread,
     result= POPs;
     PUTBACK;
     /* Not $@, because an error can be an object which says it is false */
-    if (SvROK(result))
-      handle->routine= SvREFCNT_inc(result);
+    if (SvROK(result) && SvTYPE(SvRV(result)) == SVt_PVAV)
+      handle->routine= routine_with_types(aTHX_ result, params, param_count);
     else if (!thread->leaving)
       save_error(aTHX_ thread);
     FREETMPS;LEAVE;
@@ -718,8 +750,8 @@ static int udf_find_routine(st_perl_thread *thread,
 
 static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
                          const char *name, size_t name_length,
-                         const struct st_mysql_psm_param *params __attribute__((unused)),
-                         int param_count __attribute__((unused)))
+                         const struct st_mysql_psm_param *params,
+                         int param_count)
 {
   st_perl_thread *thread= acquire_perl(thd);
   int error;
@@ -739,7 +771,8 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   (*phandle)->name[name_length]= '\0';
   (*phandle)->name_length= name_length;
 
-  if ((error= udf_find_routine(thread, *phandle, name, name_length)))
+  if ((error= udf_find_routine(thread, *phandle, name, name_length, params,
+                               param_count)))
   {
     free(*phandle);
     *phandle= NULL;
@@ -754,14 +787,14 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
 /*
   Code after AS: the body of an anonymous sub, which gets the arguments in @_
   as a routine of a module without a prototype does. As find_udf_routine()
-  gives it, the routine is [code, prototype]. It is compiled in package main, guarded as
+  gives it, the routine is [code, prototype], with the types after them as
+  for find(). It is compiled in package main, guarded as
   find() is, so a BEGIN block can not hurt the server either.
 */
 static int perl_udf_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
                             const char *body, size_t body_length,
-                            const struct st_mysql_psm_param *params
-                              __attribute__((unused)),
-                            int param_count __attribute__((unused)))
+                            const struct st_mysql_psm_param *params,
+                            int param_count)
 {
   static const char name[]= "AS";
   st_perl_thread *thread= acquire_perl(thd);
@@ -800,7 +833,8 @@ static int perl_udf_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
       SV *result= POPs;
       PUTBACK;
       if (SvROK(result) && SvTYPE(SvRV(result)) == SVt_PVAV)
-        handle->routine= SvREFCNT_inc(result);
+        handle->routine= routine_with_types(aTHX_ result, params,
+                                            param_count);
       else if (!thread->leaving)
         save_error(aTHX_ thread);
       FREETMPS;LEAVE;
