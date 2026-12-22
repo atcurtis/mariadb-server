@@ -1,0 +1,80 @@
+--source include/have_psmjava_plugin.inc
+--source suite/psm/include/have_psm_fence.inc
+--source include/count_sessions.inc
+call mtr.add_suppression("The fence process [0-9]+ of Java did not end");
+
+--echo #
+--echo # Java routines run fenced as in the server, and the server starts no
+--echo # virtual machine for them
+--echo #
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= 'Java';
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 3;
+CREATE FUNCTION j_same(a INT) RETURNS INT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+CREATE FUNCTION j_pid(a INT) RETURNS BIGINT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.pid';
+CREATE FUNCTION j_memory(a INT) RETURNS INT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.memory';
+CREATE FUNCTION j_sleep(a INT) RETURNS INT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.sleep';
+SELECT VARIABLE_VALUE AS java_vm_version FROM information_schema.GLOBAL_STATUS
+  WHERE VARIABLE_NAME = 'java_vm_version';
+SELECT j_same(42);
+
+let $server_pid_file= `SELECT @@pid_file`;
+--let PID_FILE= $server_pid_file
+let $first_pid= `SELECT j_pid(0)`;
+--let FENCE_PID= $first_pid
+--perl
+open(my $f, '<', $ENV{PID_FILE}) or die;
+my $pid= <$f>; chomp $pid; close $f;
+print $pid != $ENV{FENCE_PID} ? "in a fence process\n" : "in the server\n";
+EOF
+
+--echo # Past the fence process's -Xmx: an error, and the next call works
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_memory(1);
+SELECT j_same(1);
+
+--echo # KILL ends a routine which sleeps; its process is gone within
+--echo # psm_fence_kill_timeout, and the next call has a new one
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+SELECT j_pid(0) INTO @old;
+let $old_pid= `SELECT @old`;
+send SELECT j_sleep(2000000);
+connection default;
+let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+  WHERE id = $id AND info = 'SELECT j_sleep(2000000)';
+--source include/wait_condition.inc
+--sleep 0.3
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+SELECT j_pid(0) <> @old AS new_process;
+connection default;
+--let FENCE_PID= $old_pid
+--perl
+my $pid= $ENV{FENCE_PID};
+for (1..60) { last unless -d "/proc/$pid"; select(undef, undef, undef, 0.1); }
+print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+EOF
+disconnect con1;
+connection default;
+
+--echo # Still no virtual machine in the server: the plugin there names the
+--echo # one it starts (the server's maps can't be read by the test)
+SELECT VARIABLE_VALUE AS java_vm_version FROM information_schema.GLOBAL_STATUS
+  WHERE VARIABLE_NAME = 'java_vm_version';
+
+DROP FUNCTION j_same;
+DROP FUNCTION j_pid;
+DROP FUNCTION j_memory;
+DROP FUNCTION j_sleep;
+SET GLOBAL psm_fenced= @fenced;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+--source include/wait_until_count_sessions.inc

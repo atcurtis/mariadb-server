@@ -1,0 +1,59 @@
+call mtr.add_suppression("The fence process [0-9]+ of Java did not end");
+#
+# Java routines run fenced as in the server, and the server starts no
+# virtual machine for them
+#
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= 'Java';
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 3;
+CREATE FUNCTION j_same(a INT) RETURNS INT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest.same';
+CREATE FUNCTION j_pid(a INT) RETURNS BIGINT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest.pid';
+CREATE FUNCTION j_memory(a INT) RETURNS INT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest.memory';
+CREATE FUNCTION j_sleep(a INT) RETURNS INT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmTest.sleep';
+SELECT VARIABLE_VALUE AS java_vm_version FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'java_vm_version';
+java_vm_version
+
+SELECT j_same(42);
+j_same(42)
+42
+in a fence process
+# Past the fence process's -Xmx: an error, and the next call works
+SELECT j_memory(1);
+ERROR HY000: Java: java.lang.OutOfMemoryError: Java heap space
+SELECT j_same(1);
+j_same(1)
+1
+# KILL ends a routine which sleeps; its process is gone within
+# psm_fence_kill_timeout, and the next call has a new one
+connect  con1,localhost,root;
+SELECT j_pid(0) INTO @old;
+SELECT j_sleep(2000000);
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT j_pid(0) <> @old AS new_process;
+new_process
+1
+connection default;
+the process is gone
+disconnect con1;
+connection default;
+# Still no virtual machine in the server: the plugin there names the
+# one it starts (the server's maps can't be read by the test)
+SELECT VARIABLE_VALUE AS java_vm_version FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'java_vm_version';
+java_vm_version
+
+DROP FUNCTION j_same;
+DROP FUNCTION j_pid;
+DROP FUNCTION j_memory;
+DROP FUNCTION j_sleep;
+SET GLOBAL psm_fenced= @fenced;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
