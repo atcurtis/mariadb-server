@@ -10,6 +10,8 @@ eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
 
 --echo # No parameters; a ; inside the code needs no DELIMITER
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought AS $$row a; b$$ END;
+--echo # An empty list of parameters is the same as none
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought () AS $$row a; b$$ END;
 
 --echo # Parameters by name and type, with any expression as a value
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought (n INT = 1+1, t TEXT = 'x') AS $$row$$ END;

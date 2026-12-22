@@ -19829,7 +19829,7 @@ sp_unlabeled_block_not_atomic_start:
 
 /*
   An SQL block, or a block in an external language:
-    BEGIN NOT ATOMIC LANGUAGE x [(name type = value, ...)] AS $$ code $$ END
+    BEGIN NOT ATOMIC LANGUAGE x [([name type = value, ...])] AS $$ code $$ END
   Both forms read sp_decls and sp_proc_stmts, which can be empty, so that
   bison need not choose between them before LANGUAGE (a statement can start
   with the label language:). The external form checks they were empty.
@@ -19857,6 +19857,7 @@ sp_unlabeled_block_not_atomic:
 
 opt_sp_block_external_params:
           _empty {}
+        | '(' ')' {}
         | '(' sp_block_external_params ')' {}
         ;
 
