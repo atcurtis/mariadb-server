@@ -31,7 +31,36 @@ the people who wrote each line. Only the engine's own directory was brought
 over, so commit IDs differ from the original tree. The first commit after the
 merge ports it to MariaDB; everything described below comes after that.
 
+### Kelly Long's performance tree
+
+Kelly Long worked on Falcon's speed in a separate tree, `mysql-6.0-perf-team-dev`,
+from October 2008 to May 2009. That tree was never merged into the main MySQL 6.0
+tree. It survives in the
+[Software Heritage archive](https://archive.softwareheritage.org/), and its
+commits are included here with their original authors, dates and messages. The
+last line of each message names the commit in the archive. Twelve commits that
+changed nothing in Falcon are left out. The two lines of work are joined in
+`06897cbaf78`.
+
+The tree adds, among other things:
+
+- a choice of memory allocator. The default, used here, counts what it hands out
+  and gets it from `malloc`;
+- a choice of `SyncObject`: the original one, or one built on atomic operations;
+- a background thread that clears out old records;
+- a page cache that grows as it is needed and has less contention;
+- many fixes for memory errors, and for building on Windows and Solaris.
+
+The choices are in `PerfTreeOptions.h`. Here,
+`PERFORMANCE_TREE_SYNC_OBJECT_VERSION` 0 is no longer the original `SyncObject`
+but the pthread one described below, and it is the default. Set it to 1 for Kelly
+Long's.
+
 ## What was done to make it crash less
+
+This work was first done on the main MySQL 6.0 tree and then moved on top of the
+performance tree. What it says about crashes and speed was seen on the main tree,
+except where noted.
 
 The port worked with one client. With several, it crashed. Most of the crashes
 had one cause: memory was freed while another thread was still using it. The
@@ -58,7 +87,9 @@ steps below are in the order they were made, with the commit for each.
 
 5. **Compiler built-in atomics** (`0e0a0ec4a3d`). The inline assembly for
    compare-and-swap did not tell the compiler about a register it changed. In an
-   optimized build, two threads could be given the same transaction object.
+   optimized build, two threads could be given the same transaction object. The
+   performance tree's atomics use the built-ins now too. Its x86-64 header was
+   adapted from the Linux kernel, and is only in the history.
 
 6. **Connections, databases and configuration** (`942a4151b24`). These had the
    same counting problem as strings. Connections were also leaked, and could
@@ -73,7 +104,7 @@ steps below are in the order they were made, with the commit for each.
    is for speed, and gives back much of what step 3 cost concurrent reads. See
    below.
 
-9. **A pthread reader/writer lock.** `SyncObject` is now a `pthread_rwlock_t`,
+9. **A pthread reader/writer lock** (`6a2d89c06ee`). `SyncObject` is now a `pthread_rwlock_t`,
    plus an owner and a counter so that the owner can lock again. This is for
    speed too: readers no longer take turns. Two locks are released by a different
    thread from the one that took them, which a `pthread_rwlock_t` does not
@@ -100,7 +131,8 @@ transfers and mixed writes kept their data correct, including after a `kill -9`.
 derived from it are reclaimed once nothing refers to them. Most other objects
 are still deleted explicitly, but the collector looks in them for references.
 
-- Records and record versions are still reference counted, in pools of their own.
+- Records and record versions are still reference counted. Their memory comes
+  from the performance tree's allocator, not from the collector.
 - A server thread is attached to the collector only while it runs a statement
   that uses a Falcon table, or is inside Falcon for something else. The collector
   stops attached threads with a signal, and the server disconnects a client when
@@ -153,6 +185,28 @@ and 9 were measured later than the rest, each together with the code just before
 it, which gave about the same results as the first time. The workload runs in a stored
 procedure, so time spent talking to clients isn't included. Neither is flushing
 the log to the drive, which Falcon doesn't do.
+
+### And the performance tree?
+
+It made no measurable difference to this small test. The same operations with
+eight clients, in thousands per second:
+
+| Test | Without it | With it, pthread locks (now) | With it, atomic locks | InnoDB |
+|---|---|---|---|---|
+| Primary key lookup | 371 | 378 | 362 | 547 |
+| Range of 100 rows | 34.4 | 34.0 | 34.0 | 181 |
+| Update | 42.7 | 43.6 | 42.6 | 208 |
+| Insert | 25.3 | 25.4 | 24.7 | 175 |
+| Mixed transaction | 19.7 | 20.1 | 19.7 | 70 |
+
+Each figure is the median of three runs, with a 256 MB page cache and 256 MB of
+record memory for Falcon. InnoDB ran with a 512 MB buffer pool and
+`innodb_flush_log_at_trx_commit=2`.
+
+That says little about the performance tree itself. It was aimed at larger caches
+and more clients than this test uses. One gain did show: with only 5 MB of record
+memory, four runs without it gave 13 "record memory is exhausted" errors, and
+four runs with it gave none.
 
 ## What has not been tested
 

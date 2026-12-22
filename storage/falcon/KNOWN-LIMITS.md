@@ -126,6 +126,17 @@ added in `SerialLogFile::write()` and the serial log's writer.
 - Falcon can report a write conflict (error 1020) where InnoDB would wait.
   The application should retry the transaction.
 
+## Memory settings
+
+The performance tree raised the defaults: `falcon_page_cache_size` from 4 MB to
+2 GB, and `falcon_record_memory_max` from 250 MB to 1 GB. Set both to
+something smaller on a small machine.
+
+With very little record memory (5 MB), a test that moves money between accounts
+sometimes ended with a wrong total. This was seen before the performance tree was
+merged. It did not happen in later runs with or without that tree, and the cause
+was not found. Don't set `falcon_record_memory_max` that low.
+
 ## Not supported
 
 - Foreign keys
@@ -142,11 +153,8 @@ added in `SerialLogFile::write()` and the serial log's writer.
 
 ## Speed
 
-In a quick comparison with InnoDB (200,000 rows, all in memory), Falcon was 1.1
-to 4 times slower with one client and 2.6 to 15 times slower with eight. Since
-then, primary key lookups and range reads with eight clients have become two to
-three times as fast, and concurrent writes a little faster. The comparison has
-not been repeated.
+In a quick comparison with InnoDB (200,000 rows, all in memory), Falcon was 1.2
+to 4 times slower with one client and 1.4 to 7 times slower with eight.
 
 Part of the gap for primary key lookups comes from the changes made here to stop
 the crashes, not from the original Falcon. The [README](README.md) has measurements
