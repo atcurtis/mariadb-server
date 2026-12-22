@@ -35,6 +35,8 @@ struct js_session
   MYSQL_PSM_CONTEXT context;
   /* Calls of compile() and execute() which are running, one in another */
   int depth;
+  /* The connection of the running execute(), NULL until its first SQL */
+  struct st_mysql *mysql;
 };
 
 /*
@@ -122,6 +124,17 @@ JSValue js_argument(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
 */
 int js_to_param(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
                 const struct js_type *type, JSValueConst value);
+
+/* js_sql.c */
+
+/* Once, at plugin start */
+void js_sql_init(void);
+/* For each new runtime: the class of a result; non-zero for an error */
+int js_sql_runtime(JSRuntime *rt);
+/* The native functions for SQL, into the object the prelude gets */
+void js_sql_natives(JSContext *ctx, JSValue native);
+/* Close the connection of the running execute(), if it has one */
+void js_sql_close(struct js_session *session);
 
 /* The context of the running execute(), for the native functions */
 MYSQL_PSM_CONTEXT js_current(JSContext *ctx);

@@ -1,0 +1,212 @@
+#
+# SQL from JavaScript: the session, its results and rows
+#
+CREATE TABLE t1 (id INT AUTO_INCREMENT PRIMARY KEY, v TEXT);
+CREATE TABLE t2 (k INT PRIMARY KEY);
+INSERT INTO t2 VALUES (1);
+CREATE PROCEDURE two_sets()
+BEGIN
+SELECT 1 AS one;
+SELECT 2 AS two;
+END|
+# A row by name, by key and by position
+CREATE PROCEDURE js_row(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const row = session.sql('SELECT 1 AS a, "x" AS b').execute().fetchOne();
+r = [row.a, row['b'], row[1], typeof row.a, row.getLength(),
+row.getField('a')].join(',');
+$$;
+CALL js_row(@r);
+SELECT @r;
+@r
+1,x,x,number,2,1
+# fetchAll(), and fetchOne() after the last row
+CREATE PROCEDURE js_all(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const res = session.sql('SELECT seq FROM seq_1_to_3').execute();
+const rows = res.fetchAll();
+r = [rows.length, rows.map(row => row.seq).join('+'),
+res.fetchOne() === undefined, res.hasData()].join(',');
+$$;
+CALL js_all(@r);
+SELECT @r;
+@r
+3,1+2+3,true,true
+# Columns
+CREATE PROCEDURE js_columns(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const res = session.runSql('SELECT 1 AS lbl, v AS w FROM t1');
+const c = res.getColumns();
+r = [res.getColumnCount(), res.getColumnNames().join('/'),
+c[0].getColumnLabel(), c[1].getColumnName(), c[1].getTableName(),
+c[1].getTableLabel(), c[1].getSchemaName(), c[0].getType()].join(',');
+$$;
+CALL js_columns(@r);
+SELECT @r;
+@r
+2,lbl/w,lbl,v,t1,t1,test,INT
+# Affected rows, the AUTO_INCREMENT value, warnings
+CREATE PROCEDURE js_insert(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const res = session.sql("INSERT INTO t1 (v) VALUES ('a')").execute();
+const dup = session.sql('INSERT IGNORE INTO t2 VALUES (1)').execute();
+const w = dup.getWarnings();
+r = [res.hasData(), res.getAffectedItemsCount(), res.getAutoIncrementValue(),
+res.getWarningsCount(), dup.getAffectedItemsCount(),
+dup.getWarningsCount(), w.length, w[0].code, w[0].level,
+w[0].message, typeof res.getExecutionTime()].join(',');
+$$;
+CALL js_insert(@r);
+SELECT @r;
+@r
+false,1,1,0,0,1,1,1062,Warning,Duplicate entry '1' for key 'PRIMARY',string
+SELECT * FROM t1;
+id	v
+1	a
+# More than one result set
+CREATE PROCEDURE js_next(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+const res = session.sql('CALL two_sets()').execute();
+const first = res.fetchOne()[0];
+const more = res.nextResult();
+r = [first, more, res.getColumnNames()[0], res.fetchOne()[0],
+res.nextResult(), res.nextResult()].join(',');
+$$;
+CALL js_next(@r);
+SELECT @r;
+@r
+1,true,two,2,false,false
+# An error of SQL, not caught, is the caller's
+CREATE PROCEDURE js_missing() LANGUAGE JAVASCRIPT AS $$
+session.sql('SELECT * FROM no_such_table').execute();
+$$;
+CALL js_missing();
+ERROR 42S02: Table 'test.no_such_table' doesn't exist
+SHOW WARNINGS;
+Level	Code	Message
+Error	1146	Table 'test.no_such_table' doesn't exist
+Note	4094	At line 5 in test.js_missing
+# Caught, it is a SqlError
+CREATE PROCEDURE js_caught(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+try {
+session.sql('SELECT * FROM no_such_table').execute();
+} catch (e) {
+r = [e.name, e.code, e.sqlState, e instanceof SqlError,
+e instanceof Error, e.message].join('|');
+}
+$$;
+CALL js_caught(@r);
+SELECT @r;
+@r
+SqlError|1146|42S02|true|true|Table 'test.no_such_table' doesn't exist
+# A SqlError of the routine's own is like SIGNAL
+CREATE PROCEDURE js_signal() LANGUAGE JAVASCRIPT AS $$
+throw new SqlError('45000', 'Some error', 1001);
+$$;
+CALL js_signal();
+ERROR 45000: Some error
+SHOW WARNINGS;
+Level	Code	Message
+Error	1001	Some error
+Note	4094	At line 5 in test.js_signal
+CREATE PROCEDURE js_signal2() LANGUAGE JAVASCRIPT AS $$
+throw new mariadb.SQLError('HY000', 'Another one', 1644);
+$$;
+CALL js_signal2();
+ERROR HY000: Another one
+CREATE PROCEDURE js_bad_number(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+try {
+new mariadb.SQLError(45000, 'x', NaN);
+} catch (e) {
+r = e.name;
+}
+r += ',' + (SqlError === mariadb.SQLError);
+$$;
+CALL js_bad_number(@r);
+SELECT @r;
+@r
+TypeError,true
+# Text which is not ASCII, also with a connection in latin1
+CREATE PROCEDURE js_text(OUT r TEXT CHARACTER SET utf8mb4)
+LANGUAGE JAVASCRIPT AS $$
+const row = session.sql("SELECT 'Zaphod \u00fc \u{1F42C}' AS `n\u00e4me`").execute().fetchOne();
+r = row['n\u00e4me'] + '|' + session.sql("SELECT 'x' AS a").execute().getColumnNames()[0];
+$$;
+SET NAMES latin1;
+CALL js_text(@r);
+SET NAMES utf8mb4;
+SELECT HEX(@r);
+HEX(@r)
+5A6170686F6420C3BC20F09F90AC7C61
+# After a throw in the middle of a result: the routine and the session
+# go on
+CREATE PROCEDURE js_midway(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+try {
+const res = session.sql('SELECT seq FROM seq_1_to_10').execute();
+res.fetchOne();
+throw new Error('stop');
+} catch (e) {
+r = e.message;
+}
+r += ',' + session.sql('SELECT 7').execute().fetchOne()[0];
+$$;
+CALL js_midway(@r);
+SELECT @r;
+@r
+stop,7
+CREATE PROCEDURE js_midway2() LANGUAGE JAVASCRIPT AS $$
+const res = session.sql('SELECT seq FROM seq_1_to_10').execute();
+res.fetchOne();
+throw new Error('stop');
+$$;
+CALL js_midway2();
+ERROR HY000: JavaScript: Error: stop
+CALL js_midway(@r);
+SELECT @r;
+@r
+stop,7
+# A result bigger than the memory limit
+CREATE PROCEDURE js_huge(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+r = session.sql('SELECT seq, REPEAT("x", 100) FROM seq_1_to_100000').execute().fetchAll().length;
+$$;
+SET quickjs_memory_limit= 4 * 1024 * 1024;
+CALL js_huge(@r);
+ERROR HY000: JavaScript: out of memory
+SET quickjs_memory_limit= DEFAULT;
+CALL js_huge(@r);
+SELECT @r;
+@r
+100000
+# NO SQL
+CREATE PROCEDURE js_no_sql() NO SQL LANGUAGE JAVASCRIPT AS $$
+session.sql('SELECT 1').execute();
+$$;
+CALL js_no_sql();
+ERROR HY000: A routine with NO SQL can not connect to its session
+# A function
+CREATE FUNCTION js_one() RETURNS INT LANGUAGE JAVASCRIPT AS $$
+return session.sql('SELECT 1').execute().fetchOne()[0];
+$$;
+SELECT js_one(), js_one() + 1;
+js_one()	js_one() + 1
+1	2
+CREATE FUNCTION js_count() RETURNS INT LANGUAGE JAVASCRIPT AS $$
+return session.sql('SELECT COUNT(*) FROM t1').execute().fetchOne()[0];
+$$;
+# The existing check for SQL with tables in a function
+SELECT js_count();
+ERROR 0A000: SQL of an external routine with tables or routines is not allowed in stored function or trigger
+DROP PROCEDURE js_row;
+DROP PROCEDURE js_all;
+DROP PROCEDURE js_columns;
+DROP PROCEDURE js_insert;
+DROP PROCEDURE js_next;
+DROP PROCEDURE js_missing;
+DROP PROCEDURE js_caught;
+DROP PROCEDURE js_signal;
+DROP PROCEDURE js_signal2;
+DROP PROCEDURE js_bad_number;
+DROP PROCEDURE js_text;
+DROP PROCEDURE js_midway;
+DROP PROCEDURE js_midway2;
+DROP PROCEDURE js_huge;
+DROP PROCEDURE js_no_sql;
+DROP FUNCTION js_one;
+DROP FUNCTION js_count;
+DROP PROCEDURE two_sets;
+DROP TABLE t1, t2;

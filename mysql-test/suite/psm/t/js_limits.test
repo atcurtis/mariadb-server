@@ -79,7 +79,26 @@ disconnect con1;
 SET STATEMENT max_statement_time= 0.5 FOR CALL js_endless();
 SELECT js_pow(2, 3);
 
-# Task 4: a JavaScript procedure which CALLs itself through SQL
+--echo # A JavaScript procedure which CALLs itself through SQL: the inner call
+--echo # runs in the same context, with the same globals, and a connection of
+--echo # its own
+CREATE PROCEDURE js_again(n INT, OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+  globalThis.calls = (globalThis.calls || 0) + 1;
+  if (n === 0) {
+    r = 'end';
+  } else {
+    session.sql(`CALL js_again(${n - 1}, @inner)`).execute();
+    r = n + '>' + session.sql('SELECT @inner').execute().fetchOne()[0] +
+        '/' + globalThis.calls;
+  }
+$$;
+--error ER_SP_RECURSION_LIMIT
+CALL js_again(3, @r);
+SET max_sp_recursion_depth= 5;
+CALL js_again(3, @r);
+SET max_sp_recursion_depth= DEFAULT;
+SELECT @r;
+DROP PROCEDURE js_again;
 
 DROP FUNCTION js_pow;
 DROP FUNCTION js_big;

@@ -117,6 +117,26 @@ static const char *property_text(JSContext *ctx, JSValueConst object,
 }
 
 
+/* An instance of the prelude's SqlError, while a routine runs */
+static int is_sql_error(JSContext *ctx, JSValueConst value)
+{
+  struct js_context *data= (struct js_context *) JS_GetContextOpaque(ctx);
+  JSValue ctor;
+  int is;
+  if (!data || !session_of(ctx)->context)
+    return 0;
+  ctor= JS_GetPropertyStr(ctx, data->internal, "SqlError");
+  is= JS_IsInstanceOf(ctx, value, ctor);
+  JS_FreeValue(ctx, ctor);
+  if (is < 0)
+  {
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    return 0;
+  }
+  return is;
+}
+
+
 /*
   An error at CREATE gives the line in the code, which is the line in what
   is compiled: the wrapper adds nothing before the code's first line.
@@ -133,7 +153,21 @@ static void report_exception(JSContext *ctx, JSValue exception,
     return;
   }
 
-  if (JS_IsError(ctx, exception))
+  if (!compiling && is_sql_error(ctx, exception))
+  {
+    const char *state= property_text(ctx, exception, "sqlState");
+    const char *message= property_text(ctx, exception, "message");
+    uint32_t code= 0;
+    JSValue value= JS_GetPropertyStr(ctx, exception, "code");
+    if (JS_ToUint32(ctx, &code, value))
+      JS_FreeValue(ctx, JS_GetException(ctx));
+    JS_FreeValue(ctx, value);
+    session->context->cb->set_error(session->context, code, state,
+                                    message ? message : "");
+    JS_FreeCString(ctx, state);
+    JS_FreeCString(ctx, message);
+  }
+  else if (JS_IsError(ctx, exception))
   {
     const char *name= property_text(ctx, exception, "name");
     const char *message= property_text(ctx, exception, "message");
@@ -253,6 +287,7 @@ static JSContext *new_context(struct js_session *session)
   }
   JS_SetPropertyFunctionList(ctx, native, natives,
                              (int) (sizeof(natives) / sizeof(natives[0])));
+  js_sql_natives(ctx, native);
   result= JS_Call(ctx, prelude, JS_UNDEFINED, 1, (JSValueConst *) &native);
   JS_FreeValue(ctx, native);
   JS_FreeValue(ctx, prelude);
@@ -303,8 +338,10 @@ static struct js_session *get_session(MYSQL_THD thd)
   if (session)
     return session;
   if (!(session= (struct js_session *) calloc(1, sizeof(*session))) ||
-      !(session->rt= JS_NewRuntime()))
+      !(session->rt= JS_NewRuntime()) || js_sql_runtime(session->rt))
   {
+    if (session && session->rt)
+      JS_FreeRuntime(session->rt);
     free(session);
     report("out of memory");
     return NULL;
@@ -652,11 +689,14 @@ static int js_execute(MYSQL_PSM_ROUTINE routine, MYSQL_PSM_CONTEXT context)
   JSContext *ctx= routine->ctx;
   JSValue *args, promise= JS_UNDEFINED, result= JS_UNDEFINED;
   MYSQL_PSM_CONTEXT outer;
+  /* An inner call, through SQL, has a connection of its own */
+  struct st_mysql *outer_mysql= session->mysql;
   int i, argc= routine->param_count, failed= 0;
 
   if (!(args= (JSValue *) calloc(argc + 1, sizeof(JSValue))))
     return report("out of memory");
   enter(session, context, &outer);
+  session->mysql= NULL;
 
   for (i= 0; i < argc; i++)
   {
@@ -709,6 +749,8 @@ end:
   free(args);
   JS_FreeValue(ctx, promise);
   JS_FreeValue(ctx, result);
+  js_sql_close(session);
+  session->mysql= outer_mysql;
   leave(session, outer);
   return failed ? -1 : 0;
 }
@@ -729,13 +771,16 @@ static void js_close_session(MYSQL_THD thd)
 /* The prelude is compiled once, in a runtime of its own */
 static int js_plugin_init(void *arg __attribute__((unused)))
 {
-  JSRuntime *rt= JS_NewRuntime();
-  JSContext *ctx= rt ? JS_NewContext(rt) : NULL;
+  JSRuntime *rt;
+  JSContext *ctx;
   JSValue compiled;
   uint8_t *code;
   size_t size;
   int error= -1;
 
+  js_sql_init();
+  rt= JS_NewRuntime();
+  ctx= rt ? JS_NewContext(rt) : NULL;
   if (!ctx)
   {
     my_printf_error(ER_CANT_INITIALIZE_UDF, "JavaScript: out of memory",

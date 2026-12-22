@@ -68,6 +68,28 @@ ERROR 70100: Query was interrupted: execution time limit 0.5 sec exceeded
 SELECT js_pow(2, 3);
 js_pow(2, 3)
 8
+# A JavaScript procedure which CALLs itself through SQL: the inner call
+# runs in the same context, with the same globals, and a connection of
+# its own
+CREATE PROCEDURE js_again(n INT, OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
+globalThis.calls = (globalThis.calls || 0) + 1;
+if (n === 0) {
+r = 'end';
+} else {
+session.sql(`CALL js_again(${n - 1}, @inner)`).execute();
+r = n + '>' + session.sql('SELECT @inner').execute().fetchOne()[0] +
+'/' + globalThis.calls;
+}
+$$;
+CALL js_again(3, @r);
+ERROR HY000: Recursive limit 0 (as set by the max_sp_recursion_depth variable) was exceeded for routine js_again
+SET max_sp_recursion_depth= 5;
+CALL js_again(3, @r);
+SET max_sp_recursion_depth= DEFAULT;
+SELECT @r;
+@r
+3>2>1>end/4/4/4
+DROP PROCEDURE js_again;
 DROP FUNCTION js_pow;
 DROP FUNCTION js_big;
 DROP FUNCTION js_deep;
