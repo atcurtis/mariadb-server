@@ -97,6 +97,17 @@ extern uint psm_fence_processes;
   the session from now on. NULL after an error.
 */
 Psm_language *psm_fence_language(THD *thd, plugin_ref plugin);
+/*
+  A fenced handle kept beyond its statement, as a prepared block's is, is
+  good only in the session's process which gave it: psm_fence_serial() of
+  the language names that process, 0 if there is none. A kept handle is
+  released if that process still runs the session's language.
+*/
+ulonglong psm_fence_serial(Psm_language *language);
+void psm_fence_release_kept(THD *thd, plugin_ref plugin, ulonglong serial,
+                            MYSQL_PSM_ROUTINE handle);
+/* The external routine's call which runs, if any (sp_external.cc) */
+MYSQL_PSM_CONTEXT psm_current_context(THD *thd);
 /* psm_fence is on, and the fmp leader answered at the server's start */
 bool psm_fence_available();
 /* At the end of a session: its processes go back to the pool */

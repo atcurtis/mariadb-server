@@ -119,6 +119,13 @@ bool fmp_send(Psm_fence_msg type, uint64 call_id, const Psm_fence_writer &w);
 extern Fmp_context *fmp_call;
 int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
                 Psm_fence_reader *r, Fmp_ops *ops);
+/*
+  FIND or COMPILE: the plugin's find() or compile(), as a call of the
+  request, so that SQL it runs reaches the caller's session
+*/
+int fmp_find(Fmp_session *session, uint64 call_id, Fmp_ops *ops,
+             bool compile, MYSQL_PSM_ROUTINE *handle, const char *text,
+             size_t length, const st_mysql_psm_param *params, int count);
 /* Sends what the call has kept, before a request which needs an answer */
 bool fmp_flush(Fmp_context *call);
 uint64 fmp_call_id(Fmp_context *call);

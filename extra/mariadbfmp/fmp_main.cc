@@ -321,12 +321,9 @@ static void serve(Fmp_message &m)
     MYSQL_PSM_ROUTINE handle= NULL;
     if (r.bytes(&text, &length) || read_params(&r, &params))
       break;
-    if (m.type == PSM_FENCE_FIND)
-      rc= fmp_language->find((MYSQL_THD) session, &handle, text, length,
-                             params.data(), (int) params.size());
-    else if (fmp_language->compile)
-      rc= fmp_language->compile((MYSQL_THD) session, &handle, text, length,
-                                params.data(), (int) params.size());
+    if (m.type == PSM_FENCE_FIND || fmp_language->compile)
+      rc= fmp_find(session, m.call_id, &ops, m.type == PSM_FENCE_COMPILE,
+                   &handle, text, length, params.data(), (int) params.size());
     if (!rc)
     {
       session->handles.insert(handle);

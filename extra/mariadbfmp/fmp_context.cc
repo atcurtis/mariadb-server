@@ -586,3 +586,35 @@ int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
   fmp_call= outer;
   return rc;
 }
+
+
+int fmp_find(Fmp_session *session, uint64 call_id, Fmp_ops *ops,
+             bool compile, MYSQL_PSM_ROUTINE *handle, const char *text,
+             size_t length, const st_mysql_psm_param *params, int count)
+{
+  /* A call with no arguments and no result, which the plugin doesn't see */
+  Fmp_context call;
+  call.cb= &callbacks;
+  call.thd= (MYSQL_THD) session;
+  call.latin1= &my_charset_latin1;
+  call.utf8mb4= &my_charset_utf8mb4_general_ci;
+  call.binary= &my_charset_bin;
+  call.session= session;
+  call.call_id= call_id;
+  call.ops= ops;
+  call.in_command= false;
+  call.arg_count= 0;
+  call.is_function= 0;
+  call.no_sql= 0;
+  call.routine_name= "";
+  call.connection_id= session->thread_id;
+
+  Fmp_context *outer= fmp_call;
+  fmp_call= &call;
+  int rc= compile ? fmp_language->compile((MYSQL_THD) session, handle, text,
+                                          length, params, count)
+                  : fmp_language->find((MYSQL_THD) session, handle, text,
+                                       length, params, count);
+  fmp_call= outer;
+  return rc;
+}

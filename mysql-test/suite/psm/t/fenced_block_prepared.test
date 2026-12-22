@@ -1,0 +1,37 @@
+# A prepared block is compiled at PREPARE and its handle lasts as long as
+# the prepared statement, fenced as in the server
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+
+--echo # The runs of one handle, counted by the handle
+PREPARE f FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row runs$$ END';
+PREPARE n FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$row runs$$ END';
+EXECUTE f;
+EXECUTE f;
+EXECUTE n;
+EXECUTE n;
+
+--echo # An error in the code is one of PREPARE
+--error ER_CANT_INITIALIZE_UDF
+PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$an error$$ END';
+--error ER_CANT_INITIALIZE_UDF
+PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$an error$$ END';
+
+--echo # After the session's process is replaced, the block is compiled again
+CREATE FUNCTION test.crash() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+--replace_regex /signal [0-9]+/signal N/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.crash();
+EXECUTE f;
+EXECUTE f;
+DEALLOCATE PREPARE f;
+DEALLOCATE PREPARE n;
+
+--echo # Run directly, a block is compiled for its statement
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row runs$$ END;
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row runs$$ END;
+
+DROP FUNCTION test.crash;
+UNINSTALL PLUGIN Deep_Thought;

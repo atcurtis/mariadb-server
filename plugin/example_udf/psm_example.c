@@ -57,6 +57,7 @@ struct st_mysql_psmroutine
   /* The parameters find() was given, as "name type, ... -> type" */
   char *signature;
   int name_count;
+  int runs;                     /* of the handle, for code which says "runs" */
 };
 
 static char *ultimate_answer;
@@ -923,6 +924,18 @@ static int test_inline(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
   }
   if (i && length < sizeof(buffer))
     length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length, ")");
+  /* How often this handle ran: once more each time it is not compiled again */
+  handle->runs++;
+  for (i= 0; i + 4 <= (int) handle->code_length; i++)
+  {
+    if (!memcmp(handle->code + i, "runs", 4))
+    {
+      if (length < sizeof(buffer))
+        length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length,
+                                   " runs=%d", handle->runs);
+      break;
+    }
+  }
   if (handle->returns && length < sizeof(buffer))
     length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length,
                                " -> %s", handle->returns);

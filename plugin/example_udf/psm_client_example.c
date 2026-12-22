@@ -42,6 +42,7 @@ typedef int (*dispatch_ptr)(MYSQL_PSM_CONTEXT context);
 struct st_mysql_psmroutine
 {
   dispatch_ptr dispatch;
+  char found[MAX_TEXT];         /* for at_find: what its lookup read */
 };
 
 
@@ -375,6 +376,44 @@ static int test_other(MYSQL_PSM_CONTEXT context)
 }
 
 
+/*
+  at_find(): what @at_find was when the routine was looked up. The value is
+  in the handle, which client_psm_execute() stores; this marks the routine.
+*/
+static int test_at_find(MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  return -1;
+}
+
+
+/*
+  The lookup of at_find reads @at_find with SQL, in the caller's session:
+  a language which loads its code may run SQL then, as Perl's modules do
+*/
+static int find_at_find(struct st_mysql_psmroutine *routine)
+{
+  MYSQL mysql;
+  MYSQL_RES *res= NULL;
+  MYSQL_ROW row;
+  int result= -1;
+  if (!mysql_init(&mysql))
+    return report("Failed during call to mysql_init, should not happen");
+  if (!mysql_real_connect(&mysql, 0, 0, 0, 0, 0, 0, 0) ||
+      mysql_query(&mysql, "SELECT @at_find") ||
+      !(res= mysql_store_result(&mysql)))
+    result= report_mysql(&mysql);
+  else if ((row= mysql_fetch_row(res)))
+  {
+    snprintf(routine->found, sizeof(routine->found), "%s",
+             row[0] ? row[0] : "NULL");
+    result= 0;
+  }
+  mysql_free_result(res);
+  mysql_close(&mysql);
+  return result;
+}
+
+
 static const struct
 {
   const char *name;
@@ -386,7 +425,8 @@ static const struct
   {"old_handle", test_old_handle},
   {"thread", test_thread},
   {"other", test_other},
-  {"field_types", test_field_types}
+  {"field_types", test_field_types},
+  {"at_find", test_at_find}
 };
 
 
@@ -404,6 +444,11 @@ static int client_psm_find(MYSQL_THD thd __attribute__((unused)),
         (*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
     {
       (*handle)->dispatch= routines[i].dispatch;
+      if (routines[i].dispatch == test_at_find && find_at_find(*handle))
+      {
+        free(*handle);
+        return -1;
+      }
       return 0;
     }
   }
@@ -422,6 +467,9 @@ static int client_psm_release(MYSQL_THD thd __attribute__((unused)),
 static int client_psm_execute(MYSQL_PSM_ROUTINE handle,
                               MYSQL_PSM_CONTEXT context)
 {
+  if (handle->dispatch == test_at_find)
+    return context->cb->store_string(context, -1, handle->found,
+                                     strlen(handle->found), NULL);
   return handle->dispatch(context);
 }
 
@@ -430,7 +478,7 @@ static struct st_mysql_psmlanguage client_psm_descriptor=
 {
   MariaDB_PSM_INTERFACE_VERSION,
   NULL,
-  0,
+  PSM_FLAGS_FENCE_SUPPORTED,
   client_psm_find,
   NULL,
   client_psm_release,

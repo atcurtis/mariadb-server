@@ -60,6 +60,8 @@ Psm_language *psm_fence_language(THD *, plugin_ref)
 }
 
 void psm_fence_close_sessions(THD *) {}
+ulonglong psm_fence_serial(Psm_language *) { return 0; }
+void psm_fence_release_kept(THD *, plugin_ref, ulonglong, MYSQL_PSM_ROUTINE) {}
 void psm_fence_trim_pool() {}
 void psm_fence_init() {}
 void psm_fence_start() { psm_fence= false; }
@@ -69,6 +71,7 @@ void psm_fence_end() {}
 #else
 
 #include "psm_fence_protocol.h"
+#include <atomic>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -108,10 +111,13 @@ public:
   /* It gets no more requests: it ended, broke the protocol or was killed */
   bool dead;
   Psm_fence_process *next;      // in the pool
+  /* No other process has it: a handle is good only in the one which gave it */
+  ulonglong serial;
 
   Psm_fence_process()
    :pid(0), vio(NULL), channel(NULL), call_id(0), depth(0), dead(false),
-    next(NULL) {}
+    next(NULL), serial(++last_serial) {}
+  static std::atomic<ulonglong> last_serial;
   int request(THD *thd, uint64 session_id, Psm_fence_msg type,
               const Psm_fence_writer &w, MYSQL_PSM_CONTEXT context,
               std::string *reply);
@@ -1154,7 +1160,9 @@ int Psm_language_fenced::found(THD *thd, Psm_fence_msg type,
     w.u32((uint32) params[i].mode);
     w.bytes(params[i].type, params[i].type_length);
   }
-  int rc= session_request(thd, type, w, NULL, &reply, &r);
+  /* The SQL of the lookup is served for the call which needs the routine */
+  MYSQL_PSM_CONTEXT call= psm_current_context(thd);
+  int rc= session_request(thd, type, w, call, &reply, &r);
   if (r)
   {
     if ((!rc && r->u64(&id)) || finish_reply(thd, this, r, NULL))
@@ -1330,6 +1338,38 @@ Psm_language *psm_fence_language(THD *thd, plugin_ref plugin)
   }
   language->plugin= plugin_ref_to_int(plugin);
   return language->start(thd, plugin) ? NULL : language;
+}
+
+
+std::atomic<ulonglong> Psm_fence_process::last_serial;
+
+
+ulonglong psm_fence_serial(Psm_language *language)
+{
+  Psm_fence_process *process=
+    static_cast<Psm_language_fenced *>(language)->process;
+  return process ? process->serial : 0;
+}
+
+
+void psm_fence_release_kept(THD *thd, plugin_ref plugin, ulonglong serial,
+                            MYSQL_PSM_ROUTINE handle)
+{
+  const LEX_CSTRING *name= plugin_name(plugin);
+  for (Psm_language_fenced *language= thd->psm_fences; language;
+       language= language->next)
+  {
+    if (language->name.size() == name->length &&
+        !my_strnncoll(system_charset_info,
+                      (const uchar *) language->name.data(), name->length,
+                      (const uchar *) name->str, name->length))
+    {
+      /* Else it went with the process which gave it */
+      if (language->process && language->process->serial == serial)
+        language->release(thd, handle);
+      return;
+    }
+  }
 }
 
 
