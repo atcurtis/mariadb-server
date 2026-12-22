@@ -86,6 +86,21 @@ static const char falcon_hton_name[] = "Falcon";
 
 extern StorageHandler	*storageHandler;
 
+/*
+	MySQL 6.0 held LOCK_open while it created, dropped or renamed a table, so
+	Falcon never ran two of these at once and does not expect to. MariaDB only
+	locks the table by name. Keep the old guarantee here.
+*/
+
+static pthread_mutex_t	ddlMutex = PTHREAD_MUTEX_INITIALIZER;
+
+class DDLGuard
+{
+public:
+	DDLGuard()	{ pthread_mutex_lock(&ddlMutex); }
+	~DDLGuard()	{ pthread_mutex_unlock(&ddlMutex); }
+};
+
 #define PARAMETER_UINT(_name, _text, _min, _default, _max, _flags, _update_function) \
 	uint falcon_##_name;
 #define PARAMETER_BOOL(_name, _text, _default, _flags, _update_function) \
@@ -803,6 +818,7 @@ ulong StorageInterface::index_flags(uint idx, uint part, bool all_parts) const
 int StorageInterface::create(const char *mySqlName, TABLE *form, HA_CREATE_INFO *info)
 {
 	DBUG_ENTER("StorageInterface::create");
+	DDLGuard guard;
 	tempTable = (info->options & HA_LEX_CREATE_TMP_TABLE) ? true : false;
 	OpenOption openOption = (tempTable) ? OpenTemporaryDatabase : OpenOrCreateDatabase;
 
@@ -1023,6 +1039,7 @@ THR_LOCK_DATA **StorageInterface::store_lock(THD *thd, THR_LOCK_DATA **to,
 int StorageInterface::delete_table(const char *tableName)
 {
 	DBUG_ENTER("StorageInterface::delete_table");
+	DDLGuard guard;
 
 	if (!mySqlThread)
 		mySqlThread = current_thd;
@@ -1675,6 +1692,7 @@ void StorageInterface::getKeyDesc(TABLE *srvTable, int indexId, StorageIndexDesc
 int StorageInterface::rename_table(const char *from, const char *to)
 {
 	DBUG_ENTER("StorageInterface::rename_table");
+	DDLGuard guard;
 	//tempTable = storageHandler->isTempTable(from) > 0;
 	table = 0; // XXX hack?
 	int ret = open(from, 0, 0);
