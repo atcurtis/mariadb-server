@@ -93,6 +93,7 @@ static int test_untz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
@@ -125,6 +126,7 @@ static const struct
   {"name", test_name},
   {"connection", test_connection},
   {"bytes", test_bytes},
+  {"utf8mb4", test_utf8mb4},
   {"signature", test_signature}
 };
 
@@ -654,9 +656,9 @@ static int test_connection(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 }
 
 
-/* bytes(hex): the bytes the hex digits give, in the binary character set */
-static int test_bytes(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
-                      MYSQL_PSM_CONTEXT context)
+/* The bytes the hex digits of the first argument give, in cs */
+static int store_hex(MYSQL_PSM_CONTEXT context,
+                     const struct charset_info_st *cs)
 {
   char hex[256], bytes[128];
   size_t i, length;
@@ -669,11 +671,26 @@ static int test_bytes(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
     unsigned int byte;
     if (sscanf(hex + 2 * i, "%2x", &byte) != 1)
       return context->cb->set_error(context, ER_WRONG_ARGUMENTS, "HY000",
-                                    "bytes: not hex digits");
+                                    "not hex digits");
     bytes[i]= (char) byte;
   }
-  return context->cb->store_string(context, -1, bytes, length,
-                                   context->binary);
+  return context->cb->store_string(context, -1, bytes, length, cs);
+}
+
+
+/* bytes(hex): the bytes in the binary character set */
+static int test_bytes(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  return store_hex(context, context->binary);
+}
+
+
+/* utf8mb4(hex): the bytes as utf8mb4 text */
+static int test_utf8mb4(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                        MYSQL_PSM_CONTEXT context)
+{
+  return store_hex(context, context->utf8mb4);
 }
 
 

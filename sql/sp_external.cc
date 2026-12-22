@@ -472,6 +472,7 @@ public:
                  !m_table;
     no_sql= m_spcont->m_sp->daccess() == SP_NO_SQL || m_table;
     latin1= &my_charset_latin1;
+    utf8mb4= &my_charset_utf8mb4_general_ci;
     binary= &my_charset_bin;
     routine_name= m_spcont->m_sp->m_qname.str ?
                   m_spcont->m_sp->m_qname.str : "";

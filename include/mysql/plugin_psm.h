@@ -174,6 +174,8 @@ struct st_mysql_psmcontext
   char is_function;             /* there is a result to store */
   char no_sql;                  /* the routine was declared NO SQL */
   const struct charset_info_st *latin1; /* for store_string() */
+  /* For store_string(): utf8mb4, which a NULL character set also means */
+  const struct charset_info_st *utf8mb4;
   /*
     For store_string() of bytes: a type which holds only bytes, such as
     VECTOR, takes no other character set
