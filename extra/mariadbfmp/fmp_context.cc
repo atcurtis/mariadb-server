@@ -51,6 +51,8 @@ public:
   std::vector<Fmp_arg> args;
   Fmp_ops *ops;
   bool in_command;
+  /* The SQL connections the call opened, which the server closes after it */
+  std::vector<uint64> opened;
 };
 
 Fmp_context *fmp_call;
@@ -352,6 +354,8 @@ int fmp_sql_open(Fmp_context *call, bool client, unsigned long long flags,
   int rc= ask(call, PSM_FENCE_SQL_OPEN, w, &body, &r);
   if (rc == 0 && r->u64(sql))
     rc= -1;
+  if (rc == 0)
+    call->opened.push_back(*sql);
   if (rc == 0 && client)
   {
     const char *s;
@@ -597,6 +601,9 @@ int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
   fmp_call= &call;
   int rc= fmp_language->execute(handle, &call);
   fmp_call= outer;
+  /* The server closes what the routine left open, without a word to us */
+  for (uint64 sql : call.opened)
+    session->replies.erase(sql);
   return rc;
 }
 
