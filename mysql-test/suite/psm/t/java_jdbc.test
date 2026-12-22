@@ -1,0 +1,24 @@
+# SQL from Java in the caller's session: jdbc:default:connection, over the
+# distribution's MariaDB Connector/J, fenced and in the server
+--source include/have_psmjava_plugin.inc
+--source include/have_innodb.inc
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_connectorj.inc
+
+SET @fenced= @@psm_fenced;
+
+--echo #
+--echo # Fenced: the server starts no virtual machine for these
+--echo #
+SET GLOBAL psm_fenced= 'Java';
+--source suite/psm/include/java_jdbc_body.inc
+SELECT VARIABLE_VALUE AS java_vm_version FROM information_schema.GLOBAL_STATUS
+  WHERE VARIABLE_NAME = 'java_vm_version';
+
+--echo #
+--echo # In the server
+--echo #
+SET GLOBAL psm_fenced= '';
+--source suite/psm/include/java_jdbc_body.inc
+
+SET GLOBAL psm_fenced= @fenced;

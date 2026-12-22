@@ -1,0 +1,9 @@
+# jdbc:default:connection without MariaDB Connector/J on the class path
+--source include/have_psmjava_plugin.inc
+--source include/not_embedded.inc
+
+CREATE FUNCTION j_same() RETURNS TEXT READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.same';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_same();
+DROP FUNCTION j_same;

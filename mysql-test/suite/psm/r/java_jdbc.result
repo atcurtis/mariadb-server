@@ -1,0 +1,94 @@
+SET @fenced= @@psm_fenced;
+#
+# Fenced: the server starts no virtual machine for these
+#
+SET GLOBAL psm_fenced= 'Java';
+SET @caller= CONNECTION_ID();
+CREATE TABLE t1 (a INT) ENGINE=InnoDB;
+CREATE FUNCTION j_same() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.same';
+CREATE FUNCTION j_nosql() RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.same';
+CREATE FUNCTION j_thread() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.otherThread';
+CREATE FUNCTION j_options(u TEXT) RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.withOptions';
+CREATE PROCEDURE j_insert(v BIGINT) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.insertProc';
+# The caller's session, its connection and database
+SELECT j_same();
+j_same()
+1:test
+# A NO SQL routine may not connect
+SELECT j_nosql();
+ERROR HY000: Java: ... this routine may not run SQL
+# Nor may another thread of the routine
+SELECT j_thread();
+j_thread()
+refused: this routine may not run SQL
+# Connector/J's options, but not sessionVariables
+SELECT j_options('jdbc:default:connection?sessionVariables=a=1');
+ERROR HY000: Java: SQLException: sessionVariables would change the caller's session: use SET instead
+SELECT j_options('jdbc:default:connection?useServerPrepStmts=true');
+j_options('jdbc:default:connection?useServerPrepStmts=true')
+connected: 1
+# A procedure's SQL may change data
+CALL j_insert(5);
+SELECT * FROM t1;
+a
+5
+DROP PROCEDURE j_insert;
+DROP FUNCTION j_options;
+DROP FUNCTION j_thread;
+DROP FUNCTION j_nosql;
+DROP FUNCTION j_same;
+DROP TABLE t1;
+SELECT VARIABLE_VALUE AS java_vm_version FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'java_vm_version';
+java_vm_version
+
+#
+# In the server
+#
+SET GLOBAL psm_fenced= '';
+SET @caller= CONNECTION_ID();
+CREATE TABLE t1 (a INT) ENGINE=InnoDB;
+CREATE FUNCTION j_same() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.same';
+CREATE FUNCTION j_nosql() RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.same';
+CREATE FUNCTION j_thread() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.otherThread';
+CREATE FUNCTION j_options(u TEXT) RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.withOptions';
+CREATE PROCEDURE j_insert(v BIGINT) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.insertProc';
+# The caller's session, its connection and database
+SELECT j_same();
+j_same()
+1:test
+# A NO SQL routine may not connect
+SELECT j_nosql();
+ERROR HY000: Java: ... this routine may not run SQL
+# Nor may another thread of the routine
+SELECT j_thread();
+j_thread()
+refused: this routine may not run SQL
+# Connector/J's options, but not sessionVariables
+SELECT j_options('jdbc:default:connection?sessionVariables=a=1');
+ERROR HY000: Java: SQLException: sessionVariables would change the caller's session: use SET instead
+SELECT j_options('jdbc:default:connection?useServerPrepStmts=true');
+j_options('jdbc:default:connection?useServerPrepStmts=true')
+connected: 1
+# A procedure's SQL may change data
+CALL j_insert(5);
+SELECT * FROM t1;
+a
+5
+DROP PROCEDURE j_insert;
+DROP FUNCTION j_options;
+DROP FUNCTION j_thread;
+DROP FUNCTION j_nosql;
+DROP FUNCTION j_same;
+DROP TABLE t1;
+SET GLOBAL psm_fenced= @fenced;
