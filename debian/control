@@ -36,6 +36,7 @@ Build-Depends:
  libpam0g-dev,
  libpcre2-dev,
  libperl-dev,
+ libquickjs,
  libsnappy-dev,
  libssl-dev,
  libssl-dev:native,
@@ -1370,6 +1371,17 @@ Description: Java stored routines for MariaDB
  Stored procedures and functions of MariaDB can be written in Java, as static
  methods of a class (LANGUAGE Java EXTERNAL NAME). The server starts a Java
  virtual machine when the plugin is loaded.
+
+Package: mariadb-plugin-psm-quickjs
+Architecture: any
+Depends:
+ mariadb-server (= ${server:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: JavaScript stored routines for MariaDB
+ Stored procedures, functions and blocks of MariaDB can be written in
+ JavaScript (LANGUAGE JavaScript AS), run by the QuickJS engine. The
+ routines can run SQL in the session which called them.
 
 Package: mariadb-plugin-psm-xmlrpc
 Architecture: any

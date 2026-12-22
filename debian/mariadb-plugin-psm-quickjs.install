@@ -1,0 +1,2 @@
+etc/mysql/mariadb.conf.d/psm_quickjs.cnf
+usr/lib/mysql/plugin/psm_quickjs.so
