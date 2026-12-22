@@ -1,0 +1,1 @@
+--tmpdir=$MYSQLTEST_VARDIR/tmp --falcon-lock-wait-timeout=2

@@ -1,3 +1,11 @@
+# Falcon on MariaDB
+
+This branch of the MariaDB server adds Falcon, the storage engine from MySQL
+6.0, as a historical recreation. It is not an official MariaDB project and not
+meant for production. See [storage/falcon/README.md](storage/falcon/README.md).
+
+The rest of this file is MariaDB's own README.
+
 # Code status:
 
 * [![Appveyor CI status](https://ci.appveyor.com/api/projects/status/4u6pexmtpuf8jq66?svg=true)](https://ci.appveyor.com/project/rasmushoj/server) ci.appveyor.com
