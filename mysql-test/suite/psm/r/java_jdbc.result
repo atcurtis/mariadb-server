@@ -37,6 +37,94 @@ CALL j_insert(5);
 SELECT * FROM t1;
 a
 5
+# The caller's transaction: its uncommitted row, still open after
+CREATE PROCEDURE j_rows(INOUT r TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.rows';
+DELETE FROM t1;
+BEGIN;
+INSERT INTO t1 VALUES (1);
+SET @r= '';
+CALL j_rows(@r);
+SELECT @r AS `rows:autocommit:in_transaction:getAutoCommit`, @@in_transaction;
+rows:autocommit:in_transaction:getAutoCommit	@@in_transaction
+1:ON:1:true	1
+ROLLBACK;
+SELECT COUNT(*) FROM t1;
+COUNT(*)
+0
+# Autocommit off is left so
+SET autocommit= 0;
+INSERT INTO t1 VALUES (2);
+CALL j_rows(@r);
+SELECT @r AS `rows:autocommit:in_transaction:getAutoCommit`, @@autocommit,
+@@in_transaction;
+rows:autocommit:in_transaction:getAutoCommit	@@autocommit	@@in_transaction
+1:OFF:1:false	0	1
+ROLLBACK;
+SET autocommit= 1;
+# The session's settings are as they were
+SET @mode= @@sql_mode, @cs= @@character_set_client,
+@coll= @@collation_connection;
+CALL j_rows(@r);
+SELECT @@sql_mode = @mode, @@character_set_client = @cs,
+@@collation_connection = @coll;
+@@sql_mode = @mode	@@character_set_client = @cs	@@collation_connection = @coll
+1	1	1
+# The routine's own SET runs
+CREATE PROCEDURE j_set() CONTAINS SQL
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.setVariable';
+SET @from_java= NULL;
+CALL j_set();
+SELECT @from_java;
+@from_java
+set by the routine
+# A statement prepared in the server
+CREATE PROCEDURE j_insert_ps(v BIGINT) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.insertServerPrepared';
+CALL j_insert_ps(7);
+SELECT * FROM t1 ORDER BY a;
+a
+7
+8
+DELETE FROM t1;
+# Text in and out
+SET NAMES utf8mb4;
+CREATE TABLE t2 (s VARCHAR(20) CHARACTER SET utf8mb4);
+CREATE PROCEDURE j_text(INOUT r TEXT CHARACTER SET utf8mb4) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.text';
+SET @r= 'grüße 🐬';
+CALL j_text(@r);
+SELECT @r, HEX(s) FROM t2;
+@r	HEX(s)
+grüße 🐬	6772C3BCC39F6520F09F90AC
+DROP TABLE t2;
+SET NAMES latin1;
+# Two connections at once
+CREATE FUNCTION j_two() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.twoAtOnce';
+SELECT j_two();
+j_two()
+1:1
+# Closing the connection leaves the caller's transaction open
+CREATE PROCEDURE j_close(INOUT r TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.closeInTransaction';
+SET autocommit= 0;
+INSERT INTO t1 VALUES (3);
+CALL j_close(@r);
+SELECT @r, COUNT(*), @@in_transaction FROM t1;
+@r	COUNT(*)	@@in_transaction
+1	1	1
+ROLLBACK;
+SELECT COUNT(*) FROM t1;
+COUNT(*)
+0
+SET autocommit= 1;
+DROP PROCEDURE j_close;
+DROP FUNCTION j_two;
+DROP PROCEDURE j_text;
+DROP PROCEDURE j_insert_ps;
+DROP PROCEDURE j_set;
+DROP PROCEDURE j_rows;
 DROP PROCEDURE j_insert;
 DROP FUNCTION j_options;
 DROP FUNCTION j_thread;
@@ -85,6 +173,94 @@ CALL j_insert(5);
 SELECT * FROM t1;
 a
 5
+# The caller's transaction: its uncommitted row, still open after
+CREATE PROCEDURE j_rows(INOUT r TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.rows';
+DELETE FROM t1;
+BEGIN;
+INSERT INTO t1 VALUES (1);
+SET @r= '';
+CALL j_rows(@r);
+SELECT @r AS `rows:autocommit:in_transaction:getAutoCommit`, @@in_transaction;
+rows:autocommit:in_transaction:getAutoCommit	@@in_transaction
+1:ON:1:true	1
+ROLLBACK;
+SELECT COUNT(*) FROM t1;
+COUNT(*)
+0
+# Autocommit off is left so
+SET autocommit= 0;
+INSERT INTO t1 VALUES (2);
+CALL j_rows(@r);
+SELECT @r AS `rows:autocommit:in_transaction:getAutoCommit`, @@autocommit,
+@@in_transaction;
+rows:autocommit:in_transaction:getAutoCommit	@@autocommit	@@in_transaction
+1:OFF:1:false	0	1
+ROLLBACK;
+SET autocommit= 1;
+# The session's settings are as they were
+SET @mode= @@sql_mode, @cs= @@character_set_client,
+@coll= @@collation_connection;
+CALL j_rows(@r);
+SELECT @@sql_mode = @mode, @@character_set_client = @cs,
+@@collation_connection = @coll;
+@@sql_mode = @mode	@@character_set_client = @cs	@@collation_connection = @coll
+1	1	1
+# The routine's own SET runs
+CREATE PROCEDURE j_set() CONTAINS SQL
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.setVariable';
+SET @from_java= NULL;
+CALL j_set();
+SELECT @from_java;
+@from_java
+set by the routine
+# A statement prepared in the server
+CREATE PROCEDURE j_insert_ps(v BIGINT) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.insertServerPrepared';
+CALL j_insert_ps(7);
+SELECT * FROM t1 ORDER BY a;
+a
+7
+8
+DELETE FROM t1;
+# Text in and out
+SET NAMES utf8mb4;
+CREATE TABLE t2 (s VARCHAR(20) CHARACTER SET utf8mb4);
+CREATE PROCEDURE j_text(INOUT r TEXT CHARACTER SET utf8mb4) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.text';
+SET @r= 'grüße 🐬';
+CALL j_text(@r);
+SELECT @r, HEX(s) FROM t2;
+@r	HEX(s)
+grüße 🐬	6772C3BCC39F6520F09F90AC
+DROP TABLE t2;
+SET NAMES latin1;
+# Two connections at once
+CREATE FUNCTION j_two() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.twoAtOnce';
+SELECT j_two();
+j_two()
+1:1
+# Closing the connection leaves the caller's transaction open
+CREATE PROCEDURE j_close(INOUT r TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.closeInTransaction';
+SET autocommit= 0;
+INSERT INTO t1 VALUES (3);
+CALL j_close(@r);
+SELECT @r, COUNT(*), @@in_transaction FROM t1;
+@r	COUNT(*)	@@in_transaction
+1	1	1
+ROLLBACK;
+SELECT COUNT(*) FROM t1;
+COUNT(*)
+0
+SET autocommit= 1;
+DROP PROCEDURE j_close;
+DROP FUNCTION j_two;
+DROP PROCEDURE j_text;
+DROP PROCEDURE j_insert_ps;
+DROP PROCEDURE j_set;
+DROP PROCEDURE j_rows;
 DROP PROCEDURE j_insert;
 DROP FUNCTION j_options;
 DROP FUNCTION j_thread;
