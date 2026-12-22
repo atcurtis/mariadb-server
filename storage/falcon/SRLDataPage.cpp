@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLDataPage::SRLDataPage()
 {
 
@@ -123,3 +125,5 @@ void SRLDataPage::print()
 	logPrint("DataPage section %d/%d, locator page %d, page %d, \n",
 			 sectionId, tableSpaceId, locatorPageNumber, pageNumber);
 }
+
+} // namespace Nfs

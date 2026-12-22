@@ -50,6 +50,8 @@
 #include "Error.h"
 #include "CycleLock.h"
 
+namespace Nfs {
+
 extern uint		falcon_lock_wait_timeout;
 
 static const char *stateNames [] = {
@@ -1600,3 +1602,5 @@ bool Transaction::committedBefore(TransId transactionId)
 {
 	return (transactionState->commitId && transactionState->commitId < transactionId);
 }
+
+} // namespace Nfs

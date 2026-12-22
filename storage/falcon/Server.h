@@ -27,6 +27,8 @@
 #include "MsgType.h"
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class Database;
 class Socket;
 CLASS(Protocol);
@@ -172,5 +174,7 @@ protected:
 	volatile bool	serverShutdown;
 	//int32		ipAddress;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERVER_H__84FD1985_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

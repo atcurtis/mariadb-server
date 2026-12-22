@@ -28,6 +28,8 @@
 #include "SyncObject.h"
 
 
+namespace Nfs {
+
 class RecordLeaf : public RecordSection  
 {
 public:
@@ -46,5 +48,7 @@ public:
 	Record		*records [RECORD_SLOTS];
 	SyncObject	syncObject;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RECORDLEAF_H__02AD6A56_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

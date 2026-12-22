@@ -28,6 +28,8 @@
 #include "InversionFilter.h"
 #include "InversionWord.h"
 
+namespace Nfs {
+
 class Value;
 
 class Filter : public InversionFilter
@@ -48,5 +50,7 @@ public:
 	const char		*endSegment;
 	bool			html;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FILTER_H__84FD197C_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

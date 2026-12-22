@@ -31,6 +31,8 @@
 #define FIELD_ID		2
 #define WORD_NUMBER		3
 
+namespace Nfs {
+
 class Dbb;
 class Bdb;
 class InversionPage;
@@ -83,5 +85,7 @@ public:
 	int			hits;
 	UCHAR		guardByte;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCAN_H__84FD197A_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NBitSet : public NNode  
 {
 public:
@@ -36,5 +38,7 @@ public:
 
 	NNode	*node;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NBITSET_H__84FD1983_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

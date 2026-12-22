@@ -29,6 +29,8 @@
 
 //#define RECORD_NUMBER_LENGTH(recordNumber)	sizeof(int32)
 			
+namespace Nfs {
+
 class Index2Page;
 
 class Index2Node
@@ -115,5 +117,7 @@ inline void Index2Node::expandKey(IndexKey *indexKey)
 
 	indexKey->keyLength = offset + length;
 }
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INDEXNODE_H__F25B47A4_C0C8_11D4_98FC_0000C01D2301__INCLUDED_)

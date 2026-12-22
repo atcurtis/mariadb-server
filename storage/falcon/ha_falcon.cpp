@@ -16,11 +16,19 @@
 /* XXX correct? */
 
 #ifndef MYSQL_SERVER
-#define MYSQL_SERVER
+#define MYSQL_SERVER 1
 #endif
 
-#include "mysql_priv.h"
-#include "falcon_probes.h"
+#include "my_global.h"
+#include "sql_priv.h"
+#include "sql_class.h"
+#include "sql_table.h"
+#include "sql_show.h"
+#include "log.h"
+#include "key.h"
+#include "handler.h"
+#include "field.h"
+#include "mysql/plugin.h"
 
 #ifdef _WIN32
 #pragma pack()
@@ -62,6 +70,8 @@
 #define MAX(a,b)			((a >= b) ? (a) : (b))
 #endif
 
+namespace Nfs {
+
 #ifndef ONLINE_ALTER
 #define ONLINE_ALTER
 #endif
@@ -73,13 +83,6 @@ static const uint LOAD_AUTOCOMMIT_RECORDS = 10000;
 #endif
 
 static const char falcon_hton_name[] = "Falcon";
-
-static const char *falcon_extensions[] = {
-	".fts",
-	".fl1",
-	".fl2",
-	NullS
-};
 
 extern StorageHandler	*storageHandler;
 
@@ -122,18 +125,8 @@ static const ulonglong default_table_flags = (	  HA_REC_NOT_IN_SEQ
 												| HA_PARTIAL_COLUMN_READ
 												| HA_CAN_GEOMETRY
 												//| HA_AUTO_PART_KEY
-												| HA_ONLINE_ALTER
-												| HA_BINLOG_ROW_CAPABLE
-												| HA_CAN_READ_ORDER_IF_LIMIT);
+												| HA_BINLOG_ROW_CAPABLE);
 
-static struct st_mysql_show_var falconStatus[] =
-{
-  //{"static",     (char*)"just a static text",     SHOW_CHAR},
-  //{"called",     (char*)&number_of_calls, SHOW_LONG},
-  {0,0,SHOW_UNDEF}
-};
-
-extern THD*		current_thd;
 static int getTransactionIsolation( THD * thd);
 
 static handler *falcon_create_handler(handlerton *hton,
@@ -213,8 +206,7 @@ int StorageInterface::falcon_init(void *p)
 
 	storageHandler = getFalconStorageHandler(sizeof(THR_LOCK));
 	
-	falcon_hton->state = SHOW_OPTION_YES;
-	falcon_hton->db_type = DB_TYPE_FALCON;
+	falcon_hton->db_type = DB_TYPE_AUTOASSIGN;
 	falcon_hton->savepoint_offset = sizeof(void*);
 	falcon_hton->close_connection = StorageInterface::closeConnection;
 	falcon_hton->savepoint_set = StorageInterface::savepointSet;
@@ -225,10 +217,6 @@ int StorageInterface::falcon_init(void *p)
 	falcon_hton->create = falcon_create_handler;
 	falcon_hton->drop_database  = StorageInterface::dropDatabase;
 	falcon_hton->panic  = StorageInterface::panic;
-
-#if 0
-	falcon_hton->alter_table_flags  = StorageInterface::alter_table_flags;
-#endif
 
 	if (falcon_support_xa)
 		{
@@ -247,8 +235,6 @@ int StorageInterface::falcon_init(void *p)
 
 	falcon_hton->start_consistent_snapshot = StorageInterface::start_consistent_snapshot;
 
-	falcon_hton->alter_tablespace = StorageInterface::alter_tablespace;
-	falcon_hton->fill_is_table = StorageInterface::fill_is_table;
 	//falcon_hton->show_status  = StorageInterface::show_status;
 	falcon_hton->flags = HTON_NO_FLAGS;
 	falcon_debug_mask&= ~(LogMysqlInfo|LogMysqlWarning|LogMysqlError);
@@ -303,7 +289,7 @@ int falcon_strnxfrm (void *cs,
 {
 	CHARSET_INFO *charset = (CHARSET_INFO*) cs;
 
-	return (int)charset->coll->strnxfrm(charset, (uchar *) dst, dstlen, nweights,
+	return (int)(size_t) charset->coll->strnxfrm(charset, (uchar *) dst, dstlen, nweights,
 	                              (uchar *) src, srclen, 0);
 }
 
@@ -313,7 +299,7 @@ int falcon_strnxfrm_space_pad (void *cs,
 {
 	CHARSET_INFO *charset = (CHARSET_INFO*) cs;
 
-	return (int)charset->coll->strnxfrm(charset, (uchar *) dst, dstlen, nweights,
+	return (int)(size_t) charset->coll->strnxfrm(charset, (uchar *) dst, dstlen, nweights,
 	                              (uchar *) src, srclen, MY_STRXFRM_PAD_WITH_SPACE);
 }
 
@@ -324,7 +310,7 @@ char falcon_get_pad_char (void *cs)
 
 int falcon_cs_is_binary (void *cs)
 {
-	return (0 == strcmp(((CHARSET_INFO*) cs)->name, "binary"));
+	return (0 == strcmp(((CHARSET_INFO*) cs)->coll_name.str, "binary"));
 //	return ((((CHARSET_INFO*) cs)->state & MY_CS_BINSORT) == MY_CS_BINSORT);
 }
 
@@ -354,8 +340,8 @@ uint falcon_strnchrlen(void *cs, const char *s, uint l)
 
 	while (ch < end)
 		{
-		int len = charset->cset->mbcharlen(charset, *ch);
-		if (len == 0)
+		int len = charset->charlen(ch, end);
+		if (len <= 0)
 			break;  // invalid character.
 
 		ch += len;
@@ -380,9 +366,11 @@ uint falcon_strnxfrmlen(void *cs, const char *s, uint srcLen,
 {
 	CHARSET_INFO *charset = (CHARSET_INFO*) cs;
 	uint chrLen = falcon_strnchrlen(cs, s, srcLen);
-	int maxChrLen = partialKey ? min(chrLen, partialKey / charset->mbmaxlen) : chrLen;
+	int maxChrLen = partialKey ? MIN(chrLen, partialKey / charset->mbmaxlen) : chrLen;
 
-	return (uint)min(charset->coll->strnxfrmlen(charset, maxChrLen * charset->mbmaxlen), (uint) bufSize);
+	size_t length = charset->coll->strnxfrmlen(charset, maxChrLen * charset->mbmaxlen);
+
+	return (uint) MIN(length, (size_t) bufSize);
 }
 
 // Return the number of bytes used in s to hold a certain number of characters.
@@ -394,7 +382,7 @@ uint falcon_strntrunc(void *cs, int partialKey, const char *s, uint l)
 	CHARSET_INFO *charset = (CHARSET_INFO*) cs;
 
 	if ((charset->mbmaxlen == 1) || (partialKey == 0))
-		return min((uint) partialKey, l);
+		return MIN((uint) partialKey, l);
 
 	int charLimit = partialKey / charset->mbmaxlen;
 	uchar *ch = (uchar *) s;
@@ -402,8 +390,8 @@ uint falcon_strntrunc(void *cs, int partialKey, const char *s, uint l)
 
 	while ((ch < end) && charLimit)
 		{
-		int len = charset->cset->mbcharlen(charset, *ch);
-		if (len == 0)
+		int len = charset->charlen(ch, end);
+		if (len <= 0)
 			break;  // invalid character.
 
 		ch += len;
@@ -417,17 +405,15 @@ int falcon_strnncoll(void *cs, const char *s1, uint l1, const char *s2, uint l2,
 {
 	CHARSET_INFO *charset = (CHARSET_INFO*) cs;
 
-	return charset->coll->strnncoll(charset, (uchar *) s1, l1, (uchar *) s2, l2, flag);
+	return charset->strnncoll((const uchar *) s1, l1, (const uchar *) s2, l2, flag);
 }
 
 int falcon_strnncollsp(void *cs, const char *s1, uint l1, const char *s2, uint l2, char flag)
 {
 	CHARSET_INFO *charset = (CHARSET_INFO*) cs;
 
-	return charset->coll->strnncollsp(charset, (uchar *) s1, l1, (uchar *) s2, l2, flag);
+	return charset->coll->strnncollsp(charset, (uchar *) s1, l1, (uchar *) s2, l2);
 }
-
-int (*strnncoll)(struct charset_info_st *, const uchar *, uint, const uchar *, uint, my_bool);
 
 /***
 #ifdef _DEBUG
@@ -540,7 +526,7 @@ int StorageInterface::open(const char *name, int mode, uint test_if_locked)
 		if (!storageConnection)
 			DBUG_RETURN(HA_ERR_NO_CONNECTION);
 
-		*((StorageConnection**) thd_ha_data(mySqlThread, falcon_hton)) = storageConnection;
+		thd_set_ha_data(mySqlThread, falcon_hton, storageConnection);
 		storageConnection->addRef();
 		storageTable = storageConnection->getStorageTable(storageShare);
 
@@ -564,7 +550,7 @@ int StorageInterface::open(const char *name, int mode, uint test_if_locked)
 				CHARSET_INFO *charset = field->charset();
 
 				if (charset)
-					storageShare->registerCollation(charset->name, charset);
+					storageShare->registerCollation(charset->coll_name.str, (void*) charset);
 				}
 
 			storageShare->unlock();
@@ -596,7 +582,7 @@ int StorageInterface::open(const char *name, int mode, uint test_if_locked)
 
 StorageConnection* StorageInterface::getStorageConnection(THD* thd)
 {
-	return *(StorageConnection**) thd_ha_data(thd, falcon_hton);
+	return (StorageConnection*) thd_get_ha_data(thd, falcon_hton);
 }
 
 int StorageInterface::close(void)
@@ -646,7 +632,6 @@ int StorageInterface::repair(THD* thd, HA_CHECK_OPT* check_opt)
 int StorageInterface::rnd_next(uchar *buf)
 {
 	DBUG_ENTER("StorageInterface::rnd_next");
-	ha_statistic_increment(&SSV::ha_read_rnd_next_count);
 
 	if (activeBlobs)
 		freeActiveBlobs();
@@ -683,7 +668,6 @@ int StorageInterface::rnd_pos(uchar *buf, uchar *pos)
 {
 	int recordNumber;
 	DBUG_ENTER("StorageInterface::rnd_pos");
-	ha_statistic_increment(&SSV::ha_read_rnd_next_count);
 
 	memcpy(&recordNumber, pos, sizeof(recordNumber));
 
@@ -790,12 +774,6 @@ const char *StorageInterface::table_type(void) const
 }
 
 
-const char **StorageInterface::bas_ext(void) const
-{
-	DBUG_ENTER("StorageInterface::bas_ext");
-	DBUG_RETURN(falcon_extensions);
-}
-
 void StorageInterface::update_create_info(HA_CREATE_INFO* create_info)
 {
 	DBUG_ENTER("StorageInterface::update_create_info");
@@ -843,7 +821,7 @@ int StorageInterface::create(const char *mySqlName, TABLE *form, HA_CREATE_INFO 
 		DBUG_RETURN(HA_ERR_TABLE_EXIST);
 
 	storageConnection = storageHandler->getStorageConnection(storageShare, mySqlThread, mySqlThread->thread_id, openOption);
-	*((StorageConnection**) thd_ha_data(mySqlThread, falcon_hton)) = storageConnection;
+	thd_set_ha_data(mySqlThread, falcon_hton, storageConnection);
 
 	if (!storageConnection)
 		DBUG_RETURN(HA_ERR_NO_CONNECTION);
@@ -858,7 +836,13 @@ int StorageInterface::create(const char *mySqlName, TABLE *form, HA_CREATE_INFO 
 	const char *tableName = storageTable->getName();
 	const char *schemaName = storageTable->getSchemaName();
 	//gen.gen("create table \"%s\".\"%s\" (\n", schemaName, tableName);
-	genTable(form, &gen);
+
+	if ((ret = genTable(form, &gen)))
+		{
+		my_printf_error(ER_ILLEGAL_HA_CREATE_OPTION, "Falcon: %s", MYF(0), errorText ? errorText : "cannot create table");
+		storageTable->deleteTable();
+		DBUG_RETURN(HA_WRONG_CREATE_OPTION);
+		}
 	
 	if (form->found_next_number_field) // && form->s->next_number_key_offset == 0)
 		{
@@ -883,7 +867,7 @@ int StorageInterface::create(const char *mySqlName, TABLE *form, HA_CREATE_INFO 
 	if (tempTable)
 		{
 		if (info->tablespace)
-			push_warning_printf(mySqlThread, MYSQL_ERROR::WARN_LEVEL_WARN, ER_ILLEGAL_HA_CREATE_OPTION,
+			push_warning_printf(mySqlThread, Sql_condition::WARN_LEVEL_WARN, ER_ILLEGAL_HA_CREATE_OPTION,
 				"TABLESPACE option is not supported for temporary tables. Switching to '%s' tablespace.", TEMPORARY_TABLESPACE);
 		tableSpace = TEMPORARY_TABLESPACE;
 		}
@@ -933,14 +917,6 @@ int StorageInterface::create(const char *mySqlName, TABLE *form, HA_CREATE_INFO 
 	DBUG_RETURN(0);
 }
 
-int StorageInterface::add_index(TABLE* table_arg, KEY* key_info, uint num_of_keys)
-{
-	DBUG_ENTER("StorageInterface::add_index");
-	int ret = createIndex(storageTable->getSchemaName(), storageTable->getName(), table_arg, table_arg->s->keys);
-
-	DBUG_RETURN(ret);
-}
-
 int StorageInterface::createIndex(const char *schemaName, const char *tableName, TABLE *srvTable, int indexId)
 {
 	int ret = 0;
@@ -981,16 +957,6 @@ int StorageInterface::dropIndex(const char *schemaName, const char *tableName, T
 
 	return storageTable->dropIndex(&indexDesc, sql, online);
 }
-
-#if 0
-uint StorageInterface::alter_table_flags(uint flags)
-{
-	if (flags & ALTER_DROP_PARTITION)
-		return 0;
-
-	return HA_ONLINE_ADD_INDEX | HA_ONLINE_ADD_UNIQUE_INDEX;
-}
-#endif
 
 bool StorageInterface::check_if_incompatible_data(HA_CREATE_INFO* create_info, uint table_changes)
 {
@@ -1145,15 +1111,9 @@ uint StorageInterface::max_supported_keys(void) const
 	DBUG_RETURN(MAX_KEY);
 }
 
-int StorageInterface::write_row(uchar *buff)
+int StorageInterface::write_row(const uchar *buff)
 {
 	DBUG_ENTER("StorageInterface::write_row");
-	ha_statistic_increment(&SSV::ha_write_count);
-
-	/* If we have a timestamp column, update it to the current time */
-
-	if (table->timestamp_field_type & TIMESTAMP_AUTO_SET_ON_INSERT)
-		table->timestamp_field->set_time();
 
 	/*
 		If we have an auto_increment column and we are writing a changed row
@@ -1180,7 +1140,7 @@ int StorageInterface::write_row(uchar *buff)
 			DBUG_RETURN(error(code));
 		}
 
-	encodeRecord(buff, false);
+	encodeRecord((uchar*) buff, false);
 	lastRecord = storageTable->insert();
 
 	if (lastRecord < 0)
@@ -1212,15 +1172,10 @@ int StorageInterface::write_row(uchar *buff)
 }
 
 
-int StorageInterface::update_row(const uchar* oldData, uchar* newData)
+int StorageInterface::update_row(const uchar* oldData, const uchar* newData)
 {
 	DBUG_ENTER("StorageInterface::update_row");
 	DBUG_ASSERT (lastRecord >= 0);
-
-	/* If we have a timestamp column, update it to the current time */
-
-	if (table->timestamp_field_type & TIMESTAMP_AUTO_SET_ON_UPDATE)
-		table->timestamp_field->set_time();
 
 	/* If we have an auto_increment column, update the sequence value.  */
 
@@ -1234,7 +1189,7 @@ int StorageInterface::update_row(const uchar* oldData, uchar* newData)
 			DBUG_RETURN(error(code));
 		}
 
-	encodeRecord(newData, true);
+	encodeRecord((uchar*) newData, true);
 
 	int ret = storageTable->updateRow(lastRecord);
 
@@ -1245,7 +1200,6 @@ int StorageInterface::update_row(const uchar* oldData, uchar* newData)
 		DBUG_RETURN(error(code));
 		}
 
-	ha_statistic_increment(&SSV::ha_update_count);
 
 	DBUG_RETURN(0);
 }
@@ -1255,7 +1209,6 @@ int StorageInterface::delete_row(const uchar* buf)
 {
 	DBUG_ENTER("StorageInterface::delete_row");
 	DBUG_ASSERT (lastRecord >= 0);
-	ha_statistic_increment(&SSV::ha_delete_count);
 
 	int ret = storageTable->deleteRow(lastRecord);
 
@@ -1267,7 +1220,7 @@ int StorageInterface::delete_row(const uchar* buf)
 	DBUG_RETURN(0);
 }
 
-int StorageInterface::commit(handlerton *hton, THD* thd, bool all)
+int StorageInterface::commit(THD* thd, bool all)
 {
 	DBUG_ENTER("StorageInterface::commit");
 	StorageConnection *storageConnection = getStorageConnection(thd);
@@ -1296,12 +1249,16 @@ int StorageInterface::commit(handlerton *hton, THD* thd, bool all)
 	DBUG_RETURN(0);
 }
 
-int StorageInterface::prepare(handlerton* hton, THD* thd, bool all)
+int StorageInterface::prepare(THD* thd, bool all)
 {
 	DBUG_ENTER("StorageInterface::prepare");
 
 	if (all || !thd_test_options(thd, OPTION_NOT_AUTOCOMMIT | OPTION_BEGIN))
-		storageHandler->prepare(thd, sizeof(thd->transaction.xid_state.xid), (const unsigned char*) &thd->transaction.xid_state.xid);
+		{
+		XID xid;
+		thd_get_xid(thd, (MYSQL_XID*) &xid);
+		storageHandler->prepare(thd, sizeof(xid), (const unsigned char*) &xid);
+		}
 	else
 		{
 		StorageConnection *storageConnection = getStorageConnection(thd);
@@ -1315,7 +1272,7 @@ int StorageInterface::prepare(handlerton* hton, THD* thd, bool all)
 	DBUG_RETURN(0);
 }
 
-int StorageInterface::rollback(handlerton *hton, THD *thd, bool all)
+int StorageInterface::rollback(THD *thd, bool all)
 {
 	DBUG_ENTER("StorageInterface::rollback");
 	StorageConnection *storageConnection = getStorageConnection(thd);
@@ -1344,26 +1301,26 @@ int StorageInterface::rollback(handlerton *hton, THD *thd, bool all)
 	DBUG_RETURN(0);
 }
 
-int StorageInterface::commit_by_xid(handlerton* hton, XID* xid)
+int StorageInterface::commit_by_xid(XID* xid)
 {
 	DBUG_ENTER("StorageInterface::commit_by_xid");
 	int ret = storageHandler->commitByXid(sizeof(XID), (const unsigned char*) xid);
 	DBUG_RETURN(ret);
 }
 
-int StorageInterface::rollback_by_xid(handlerton* hton, XID* xid)
+int StorageInterface::rollback_by_xid(XID* xid)
 {
 	DBUG_ENTER("StorageInterface::rollback_by_xid");
 	int ret = storageHandler->rollbackByXid(sizeof(XID), (const unsigned char*) xid);
 	DBUG_RETURN(ret);
 }
 
-int StorageInterface::start_consistent_snapshot(handlerton *hton, THD *thd)
+int StorageInterface::start_consistent_snapshot(THD *thd)
 {
 	DBUG_ENTER("StorageInterface::start_consistent_snapshot");
 	int ret = storageHandler->startTransaction(thd, TRANSACTION_CONSISTENT_READ);
 	if (!ret)
-		trans_register_ha(thd, true, hton);
+		trans_register_ha(thd, true, falcon_hton, 0);
 	DBUG_RETURN(ret);
 
 }
@@ -1394,7 +1351,7 @@ void StorageInterface::startTransaction(void)
 	if (!storageConnection->transactionActive)
 		{
 		storageConnection->startTransaction(isolation);
-		trans_register_ha(mySqlThread, true, falcon_hton);
+		trans_register_ha(mySqlThread, true, falcon_hton, 0);
 		}
 
 	switch (thd_tx_isolation(mySqlThread))
@@ -1409,19 +1366,19 @@ void StorageInterface::startTransaction(void)
 		}
 }
 
-int StorageInterface::savepointSet(handlerton *hton, THD *thd, void *savePoint)
+int StorageInterface::savepointSet(THD *thd, void *savePoint)
 {
 	return storageHandler->savepointSet(thd, savePoint);
 }
 
 
-int StorageInterface::savepointRollback(handlerton *hton, THD *thd, void *savePoint)
+int StorageInterface::savepointRollback(THD *thd, void *savePoint)
 {
 	return storageHandler->savepointRollback(thd, savePoint);
 }
 
 
-int StorageInterface::savepointRelease(handlerton *hton, THD *thd, void *savePoint)
+int StorageInterface::savepointRelease(THD *thd, void *savePoint)
 {
 	return storageHandler->savepointRelease(thd, savePoint);
 }
@@ -1432,7 +1389,6 @@ int StorageInterface::index_read(uchar *buf, const uchar *keyBytes, uint key_len
 {
 	DBUG_ENTER("StorageInterface::index_read");
 	int which = 0;
-	ha_statistic_increment(&SSV::ha_read_key_count);
 
 	int ret = storageTable->checkCurrentIndex();
 
@@ -1543,12 +1499,12 @@ int StorageInterface::index_end(void)
 	DBUG_RETURN(0);
 }
 
-ha_rows StorageInterface::records_in_range(uint indexId, key_range *lower, key_range *upper)
+ha_rows StorageInterface::records_in_range(uint indexId, const key_range *lower, const key_range *upper, page_range *pages)
 {
 	DBUG_ENTER("StorageInterface::records_in_range");
 
 #ifdef NO_OPTIMIZE
-	DBUG_RETURN(handler::records_in_range(indexId, lower, upper));
+	DBUG_RETURN(handler::records_in_range(indexId, lower, upper, pages));
 #endif
 
 	ha_rows cardinality = (ha_rows) storageShare->estimateCardinality();
@@ -1589,7 +1545,7 @@ ha_rows StorageInterface::records_in_range(uint indexId, key_range *lower, key_r
 void StorageInterface::getKeyDesc(TABLE *srvTable, int indexId, StorageIndexDesc *indexDesc)
 {
 	KEY *keyInfo = srvTable->key_info + indexId;
-	int numberKeys = keyInfo->key_parts;
+	int numberKeys = keyInfo->user_defined_key_parts;
 	
 	indexDesc->id			  = indexId;
 	indexDesc->numberSegments = numberKeys;
@@ -1598,7 +1554,7 @@ void StorageInterface::getKeyDesc(TABLE *srvTable, int indexId, StorageIndexDesc
 	
 	// Clean up the index name for internal use
 	
-	strncpy(indexDesc->rawName, (const char*)keyInfo->name, MIN(indexNameSize, (int)strlen(keyInfo->name)+1));
+	strncpy(indexDesc->rawName, keyInfo->name.str, MIN(indexNameSize, (int) keyInfo->name.length + 1));
 	indexDesc->rawName[indexNameSize-1] = '\0';
 	storageShare->createIndexName(indexDesc->rawName, indexDesc->name, indexDesc->primaryKey);
 	
@@ -1666,6 +1622,9 @@ void StorageInterface::getKeyDesc(TABLE *srvTable, int indexId, StorageIndexDesc
 					case MYSQL_TYPE_SET:
 					case MYSQL_TYPE_ENUM:
 					case MYSQL_TYPE_DATETIME:
+					case MYSQL_TYPE_DATETIME2:
+					case MYSQL_TYPE_TIMESTAMP2:
+					case MYSQL_TYPE_TIME2:
 						segment->keyFormat = KEY_FORMAT_BINARY_INTEGER;
 						break;
 						
@@ -1735,12 +1694,6 @@ int StorageInterface::rename_table(const char *from, const char *to)
 	storageShare->unlockIndexes();
 
 	DBUG_RETURN(error(ret));
-}
-
-double StorageInterface::read_time(uint index, uint ranges, ha_rows rows)
-{
-	DBUG_ENTER("StorageInterface::read_time");
-	DBUG_RETURN(rows2double(rows / 3));
 }
 
 int StorageInterface::read_range_first(const key_range *start_key,
@@ -1841,7 +1794,6 @@ int StorageInterface::index_first(uchar* buf)
 int StorageInterface::index_next(uchar *buf)
 {
 	DBUG_ENTER("StorageInterface::index_next");
-	ha_statistic_increment(&SSV::ha_read_next_count);
 
 	if (activeBlobs)
 		freeActiveBlobs();
@@ -1901,7 +1853,6 @@ int StorageInterface::index_next(uchar *buf)
 int StorageInterface::index_next_same(uchar *buf, const uchar *key, uint key_len)
 {
 	DBUG_ENTER("StorageInterface::index_next_same");
-	ha_statistic_increment(&SSV::ha_read_next_count);
 
 	for (;;)
 		{
@@ -1918,124 +1869,15 @@ int StorageInterface::index_next_same(uchar *buf, const uchar *key, uint key_len
 }
 
 
-//*****************************************************************************
-// Falcon MRR implementation: One-sweep DS-MRR
-//
-// Overview
-//  - MRR scan is always done in one pass, which consists of two steps:
-//      1. Scan the index and populate Falcon's internal record number bitmap
-//      2. Scan the bitmap, retrieve and return records
-//    (without MRR falcon does steps 1 and 2 for each range)
-//  - The record number bitmap is allocated using Falcon's internal
-//    allocation routines, so we're not using the SQL layer's join buffer space.
-//  - multi_range_read_next() may return "garbage" records - records that are
-//    outside of any of the scanned ranges. Filtering out these records is
-//    the responsibility of whoever is making MRR calls.
-//
-//*****************************************************************************
-
-int StorageInterface::multi_range_read_init(RANGE_SEQ_IF *seq, void *seq_init_param,
-                                            uint n_ranges, uint mode, 
-                                            HANDLER_BUFFER *buf)
-{
-	DBUG_ENTER("StorageInterface::multi_range_read_init");
-	if (mode & HA_MRR_USE_DEFAULT_IMPL)
-		{
-		useDefaultMrrImpl= true;
-		int res = handler::multi_range_read_init(seq, seq_init_param, n_ranges, 
-												 mode, buf);
-		DBUG_RETURN(res);
-		}
-	useDefaultMrrImpl = false;
-	multi_range_buffer = buf;
-	mrr_funcs = *seq;
-
-	mrr_iter = mrr_funcs.init(seq_init_param, n_ranges, mode);
-	fillMrrBitmap();
-
-	// multi_range_read_next() will be calling index_next(). The following is
-	// to make index_next() not to check whether the retrieved record is in 
-	// range
-	haveStartKey = haveEndKey = 0;
-	DBUG_RETURN(0);
-}
-
-
-int StorageInterface::fillMrrBitmap()
-{
-	int res;
-	key_range *startKey;
-	key_range *endKey;
-	DBUG_ENTER("StorageInterface::fillMrrBitmap");
-
-	storageTable->clearBitmap();
-	while (!(res = mrr_funcs.next(mrr_iter, &mrr_cur_range)))
-		{
-		startKey = mrr_cur_range.start_key.keypart_map? &mrr_cur_range.start_key: NULL;
-		endKey   = mrr_cur_range.end_key.keypart_map?   &mrr_cur_range.end_key: NULL;
-		if ((res = scanRange(startKey, endKey, test(mrr_cur_range.range_flag & EQ_RANGE))))
-			DBUG_RETURN(res);
-		}
-	DBUG_RETURN(0);
-}
-
-int StorageInterface::multi_range_read_next(char **rangeInfo)
-{
-	if (useDefaultMrrImpl)
-		return handler::multi_range_read_next(rangeInfo);
-	return index_next(table->record[0]);
-}
-
-
-ha_rows StorageInterface::multi_range_read_info_const(uint keyno, RANGE_SEQ_IF *seq,
-													  void *seq_init_param,
-													  uint n_ranges, uint *bufsz,
-													  uint *flags, COST_VECT *cost)
-{
-	ha_rows res;
-	// TODO: SergeyP: move the optimizer_use_mrr check from here out to the
-	// SQL layer, do same for all other MRR implementations
-	bool native_requested = test(*flags & HA_MRR_USE_DEFAULT_IMPL ||
-								 (current_thd->variables.optimizer_use_mrr == 2));
-	res = handler::multi_range_read_info_const(keyno, seq, seq_init_param, n_ranges, bufsz,
-											   flags, cost);
-	if ((res != HA_POS_ERROR) && !native_requested)
-		{
-		*flags &= ~(HA_MRR_USE_DEFAULT_IMPL | HA_MRR_SORTED);
-		/* We'll be returning records without telling which range they are contained in */
-		*flags |= HA_MRR_NO_ASSOCIATION;
-		/* We'll use our own internal buffer so we won't need any buffer space from the SQL layer */
-		*bufsz = 0;
-		}
-	return res;
-}
-
-
-ha_rows StorageInterface::multi_range_read_info(uint keyno, uint n_ranges, 
-												uint keys, uint *bufsz, 
-												uint *flags, COST_VECT *cost)
-{
-	ha_rows res;
-	bool native_requested = test(*flags & HA_MRR_USE_DEFAULT_IMPL || 
-								 (current_thd->variables.optimizer_use_mrr == 2));
-	res = handler::multi_range_read_info(keyno, n_ranges, keys, bufsz, flags,
-										 cost);
-	if ((res != HA_POS_ERROR) && !native_requested)
-		{
-		*flags &= ~(HA_MRR_USE_DEFAULT_IMPL | HA_MRR_SORTED);
-		/* See _info_const() function for explanation of these: */
-		*flags |= HA_MRR_NO_ASSOCIATION;
-		*bufsz = 0;
-		}
-	return res;
-}
-
-////////////////////////////////////////////////////////////////////////////////////
-
-double StorageInterface::scan_time(void)
+IO_AND_CPU_COST StorageInterface::scan_time(void)
 {
 	DBUG_ENTER("StorageInterface::scan_time");
-	DBUG_RETURN((double)stats.records * 1000);
+	IO_AND_CPU_COST cost;
+
+	// Falcon would always rather use an index
+	cost.io = 0;
+	cost.cpu = (double) stats.records;
+	DBUG_RETURN(cost);
 }
 
 bool StorageInterface::threadSwitch(THD* newThread)
@@ -2094,14 +1936,14 @@ int StorageInterface::error(int storageError)
 			break;
 
 		case StorageWarningSerializable:
-			push_warning_printf(current_thd, MYSQL_ERROR::WARN_LEVEL_WARN,
-			                    ER_CANT_CHANGE_TX_ISOLATION,
+			push_warning_printf(current_thd, Sql_condition::WARN_LEVEL_WARN,
+			                    ER_UNKNOWN_ERROR,
 			                    "Falcon does not support SERIALIZABLE ISOLATION, using REPEATABLE READ instead.");
 			break;
 
 		case StorageWarningReadUncommitted:
-			push_warning_printf(current_thd, MYSQL_ERROR::WARN_LEVEL_WARN,
-			                    ER_CANT_CHANGE_TX_ISOLATION,
+			push_warning_printf(current_thd, Sql_condition::WARN_LEVEL_WARN,
+			                    ER_UNKNOWN_ERROR,
 			                    "Falcon does not support READ UNCOMMITTED ISOLATION, using REPEATABLE READ instead.");
 			break;
 
@@ -2161,7 +2003,7 @@ int StorageInterface::getMySqlError(int storageError)
 
 		case StorageErrorUncommittedUpdates:
 			DBUG_PRINT("info", ("StorageErrorUncommittedUpdates"));
-			return (HA_ERR_LOCK_OR_ACTIVE_TRANSACTION);
+			return (200 - storageError);
 
 		case StorageErrorUncommittedRecords:
 			DBUG_PRINT("info", ("StorageErrorUncommittedRecords"));
@@ -2177,11 +2019,11 @@ int StorageInterface::getMySqlError(int storageError)
 			
 		case StorageErrorTableSpaceNotExist:
 			DBUG_PRINT("info", ("StorageErrorTableSpaceNotExist"));
-			return (HA_ERR_NO_SUCH_TABLESPACE);
+			return (HA_ERR_TABLESPACE_MISSING);
 
 		case StorageErrorTableSpaceExist:
 			DBUG_PRINT("info", ("StorageErrorTableSpaceExist"));
-			return (HA_ERR_TABLESPACE_EXIST);
+			return (HA_ERR_TABLESPACE_EXISTS);
 
 		case StorageErrorDeviceFull:
 			DBUG_PRINT("info", ("StorageErrorDeviceFull"));
@@ -2203,11 +2045,11 @@ int StorageInterface::getMySqlError(int storageError)
 
 		case StorageErrorTableNotEmpty:
 			DBUG_PRINT("info", ("StorageErrorTableNotEmpty"));
-			return HA_ERR_TABLESPACE_NOT_EMPTY;
+			return (200 - storageError);
 
 		case StorageErrorTableSpaceDataFileExist:
 			DBUG_PRINT("info", ("StorageErrorTableSpaceDataFileExist"));
-			return (HA_ERR_TABLESPACE_DATAFILE_EXIST);
+			return (HA_ERR_TABLESPACE_EXISTS);
 
 		case StorageErrorIOErrorSerialLog:
 			DBUG_PRINT("info", ("StorageErrorIOErrorSerialLog"));
@@ -2225,7 +2067,7 @@ int StorageInterface::start_stmt(THD *thd, thr_lock_type lock_type)
 	threadSwitch(thd);
 
 	if (storageConnection->markVerb())
-		trans_register_ha(thd, FALSE, falcon_hton);
+		trans_register_ha(thd, FALSE, falcon_hton, 0);
 
 	DBUG_RETURN(0);
 }
@@ -2265,8 +2107,8 @@ int StorageInterface::external_lock(THD *thd, int lock_type)
 		}
 	else
 		{
-		if (storageConnection && thd->query)
-			storageConnection->setCurrentStatement(thd->query);
+		if (storageConnection && thd->query())
+			storageConnection->setCurrentStatement(thd->query());
 
 		insertCount = 0;
 
@@ -2301,17 +2143,17 @@ int StorageInterface::external_lock(THD *thd, int lock_type)
 			checkBinLog();
 			
 			if (storageConnection->startTransaction(isolation))
-				trans_register_ha(thd, true, falcon_hton);
+				trans_register_ha(thd, true, falcon_hton, 0);
 
 			if (storageConnection->markVerb())
-				trans_register_ha(thd, false, falcon_hton);
+				trans_register_ha(thd, false, falcon_hton, 0);
 			}
 		else
 			{
 			checkBinLog();
 			
 			if (storageConnection->startImplicitTransaction(isolation))
-				trans_register_ha(thd, false, falcon_hton);
+				trans_register_ha(thd, false, falcon_hton, 0);
 			}
 
 		switch (thd_tx_isolation(mySqlThread))
@@ -2376,291 +2218,13 @@ int StorageInterface::panic(handlerton* hton, ha_panic_function flag)
 	return falcon_deinit(0);
 }
 
-int StorageInterface::closeConnection(handlerton *hton, THD *thd)
+int StorageInterface::closeConnection(THD *thd)
 {
 	DBUG_ENTER("NfsStorageEngine::closeConnection");
 	storageHandler->closeConnections(thd);
-	*thd_ha_data(thd, hton) = NULL;
+	thd_set_ha_data(thd, falcon_hton, NULL);
 
 	DBUG_RETURN(0);
-}
-
-int StorageInterface::alter_tablespace(handlerton* hton, THD* thd, st_alter_tablespace* ts_info)
-{
-	DBUG_ENTER("NfsStorageEngine::alter_tablespace");
-	int ret = 0;
-	const char *data_file_name= ts_info->data_file_name;
-	char buff[FN_REFLEN];
-	/*
-	CREATE TABLESPACE tablespace
-		ADD DATAFILE 'file'
-		USE LOGFILE GROUP logfile_group         // NDB only
-		[EXTENT_SIZE [=] extent_size]           // Not supported
-		[INITIAL_SIZE [=] initial_size]         // Not supported
-		[AUTOEXTEND_SIZE [=] autoextend_size]   // Not supported
-		[MAX_SIZE [=] max_size]                 // Not supported
-		[NODEGROUP [=] nodegroup_id]            // NDB only
-		[WAIT]                                  // NDB only
-		[COMMENT [=] comment_text]
-		ENGINE [=] engine
-
-
-	Parameters EXTENT_SIZE, INITIAL,SIZE, AUTOEXTEND_SIZE and MAX_SIZE are
-	currently not supported by Falcon. LOGFILE GROUP, NODEGROUP and WAIT are
-	for NDB only.
-	*/
-
-	if (data_file_name)
-		{
-		size_t length= strlen(data_file_name);
-		if (length <= 4 || strcmp(data_file_name + length - 4, ".fts"))
-			{
-			if (!length || length > FN_REFLEN - 5)
-				{
-				my_error(ER_BAD_PATH, MYF(0), data_file_name);
-				DBUG_RETURN(1);
-				}
-			memcpy(buff, data_file_name, length);
-			buff[length]= '.';
-			buff[length + 1]= 'f';
-			buff[length + 2]= 't';
-			buff[length + 3]= 's';
-			buff[length + 4]= '\0';
-			data_file_name= buff;
-			}
-		}
-
-	switch (ts_info->ts_cmd_type)
-		{
-		case CREATE_TABLESPACE:
-			ret = storageHandler->createTablespace(	ts_info->tablespace_name, data_file_name, ts_info->ts_comment);
-			break;
-
-		case DROP_TABLESPACE:
-			ret = storageHandler->deleteTablespace(ts_info->tablespace_name);
-			break;
-
-		default:
-			DBUG_RETURN(HA_ADMIN_NOT_IMPLEMENTED);
-		}
-
-	DBUG_RETURN(getMySqlError(ret));
-}
-
-int StorageInterface::fill_is_table(handlerton *hton, THD *thd, TABLE_LIST *tables, class Item *cond, enum enum_schema_tables schema_table_idx)
-{
-
-	InfoTableImpl infoTable(thd, tables, system_charset_info);
-
-	if (!storageHandler)
-		return 0;
-
-	switch (schema_table_idx)
-		{
-		case SCH_TABLESPACES:
-			storageHandler->getTableSpaceInfo(&infoTable);
-			break;
-		case SCH_FILES:
-			storageHandler->getTableSpaceFilesInfo(&infoTable);
-			break;
-		default:
-			return 0;
-		}
-
-	return infoTable.error;
-}
-
-int StorageInterface::check_if_supported_alter(TABLE *altered_table, HA_CREATE_INFO *create_info, HA_ALTER_FLAGS *alter_flags, uint table_changes)
-{
-	DBUG_ENTER("StorageInterface::check_if_supported_alter");
-	tempTable = (create_info->options & HA_LEX_CREATE_TMP_TABLE) ? true : false;
-	HA_ALTER_FLAGS supported;
-	supported = supported | HA_ADD_INDEX | HA_DROP_INDEX | HA_ADD_UNIQUE_INDEX | HA_DROP_UNIQUE_INDEX
-	                      | HA_ADD_PK_INDEX | HA_DROP_PK_INDEX | HA_ADD_COLUMN;
-	HA_ALTER_FLAGS notSupported = ~(supported);
-	
-#ifndef ONLINE_ALTER
-	DBUG_RETURN(HA_ALTER_NOT_SUPPORTED);
-#endif	
-
-	if (tempTable || (*alter_flags & notSupported).is_set())
-		DBUG_RETURN(HA_ALTER_NOT_SUPPORTED);
-
-	if (alter_flags->is_set(HA_ADD_COLUMN))
-		{
-		Field *field = NULL;
-		
-		for (uint i = 0; i < altered_table->s->fields; i++)
-			{
-			field = altered_table->s->field[i];
-			bool found = false;
-			
-			for (uint n = 0; n < table->s->fields; n++)
-				if ((found = (strcmp(table->s->field[n]->field_name, field->field_name) == 0)))
-					break;
-		
-			if (field && !found)
-				if (!field->real_maybe_null())
-					{
-					DBUG_PRINT("info",("Online add column must be nullable"));
-					DBUG_RETURN(HA_ALTER_NOT_SUPPORTED);
-					}
-			}
-		}
-		
-	DBUG_RETURN(HA_ALTER_SUPPORTED_NO_LOCK);
-}
-
-// Prepare for online ALTER
-
-int StorageInterface::alter_table_phase1(THD* thd, TABLE* altered_table, HA_CREATE_INFO* create_info, HA_ALTER_INFO* alter_info, HA_ALTER_FLAGS* alter_flags)
-{
-	DBUG_ENTER("StorageInterface::alter_table_phase1");
-
-	DBUG_RETURN(0);
-}
-
-// Perform the online ALTER
-
-int StorageInterface::alter_table_phase2(THD* thd, TABLE* altered_table, HA_CREATE_INFO* create_info, HA_ALTER_INFO* alter_info, HA_ALTER_FLAGS* alter_flags)
-{
-	DBUG_ENTER("StorageInterface::alter_table_phase2");
-
-	int ret = 0;
-	
-	if (alter_flags->is_set(HA_ADD_COLUMN))
-		ret = addColumn(thd, altered_table, create_info, alter_info, alter_flags);
-		
-	if ((alter_flags->is_set(HA_ADD_INDEX) || alter_flags->is_set(HA_ADD_UNIQUE_INDEX) || alter_flags->is_set(HA_ADD_PK_INDEX)) && !ret)
-		ret = addIndex(thd, altered_table, create_info, alter_info, alter_flags);
-		
-	if ((alter_flags->is_set(HA_DROP_INDEX) || alter_flags->is_set(HA_DROP_UNIQUE_INDEX) || alter_flags->is_set(HA_DROP_PK_INDEX)) && !ret)
-		ret = dropIndex(thd, altered_table, create_info, alter_info, alter_flags);
-	
-	DBUG_RETURN(ret);
-}
-
-// Notification that changes are written and table re-opened
-
-int StorageInterface::alter_table_phase3(THD* thd, TABLE* altered_table)
-{
-	DBUG_ENTER("StorageInterface::alter_table_phase3");
-	
-	DBUG_RETURN(0);
-}
-
-int StorageInterface::addColumn(THD* thd, TABLE* alteredTable, HA_CREATE_INFO* createInfo, HA_ALTER_INFO* alterInfo, HA_ALTER_FLAGS* alterFlags)
-{
-	int ret;
-	int64 incrementValue = 0;
-	/***
-	const char *tableName = storageTable->getName();
-	const char *schemaName = storageTable->getSchemaName();
-	***/
-	CmdGen gen;
-	genTable(alteredTable, &gen);
-	
-	/***
-	if (alteredTable->found_next_number_field)
-		{
-		incrementValue = alterInfo->auto_increment_value;
-
-		if (incrementValue == 0)
-			incrementValue = 1;
-		}
-	***/
-	
-	/***
-	if (alteredTable->s->primary_key < alteredTable->s->keys)
-		{
-		KEY *key = alteredTable->key_info + alteredTable->s->primary_key;
-		gen.gen(",\n  primary key ");
-		genKeyFields(key, &gen);
-		}
-
-	gen.gen (")");
-	***/
-	
-	if ((ret = storageTable->upgrade(gen.getString(), incrementValue)))
-		return (error(ret));
-
-	return 0;
-}
-
-int StorageInterface::addIndex(THD* thd, TABLE* alteredTable, HA_CREATE_INFO* createInfo, HA_ALTER_INFO* alterInfo, HA_ALTER_FLAGS* alterFlags)
-{
-	int ret = 0;
-	const char *tableName = storageTable->getName();
-	const char *schemaName = storageTable->getSchemaName();
-
-	// Lock out other clients before locking the table
-	
-	storageShare->lockIndexes(true);
-	storageShare->lock(true);
-
-	// Find indexes to be added by comparing table and alteredTable
-
-	for (unsigned int n = 0; n < alteredTable->s->keys; n++)
-		{
-		KEY *key = alteredTable->key_info + n;
-		KEY *tableEnd = table->key_info + table->s->keys;
-		KEY *tableKey;
-			
-		for (tableKey = table->key_info; tableKey < tableEnd; tableKey++)
-			if (!strcmp(tableKey->name, key->name))
-				break;
-					
-		if (tableKey >= tableEnd)
-			if ((ret = createIndex(schemaName, tableName, alteredTable, n)))
-				break;
-		}
-		
-	// The server indexes may have been reordered, so remap to the Falcon indexes
-	
-	remapIndexes(alteredTable);
-	
-	storageShare->unlock();
-	storageShare->unlockIndexes();
-	
-	return error(ret);
-}
-
-int StorageInterface::dropIndex(THD* thd, TABLE* alteredTable, HA_CREATE_INFO* createInfo, HA_ALTER_INFO* alterInfo, HA_ALTER_FLAGS* alterFlags)
-{
-	int ret = 0;
-	const char *tableName = storageTable->getName();
-	const char *schemaName = storageTable->getSchemaName();
-	
-	// Lock out other clients before locking the table
-	
-	storageShare->lockIndexes(true);
-	storageShare->lock(true);
-	
-	// Find indexes to be dropped by comparing table and alteredTable
-	
-	for (unsigned int n = 0; n < table->s->keys; n++)
-		{
-		KEY *key = table->key_info + n;
-		KEY *alterEnd = alteredTable->key_info + alteredTable->s->keys;
-		KEY *alterKey;
-		
-		for (alterKey = alteredTable->key_info; alterKey < alterEnd; alterKey++)
-			if (!strcmp(alterKey->name, key->name))
-				break;
-
-		if (alterKey >= alterEnd)
-			if ((ret = dropIndex(schemaName, tableName, table, n, true)))
-				break;
-		}
-	
-	// The server indexes have been reordered, so remap to the Falcon indexes
-	
-	remapIndexes(alteredTable);
-	
-	storageShare->unlock();
-	storageShare->unlockIndexes();
-	
-	return error(ret);
 }
 
 uint StorageInterface::max_supported_key_length(void) const
@@ -2794,9 +2358,9 @@ int StorageInterface::genTable(TABLE* srvTable, CmdGen* gen)
 		CHARSET_INFO *charset = field->charset();
 
 		if (charset)
-			storageShare->registerCollation(charset->name, charset);
+			storageShare->registerCollation(charset->coll_name.str, (void*) charset);
 
-		storageShare->cleanupFieldName(field->field_name, nameBuffer, sizeof(nameBuffer), true);
+		storageShare->cleanupFieldName(field->field_name.str, nameBuffer, sizeof(nameBuffer), true);
 		gen->gen("%s  \"%s\" ", sep, nameBuffer);
 		int ret = genType(field, gen);
 
@@ -2886,6 +2450,13 @@ int StorageInterface::genType(Field* field, CmdGen* gen)
 			type = "int";
 			break;
 
+		/*
+			MariaDB keeps these as big endian numbers which sort as bytes
+		*/
+
+		case MYSQL_TYPE_TIMESTAMP2:
+		case MYSQL_TYPE_DATETIME2:
+		case MYSQL_TYPE_TIME2:
 		case MYSQL_TYPE_DATETIME:
 			type = "bigint";
 			break;
@@ -2898,7 +2469,7 @@ int StorageInterface::genType(Field* field, CmdGen* gen)
 
 			if (charset)
 				{
-				arg = charset->name;
+				arg = charset->coll_name.str;
 				type = "varchar (%d) collation %s";
 				}
 			else
@@ -2953,11 +2524,11 @@ void StorageInterface::genKeyFields(KEY* key, CmdGen* gen)
 	const char *sep = "(";
 	char nameBuffer[256];
 
-	for (uint n = 0; n < key->key_parts; ++n)
+	for (uint n = 0; n < key->user_defined_key_parts; ++n)
 		{
 		KEY_PART_INFO *part = key->key_part + n;
 		Field *field = part->field;
-		storageShare->cleanupFieldName(field->field_name, nameBuffer, sizeof(nameBuffer), true);
+		storageShare->cleanupFieldName(field->field_name.str, nameBuffer, sizeof(nameBuffer), true);
 
 		if (part->key_part_flag & HA_PART_KEY_SEG)
 			gen->gen("%s\"%s\"(%d)", sep, nameBuffer, part->length);
@@ -2974,7 +2545,7 @@ void StorageInterface::encodeRecord(uchar *buf, bool updateFlag)
 {
 	storageTable->preInsert();
 	my_ptrdiff_t ptrDiff = buf - table->record[0];
-	my_bitmap_map *old_map = dbug_tmp_use_all_columns(table, table->read_set);
+	MY_BITMAP *old_map = dbug_tmp_use_all_columns(table, &table->read_set);
 	EncodedDataStream *dataStream = &storageTable->dataStream;
 	FieldFormat *fieldFormat = storageShare->format->format;
 	int maxId = storageShare->format->maxId;
@@ -3019,7 +2590,7 @@ void StorageInterface::encodeRecord(uchar *buf, bool updateFlag)
 					// encode it as a BigInt to support unsigned values 
 					// with the MSB set in the index
 
-					if (((Field_num*)field)->unsigned_flag && (temp & 0x8000000000000000ULL))
+					if (field->is_unsigned() && (temp & 0x8000000000000000ULL))
 						{
 						BigInt bigInt;
 						bigInt.set((uint64)temp);
@@ -3077,9 +2648,22 @@ void StorageInterface::encodeRecord(uchar *buf, bool updateFlag)
 
 				case MYSQL_TYPE_TIMESTAMP:
 					{
-					my_bool nullValue;
-					int64 value = ((Field_timestamp*) field)->get_timestamp(&nullValue);
+					ulong microseconds;
+					int64 value = field->get_timestamp(&microseconds);
 					dataStream->encodeDate(value * 1000);
+					}
+					break;
+
+				case MYSQL_TYPE_TIMESTAMP2:
+				case MYSQL_TYPE_DATETIME2:
+				case MYSQL_TYPE_TIME2:
+					{
+					int64 value = 0;
+
+					for (uint i = 0, length = field->pack_length(); i < length; ++i)
+						value = (int64) ((uint64) value << 8 | field->ptr[i]);
+
+					dataStream->encodeInt64(value);
 					}
 					break;
 
@@ -3106,8 +2690,8 @@ void StorageInterface::encodeRecord(uchar *buf, bool updateFlag)
 					{
 					String string;
 					String buffer;
-					field->val_str(&buffer, &string);
-					dataStream->encodeOpaque(string.length(), string.ptr());
+					String *result = field->val_str(&buffer, &string);
+					dataStream->encodeOpaque(result->length(), result->ptr());
 					}
 					break;
 
@@ -3116,7 +2700,7 @@ void StorageInterface::encodeRecord(uchar *buf, bool updateFlag)
 					Field_blob *blob = (Field_blob*) field;
 					uint length = blob->get_length();
 					uchar *ptr;
-					blob->get_ptr(&ptr);
+					ptr = blob->get_ptr();
 					dataStream->encodeOpaque(length, (const char*) ptr);
 					}
 					break;
@@ -3129,7 +2713,7 @@ void StorageInterface::encodeRecord(uchar *buf, bool updateFlag)
 					Field_blob *blob = (Field_blob*) field;
 					uint length = blob->get_length();
 					uchar *ptr;
-					blob->get_ptr(&ptr);
+					ptr = blob->get_ptr();
 					StorageBlob *storageBlob;
 					uint32 blobId;
 
@@ -3161,14 +2745,15 @@ void StorageInterface::encodeRecord(uchar *buf, bool updateFlag)
 			field->move_field_offset(-ptrDiff);
 		}
 
-	dbug_tmp_restore_column_map(table->read_set, old_map);
+	dbug_tmp_restore_column_map(&table->read_set, old_map);
 }
 
 void StorageInterface::decodeRecord(uchar *buf)
 {
 	EncodedDataStream *dataStream = &storageTable->dataStream;
 	my_ptrdiff_t ptrDiff = buf - table->record[0];
-	my_bitmap_map *old_map = dbug_tmp_use_all_columns(table, table->write_set);
+	MY_BITMAP *readSet = table->read_set;
+	MY_BITMAP *old_map = dbug_tmp_use_all_columns(table, &table->write_set);
 	DBUG_ENTER("StorageInterface::decodeRecord");
 
 	// Format of this record
@@ -3216,7 +2801,7 @@ void StorageInterface::decodeRecord(uchar *buf)
 		if (ptrDiff)
 			field->move_field_offset(ptrDiff);
 
-		if (dataStream->type == edsTypeNull || !bitmap_is_set(table->read_set, field->field_index))
+		if (dataStream->type == edsTypeNull || !bitmap_is_set(readSet, field->field_index))
 			{
 			field->set_null();
 			field->reset();
@@ -3235,8 +2820,8 @@ void StorageInterface::decodeRecord(uchar *buf)
 				case MYSQL_TYPE_ENUM:
 				case MYSQL_TYPE_SET:
 				case MYSQL_TYPE_BIT:
-					field->store(dataStream->getInt64(),
-								((Field_num*)field)->unsigned_flag);
+					field->store((longlong) dataStream->getInt64(),
+								field->is_unsigned());
 					break;
 
 				case MYSQL_TYPE_LONGLONG:
@@ -3250,12 +2835,12 @@ void StorageInterface::decodeRecord(uchar *buf)
 					if (dataStream->type == edsTypeBigInt)
 						{
 						int64 value = dataStream->bigInt.getInt();
-						field->store(value, ((Field_num*)field)->unsigned_flag);
+						field->store((longlong) value, field->is_unsigned());
 						}
 					else
 						{
-						field->store(dataStream->getInt64(),
-									 ((Field_num*)field)->unsigned_flag);
+						field->store((longlong) dataStream->getInt64(),
+									 field->is_unsigned());
 						}
 					}
 					break;
@@ -3263,7 +2848,7 @@ void StorageInterface::decodeRecord(uchar *buf)
 				case MYSQL_TYPE_YEAR:
 					// Must add 1900 to give Field_year::store the value it
 					// expects. See also case 'MYSQL_TYPE_YEAR' in encodeRecord()
-					field->store(dataStream->getInt64() + 1900, ((Field_num*)field)->unsigned_flag);
+					field->store((longlong) dataStream->getInt64() + 1900, field->is_unsigned());
 					break;
 
 				case MYSQL_TYPE_NEWDECIMAL:
@@ -3289,12 +2874,23 @@ void StorageInterface::decodeRecord(uchar *buf)
 				case MYSQL_TYPE_TIMESTAMP:
 					{
 					int value = (int) (dataStream->value.integer64 / 1000);
-					((Field_timestamp*)field)->store_timestamp(value);
+					field->store_timestamp(value, 0);
+					}
+					break;
+
+				case MYSQL_TYPE_TIMESTAMP2:
+				case MYSQL_TYPE_DATETIME2:
+				case MYSQL_TYPE_TIME2:
+					{
+					uint64 value = (uint64) dataStream->getInt64();
+
+					for (uint i = field->pack_length(); i > 0; value >>= 8)
+						field->ptr[--i] = (uchar) value;
 					}
 					break;
 
 				case MYSQL_TYPE_DATE:
-					field->store(dataStream->getInt64(), false);
+					field->store((longlong) dataStream->getInt64(), false);
 					break;
 
 				case MYSQL_TYPE_NEWDATE:
@@ -3302,7 +2898,7 @@ void StorageInterface::decodeRecord(uchar *buf)
 					break;
 
 				case MYSQL_TYPE_TIME:
-					field->store(dataStream->getInt64(), false);
+					field->store((longlong) dataStream->getInt64(), false);
 					break;
 
 				case MYSQL_TYPE_DATETIME:
@@ -3360,7 +2956,7 @@ void StorageInterface::decodeRecord(uchar *buf)
 		if (ptrDiff)
 			field->move_field_offset(-ptrDiff);
 		}
-	dbug_tmp_restore_column_map(table->write_set, old_map);
+	dbug_tmp_restore_column_map(&table->write_set, old_map);
 
 	DBUG_VOID_RETURN;
 }
@@ -3370,29 +2966,6 @@ int StorageInterface::extra(ha_extra_function operation)
 {
 	DBUG_ENTER("StorageInterface::extra");
 	
-	if (operation == HA_EXTRA_ORDERBY_LIMIT)
-		{
-		// SQL Layer informs us that it is considering an ORDER BY .. LIMIT
-		// query. It's time we could
-		//  1. start returning HA_READ_ORDER flag from index_flags() calls,
-		//     which will make the SQL layer consider using indexes to
-		//     satisfy ORDER BY ... LIMIT.
-		//  2. If doing #1, every index/range scan must return records in
-		//     index order.
-
-		indexOrder = true;
-		}
-
-	if (operation == HA_EXTRA_NO_ORDERBY_LIMIT)
-		{
-		// SQL Layer figured it won't be able to use index to resolve the 
-		// ORDER BY ... LIMIT. This could happen for a number of reasons,
-		// but the result is that we don't have to return records in index
-		// order.
-		
-		indexOrder = false;
-		}
-
 	DBUG_RETURN(0);
 }
 
@@ -3451,18 +3024,18 @@ NfsPluginHandler::~NfsPluginHandler()
 //*****************************************************************************
 ST_FIELD_INFO perfSystemMemorySummaryFieldInfo[]=
 {
-	{"CURRENT_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Current Bytes", SKIP_OPEN_TABLE},
-	{"ACTIVE_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Active Bytes", SKIP_OPEN_TABLE},
-	{"TOTAL_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Bytes", SKIP_OPEN_TABLE},
-	{"STALL_COUNT",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Stall Count", SKIP_OPEN_TABLE},
-	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
+	Show::Column("CURRENT_BYTES", Show::SLonglong(), NOT_NULL, "Current Bytes", SKIP_OPEN_TABLE),
+	Show::Column("ACTIVE_BYTES", Show::SLonglong(), NOT_NULL, "Active Bytes", SKIP_OPEN_TABLE),
+	Show::Column("TOTAL_BYTES", Show::SLonglong(), NOT_NULL, "Total Bytes", SKIP_OPEN_TABLE),
+	Show::Column("STALL_COUNT", Show::SLonglong(), NOT_NULL, "Stall Count", SKIP_OPEN_TABLE),
+	Show::Column("OVERHEAD_BYTES", Show::SLonglong(), NOT_NULL, "Overhead Bytes", SKIP_OPEN_TABLE),
 
-	{"ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Alloc Count", SKIP_OPEN_TABLE},
-	{"DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "DeAlloc Count", SKIP_OPEN_TABLE},
-	{"MISSED_ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed Alloc Count", SKIP_OPEN_TABLE},
-	{"MISSED_DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed DeAlloc Count", SKIP_OPEN_TABLE},
-	{"LARGE_BYPASS",		4, MYSQL_TYPE_LONGLONG,			0, 0, "Large Bypass", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("ALLOC_COUNT", Show::SLonglong(), NOT_NULL, "Alloc Count", SKIP_OPEN_TABLE),
+	Show::Column("DEALLOC_COUNT", Show::SLonglong(), NOT_NULL, "DeAlloc Count", SKIP_OPEN_TABLE),
+	Show::Column("MISSED_ALLOC_COUNT", Show::SLonglong(), NOT_NULL, "Missed Alloc Count", SKIP_OPEN_TABLE),
+	Show::Column("MISSED_DEALLOC_COUNT", Show::SLonglong(), NOT_NULL, "Missed DeAlloc Count", SKIP_OPEN_TABLE),
+	Show::Column("LARGE_BYPASS", Show::SLonglong(), NOT_NULL, "Large Bypass", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::getPerfSystemMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond)
@@ -3499,18 +3072,18 @@ int NfsPluginHandler::deinitPerfSystemMemorySummaryInfo(void *p)
 //*****************************************************************************
 ST_FIELD_INFO perfRecordMemorySummaryFieldInfo[]=
 {
-	{"CURRENT_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Current Bytes", SKIP_OPEN_TABLE},
-	{"ACTIVE_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Active Bytes", SKIP_OPEN_TABLE},
-	{"TOTAL_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Bytes", SKIP_OPEN_TABLE},
-	{"STALL_COUNT",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Stall Count", SKIP_OPEN_TABLE},
-	{"OVERHEAD_BYTES",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Overhead Bytes", SKIP_OPEN_TABLE},
+	Show::Column("CURRENT_BYTES", Show::SLonglong(), NOT_NULL, "Current Bytes", SKIP_OPEN_TABLE),
+	Show::Column("ACTIVE_BYTES", Show::SLonglong(), NOT_NULL, "Active Bytes", SKIP_OPEN_TABLE),
+	Show::Column("TOTAL_BYTES", Show::SLonglong(), NOT_NULL, "Total Bytes", SKIP_OPEN_TABLE),
+	Show::Column("STALL_COUNT", Show::SLonglong(), NOT_NULL, "Stall Count", SKIP_OPEN_TABLE),
+	Show::Column("OVERHEAD_BYTES", Show::SLonglong(), NOT_NULL, "Overhead Bytes", SKIP_OPEN_TABLE),
 
-	{"ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Alloc Count", SKIP_OPEN_TABLE},
-	{"DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "DeAlloc Count", SKIP_OPEN_TABLE},
-	{"MISSED_ALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed Alloc Count", SKIP_OPEN_TABLE},
-	{"MISSED_DEALLOC_COUNT",	4, MYSQL_TYPE_LONGLONG,			0, 0, "Missed DeAlloc Count", SKIP_OPEN_TABLE},
-	{"LARGE_BYPASS",		4, MYSQL_TYPE_LONGLONG,			0, 0, "Large Bypass", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("ALLOC_COUNT", Show::SLonglong(), NOT_NULL, "Alloc Count", SKIP_OPEN_TABLE),
+	Show::Column("DEALLOC_COUNT", Show::SLonglong(), NOT_NULL, "DeAlloc Count", SKIP_OPEN_TABLE),
+	Show::Column("MISSED_ALLOC_COUNT", Show::SLonglong(), NOT_NULL, "Missed Alloc Count", SKIP_OPEN_TABLE),
+	Show::Column("MISSED_DEALLOC_COUNT", Show::SLonglong(), NOT_NULL, "Missed DeAlloc Count", SKIP_OPEN_TABLE),
+	Show::Column("LARGE_BYPASS", Show::SLonglong(), NOT_NULL, "Large Bypass", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::getPerfRecordMemorySummaryInfo(THD *thd, TABLE_LIST *tables, COND *cond)
@@ -3556,15 +3129,15 @@ int NfsPluginHandler::getSystemMemoryDetailInfo(THD *thd, TABLE_LIST *tables, CO
 	return infoTable.error;
 }
 
-ST_FIELD_INFO memoryDetailFieldInfo[]=
+static ST_FIELD_INFO memoryDetailFieldInfo[]=
 {
-	{"FILE",		  120, MYSQL_TYPE_STRING,	0, 0, "File", SKIP_OPEN_TABLE},
-	{"LINE",			4, MYSQL_TYPE_LONG,		0, 0, "Line", SKIP_OPEN_TABLE},
-	{"OBJECTS_IN_USE",	4, MYSQL_TYPE_LONG,		0, 0, "Objects in Use", SKIP_OPEN_TABLE},
-	{"SPACE_IN_USE",	4, MYSQL_TYPE_LONG,		0, 0, "Space in Use", SKIP_OPEN_TABLE},
-	{"OBJECTS_DELETED", 4, MYSQL_TYPE_LONG,		0, 0, "Objects Deleted", SKIP_OPEN_TABLE},
-	{"SPACE_DELETED",	4, MYSQL_TYPE_LONG,		0, 0, "Space Deleted", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,	0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("FILE", Show::Varchar(120), NOT_NULL, "File", SKIP_OPEN_TABLE),
+	Show::Column("LINE", Show::SLong(), NOT_NULL, "Line", SKIP_OPEN_TABLE),
+	Show::Column("OBJECTS_IN_USE", Show::SLong(), NOT_NULL, "Objects in Use", SKIP_OPEN_TABLE),
+	Show::Column("SPACE_IN_USE", Show::SLong(), NOT_NULL, "Space in Use", SKIP_OPEN_TABLE),
+	Show::Column("OBJECTS_DELETED", Show::SLong(), NOT_NULL, "Objects Deleted", SKIP_OPEN_TABLE),
+	Show::Column("SPACE_DELETED", Show::SLong(), NOT_NULL, "Space Deleted", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initSystemMemoryDetailInfo(void *p)
@@ -3601,15 +3174,15 @@ int NfsPluginHandler::getSystemMemorySummaryInfo(THD *thd, TABLE_LIST *tables, C
 	return infoTable.error;
 }
 
-ST_FIELD_INFO memorySummaryFieldInfo[]=
+static ST_FIELD_INFO memorySummaryFieldInfo[]=
 {
-	{"TOTAL_SPACE",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Space", SKIP_OPEN_TABLE},
-	{"FREE_SPACE",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Free Space", SKIP_OPEN_TABLE},
-	{"FREE_SEGMENTS",	4, MYSQL_TYPE_LONG,			0, 0, "Free Segments", SKIP_OPEN_TABLE},
-	{"BIG_HUNKS",		4, MYSQL_TYPE_LONG,			0, 0, "Big Hunks", SKIP_OPEN_TABLE},
-	{"SMALL_HUNKS",		4, MYSQL_TYPE_LONG,			0, 0, "Small Hunks", SKIP_OPEN_TABLE},
-	{"UNIQUE_SIZES",	4, MYSQL_TYPE_LONG,			0, 0, "Unique Sizes", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("TOTAL_SPACE", Show::SLonglong(), NOT_NULL, "Total Space", SKIP_OPEN_TABLE),
+	Show::Column("FREE_SPACE", Show::SLonglong(), NOT_NULL, "Free Space", SKIP_OPEN_TABLE),
+	Show::Column("FREE_SEGMENTS", Show::SLong(), NOT_NULL, "Free Segments", SKIP_OPEN_TABLE),
+	Show::Column("BIG_HUNKS", Show::SLong(), NOT_NULL, "Big Hunks", SKIP_OPEN_TABLE),
+	Show::Column("SMALL_HUNKS", Show::SLong(), NOT_NULL, "Small Hunks", SKIP_OPEN_TABLE),
+	Show::Column("UNIQUE_SIZES", Show::SLong(), NOT_NULL, "Unique Sizes", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initSystemMemorySummaryInfo(void *p)
@@ -3644,15 +3217,15 @@ int NfsPluginHandler::getRecordCacheDetailInfo(THD *thd, TABLE_LIST *tables, CON
 	return infoTable.error;
 }
 
-ST_FIELD_INFO recordDetailFieldInfo[]=
+static ST_FIELD_INFO recordDetailFieldInfo[]=
 {
-	{"FILE",		  120, MYSQL_TYPE_STRING,	0, 0, "File", SKIP_OPEN_TABLE},
-	{"LINE",			4, MYSQL_TYPE_LONG,		0, 0, "Line", SKIP_OPEN_TABLE},
-	{"OBJECTS_IN_USE",	4, MYSQL_TYPE_LONG,		0, 0, "Objects in Use", SKIP_OPEN_TABLE},
-	{"SPACE_IN_USE",	4, MYSQL_TYPE_LONG,		0, 0, "Space in Use", SKIP_OPEN_TABLE},
-	{"OBJECTS_DELETED", 4, MYSQL_TYPE_LONG,		0, 0, "Objects Deleted", SKIP_OPEN_TABLE},
-	{"SPACE_DELETED",	4, MYSQL_TYPE_LONG,		0, 0, "Space Deleted", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,	0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("FILE", Show::Varchar(120), NOT_NULL, "File", SKIP_OPEN_TABLE),
+	Show::Column("LINE", Show::SLong(), NOT_NULL, "Line", SKIP_OPEN_TABLE),
+	Show::Column("OBJECTS_IN_USE", Show::SLong(), NOT_NULL, "Objects in Use", SKIP_OPEN_TABLE),
+	Show::Column("SPACE_IN_USE", Show::SLong(), NOT_NULL, "Space in Use", SKIP_OPEN_TABLE),
+	Show::Column("OBJECTS_DELETED", Show::SLong(), NOT_NULL, "Objects Deleted", SKIP_OPEN_TABLE),
+	Show::Column("SPACE_DELETED", Show::SLong(), NOT_NULL, "Space Deleted", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initRecordCacheDetailInfo(void *p)
@@ -3689,15 +3262,15 @@ int NfsPluginHandler::getRecordCacheSummaryInfo(THD *thd, TABLE_LIST *tables, CO
 	return infoTable.error;
 }
 
-ST_FIELD_INFO recordSummaryFieldInfo[]=
+static ST_FIELD_INFO recordSummaryFieldInfo[]=
 {
-	{"TOTAL_SPACE",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Total Space", SKIP_OPEN_TABLE},
-	{"FREE_SPACE",		4, MYSQL_TYPE_LONGLONG,		0, 0, "Free Space", SKIP_OPEN_TABLE},
-	{"FREE_SEGMENTS",	4, MYSQL_TYPE_LONG,			0, 0, "Free Segments", SKIP_OPEN_TABLE},
-	{"BIG_HUNKS",		4, MYSQL_TYPE_LONG,			0, 0, "Big Hunks", SKIP_OPEN_TABLE},
-	{"SMALL_HUNKS",		4, MYSQL_TYPE_LONG,			0, 0, "Small Hunks", SKIP_OPEN_TABLE},
-	{"UNIQUE_SIZES",	4, MYSQL_TYPE_LONG,			0, 0, "Unique Sizes", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("TOTAL_SPACE", Show::SLonglong(), NOT_NULL, "Total Space", SKIP_OPEN_TABLE),
+	Show::Column("FREE_SPACE", Show::SLonglong(), NOT_NULL, "Free Space", SKIP_OPEN_TABLE),
+	Show::Column("FREE_SEGMENTS", Show::SLong(), NOT_NULL, "Free Segments", SKIP_OPEN_TABLE),
+	Show::Column("BIG_HUNKS", Show::SLong(), NOT_NULL, "Big Hunks", SKIP_OPEN_TABLE),
+	Show::Column("SMALL_HUNKS", Show::SLong(), NOT_NULL, "Small Hunks", SKIP_OPEN_TABLE),
+	Show::Column("UNIQUE_SIZES", Show::SLong(), NOT_NULL, "Unique Sizes", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initRecordCacheSummaryInfo(void *p)
@@ -3732,17 +3305,17 @@ int NfsPluginHandler::getTableSpaceIOInfo(THD *thd, TABLE_LIST *tables, COND *co
 	return infoTable.error;
 }
 
-ST_FIELD_INFO tableSpaceIOFieldInfo[]=
+static ST_FIELD_INFO tableSpaceIOFieldInfo[]=
 {
-	{"TABLESPACE",	  120, MYSQL_TYPE_STRING,	0, 0, "Tablespace", SKIP_OPEN_TABLE},
-	{"PAGE_SIZE",		4, MYSQL_TYPE_LONG,		0, 0, "Page Size", SKIP_OPEN_TABLE},
-	{"BUFFERS",			4, MYSQL_TYPE_LONG,		0, 0, "Buffers", SKIP_OPEN_TABLE},
-	{"DISK_READS",	4, MYSQL_TYPE_LONG,		0, 0, "Disk Reads", SKIP_OPEN_TABLE},
-	{"DISK_WRITES",			4, MYSQL_TYPE_LONG,		0, 0, "Disk Writes", SKIP_OPEN_TABLE},
-	{"PAGES_WRITTEN",			4, MYSQL_TYPE_LONG,		0, 0, "PgsWritten", SKIP_OPEN_TABLE},
-	{"LOGICAL_READS",	4, MYSQL_TYPE_LONG,		0, 0, "Logical Reads", SKIP_OPEN_TABLE},
-	{"FAKES",			4, MYSQL_TYPE_LONG,		0, 0, "Fakes", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,	0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("TABLESPACE", Show::Varchar(120), NOT_NULL, "Tablespace", SKIP_OPEN_TABLE),
+	Show::Column("PAGE_SIZE", Show::SLong(), NOT_NULL, "Page Size", SKIP_OPEN_TABLE),
+	Show::Column("BUFFERS", Show::SLong(), NOT_NULL, "Buffers", SKIP_OPEN_TABLE),
+	Show::Column("DISK_READS", Show::SLong(), NOT_NULL, "Disk Reads", SKIP_OPEN_TABLE),
+	Show::Column("DISK_WRITES", Show::SLong(), NOT_NULL, "Disk Writes", SKIP_OPEN_TABLE),
+	Show::Column("PAGES_WRITTEN", Show::SLong(), NOT_NULL, "PgsWritten", SKIP_OPEN_TABLE),
+	Show::Column("LOGICAL_READS", Show::SLong(), NOT_NULL, "Logical Reads", SKIP_OPEN_TABLE),
+	Show::Column("FAKES", Show::SLong(), NOT_NULL, "Fakes", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initTableSpaceIOInfo(void *p)
@@ -3777,19 +3350,19 @@ int NfsPluginHandler::getTransactionInfo(THD *thd, TABLE_LIST *tables, COND *con
 	return infoTable.error;
 }
 
-ST_FIELD_INFO transactionInfoFieldInfo[]=
+static ST_FIELD_INFO transactionInfoFieldInfo[]=
 {
-	{"STATE",			120, MYSQL_TYPE_STRING,		0, 0, "State", SKIP_OPEN_TABLE},
-	{"THREAD_ID",		4, MYSQL_TYPE_LONG,			0, 0, "Thread Id", SKIP_OPEN_TABLE},
-	{"ID",				4, MYSQL_TYPE_LONG,			0, 0, "Id", SKIP_OPEN_TABLE},
-	{"UPDATES",			4, MYSQL_TYPE_LONG,			0, 0, "Has Updates", SKIP_OPEN_TABLE},
-	{"PENDING",			4, MYSQL_TYPE_LONG,			0, 0, "Write Pending", SKIP_OPEN_TABLE},
-	{"DEP",				4, MYSQL_TYPE_LONG,			0, 0, "Dependencies", SKIP_OPEN_TABLE},
-	{"OLDEST",			4, MYSQL_TYPE_LONG,			0, 0, "Oldest Active", SKIP_OPEN_TABLE},
-	{"RECORDS",			4, MYSQL_TYPE_LONG,			0, 0, "Has Records", SKIP_OPEN_TABLE},
-	{"WAITING_FOR",		4, MYSQL_TYPE_LONG,			0, 0, "Waiting For", SKIP_OPEN_TABLE},
-	{"STATEMENT",	  120, MYSQL_TYPE_STRING,		0, 0, "Statement", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("STATE", Show::Varchar(120), NOT_NULL, "State", SKIP_OPEN_TABLE),
+	Show::Column("THREAD_ID", Show::SLong(), NOT_NULL, "Thread Id", SKIP_OPEN_TABLE),
+	Show::Column("ID", Show::SLong(), NOT_NULL, "Id", SKIP_OPEN_TABLE),
+	Show::Column("UPDATES", Show::SLong(), NOT_NULL, "Has Updates", SKIP_OPEN_TABLE),
+	Show::Column("PENDING", Show::SLong(), NOT_NULL, "Write Pending", SKIP_OPEN_TABLE),
+	Show::Column("DEP", Show::SLong(), NOT_NULL, "Dependencies", SKIP_OPEN_TABLE),
+	Show::Column("OLDEST", Show::SLong(), NOT_NULL, "Oldest Active", SKIP_OPEN_TABLE),
+	Show::Column("RECORDS", Show::SLong(), NOT_NULL, "Has Records", SKIP_OPEN_TABLE),
+	Show::Column("WAITING_FOR", Show::SLong(), NOT_NULL, "Waiting For", SKIP_OPEN_TABLE),
+	Show::Column("STATEMENT", Show::Varchar(120), NOT_NULL, "Statement", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initTransactionInfo(void *p)
@@ -3824,15 +3397,15 @@ int NfsPluginHandler::getTransactionSummaryInfo(THD *thd, TABLE_LIST *tables, CO
 	return infoTable.error;
 }
 
-ST_FIELD_INFO transactionInfoFieldSummaryInfo[]=
+static ST_FIELD_INFO transactionInfoFieldSummaryInfo[]=
 {
-//	{"DATABASE",		120, MYSQL_TYPE_STRING,		0, 0, "Database", SKIP_OPEN_TABLE},
-	{"COMMITTED",		4, MYSQL_TYPE_LONG,			0, 0, "Committed Transaction.", SKIP_OPEN_TABLE},
-	{"ROLLED_BACK",		4, MYSQL_TYPE_LONG,			0, 0, "Transactions Rolled Back.", SKIP_OPEN_TABLE},
-	{"ACTIVE",   		4, MYSQL_TYPE_LONG,			0, 0, "Active Transactions", SKIP_OPEN_TABLE},
-	{"PENDING_COMMIT",	4, MYSQL_TYPE_LONG,			0, 0, "Transaction Pending Commit", SKIP_OPEN_TABLE},
-	{"PENDING_COMPLETION",4, MYSQL_TYPE_LONG,		0, 0, "Transaction Pending Completion", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+//	Show::Column("DATABASE", Show::Varchar(120), NOT_NULL, "Database", SKIP_OPEN_TABLE),
+	Show::Column("COMMITTED", Show::SLong(), NOT_NULL, "Committed Transaction.", SKIP_OPEN_TABLE),
+	Show::Column("ROLLED_BACK", Show::SLong(), NOT_NULL, "Transactions Rolled Back.", SKIP_OPEN_TABLE),
+	Show::Column("ACTIVE", Show::SLong(), NOT_NULL, "Active Transactions", SKIP_OPEN_TABLE),
+	Show::Column("PENDING_COMMIT", Show::SLong(), NOT_NULL, "Transaction Pending Commit", SKIP_OPEN_TABLE),
+	Show::Column("PENDING_COMPLETION", Show::SLong(), NOT_NULL, "Transaction Pending Completion", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initTransactionSummaryInfo(void *p)
@@ -3867,14 +3440,14 @@ int NfsPluginHandler::getSerialLogInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 	return infoTable.error;
 }
 
-ST_FIELD_INFO serialSerialLogFieldInfo[]=
+static ST_FIELD_INFO serialSerialLogFieldInfo[]=
 {
-//	{"DATABASE",		120, MYSQL_TYPE_STRING,		0, 0, "Database", SKIP_OPEN_TABLE},
-	{"TRANSACTIONS",	4, MYSQL_TYPE_LONG,			0, 0, "Transactions", SKIP_OPEN_TABLE},
-	{"BLOCKS",			8, MYSQL_TYPE_LONGLONG,		0, 0, "Blocks", SKIP_OPEN_TABLE},
-	{"WINDOWS",			4, MYSQL_TYPE_LONG,			0, 0, "Windows", SKIP_OPEN_TABLE},
-	{"BUFFERS",			4, MYSQL_TYPE_LONG,			0, 0, "Buffers", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+//	Show::Column("DATABASE", Show::Varchar(120), NOT_NULL, "Database", SKIP_OPEN_TABLE),
+	Show::Column("TRANSACTIONS", Show::SLong(), NOT_NULL, "Transactions", SKIP_OPEN_TABLE),
+	Show::Column("BLOCKS", Show::SLonglong(), NOT_NULL, "Blocks", SKIP_OPEN_TABLE),
+	Show::Column("WINDOWS", Show::SLong(), NOT_NULL, "Windows", SKIP_OPEN_TABLE),
+	Show::Column("BUFFERS", Show::SLong(), NOT_NULL, "Buffers", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initSerialLogInfo(void *p)
@@ -3909,11 +3482,11 @@ int NfsPluginHandler::getFalconVersionInfo(THD *thd, TABLE_LIST *tables, COND *c
 	return infoTable.error;
 }
 
-ST_FIELD_INFO falconVersionFieldInfo[]=
+static ST_FIELD_INFO falconVersionFieldInfo[]=
 {
-	{"Version",		32, MYSQL_TYPE_STRING,		0, 0, "Version", SKIP_OPEN_TABLE},
-	{"Date",		32, MYSQL_TYPE_STRING,		0, 0, "Date", SKIP_OPEN_TABLE},
-	{0,				0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("Version", Show::Varchar(32), NOT_NULL, "Version", SKIP_OPEN_TABLE),
+	Show::Column("Date", Show::Varchar(32), NOT_NULL, "Date", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initFalconVersionInfo(void *p)
@@ -3948,14 +3521,14 @@ int NfsPluginHandler::getSyncInfo(THD *thd, TABLE_LIST *tables, COND *cond)
 	return infoTable.error;
 }
 
-ST_FIELD_INFO syncInfoFieldInfo[]=
+static ST_FIELD_INFO syncInfoFieldInfo[]=
 {
-	{"CALLER",			120, MYSQL_TYPE_STRING,		0, 0, "Caller", SKIP_OPEN_TABLE},
-	{"SHARED",			4, MYSQL_TYPE_LONG,			0, 0, "Shared", SKIP_OPEN_TABLE},
-	{"EXCLUSIVE",		4, MYSQL_TYPE_LONG,			0, 0, "Exclusive", SKIP_OPEN_TABLE},
-	{"WAITS",			4, MYSQL_TYPE_LONG,			0, 0, "Waits", SKIP_OPEN_TABLE},
-	{"QUEUE_LENGTH",	4, MYSQL_TYPE_LONG,			0, 0, "Queue Length", SKIP_OPEN_TABLE},
-	{0,					0, MYSQL_TYPE_STRING,		0, 0, 0, SKIP_OPEN_TABLE}
+	Show::Column("CALLER", Show::Varchar(120), NOT_NULL, "Caller", SKIP_OPEN_TABLE),
+	Show::Column("SHARED", Show::SLong(), NOT_NULL, "Shared", SKIP_OPEN_TABLE),
+	Show::Column("EXCLUSIVE", Show::SLong(), NOT_NULL, "Exclusive", SKIP_OPEN_TABLE),
+	Show::Column("WAITS", Show::SLong(), NOT_NULL, "Waits", SKIP_OPEN_TABLE),
+	Show::Column("QUEUE_LENGTH", Show::SLong(), NOT_NULL, "Queue Length", SKIP_OPEN_TABLE),
+	Show::CEnd()
 };
 
 int NfsPluginHandler::initSyncInfo(void *p)
@@ -4024,7 +3597,7 @@ void StorageInterface::updateDebugMask(MYSQL_THD thd, struct st_mysql_sys_var* v
 	storageHandler->addNfsLogger(falcon_debug_mask, StorageInterface::logger, NULL);
 }
 
-int StorageInterface::recover (handlerton * hton, XID *xids, uint length)
+int StorageInterface::recover (XID *xids, uint length)
 {
 	DBUG_ENTER("StorageInterface::recover");
 
@@ -4061,7 +3634,7 @@ void StorageInterface::mapFields(TABLE *srvTable)
 	for (uint n = 0; n < srvTable->s->fields; ++n)
 		{
 		Field *field = srvTable->field[n];
-		storageShare->cleanupFieldName(field->field_name, nameBuffer, sizeof(nameBuffer), false);
+		storageShare->cleanupFieldName(field->field_name.str, nameBuffer, sizeof(nameBuffer), false);
 		int id = storageShare->getFieldId(nameBuffer);
 		
 		if (id >= 0)
@@ -4080,12 +3653,12 @@ void StorageInterface::unmapFields(void)
 
 static MYSQL_SYSVAR_STR(serial_log_dir, falcon_serial_log_dir,
   PLUGIN_VAR_RQCMDARG| PLUGIN_VAR_READONLY | PLUGIN_VAR_MEMALLOC,
-  "Falcon serial log file directory.",
+  "Falcon serial log file directory",
   NULL, NULL, mysql_real_data_home);
 
 static MYSQL_SYSVAR_STR(checkpoint_schedule, falcon_checkpoint_schedule,
   PLUGIN_VAR_RQCMDARG| PLUGIN_VAR_READONLY | PLUGIN_VAR_MEMALLOC,
-  "Falcon checkpoint schedule.",
+  "Falcon checkpoint schedule",
   NULL, NULL, "7 * * * * *");
 
 static MYSQL_SYSVAR_STR(error_inject, falcon_error_inject,
@@ -4095,7 +3668,7 @@ static MYSQL_SYSVAR_STR(error_inject, falcon_error_inject,
 
 static MYSQL_SYSVAR_STR(scavenge_schedule, falcon_scavenge_schedule,
   PLUGIN_VAR_RQCMDARG| PLUGIN_VAR_READONLY | PLUGIN_VAR_MEMALLOC,
-  "Falcon record scavenge schedule.",
+  "Falcon record scavenge schedule",
   NULL, NULL, "15,45 * * * * *");
 
 // #define MYSQL_SYSVAR_UINT(name, varname, opt, comment, check, update, def, min, max, blk)
@@ -4114,7 +3687,7 @@ static MYSQL_SYSVAR_STR(scavenge_schedule, falcon_scavenge_schedule,
 
 static MYSQL_SYSVAR_ULONGLONG(record_memory_max, falcon_record_memory_max,
   PLUGIN_VAR_RQCMDARG, // | PLUGIN_VAR_READONLY,
-  "The maximum size of the record memory cache.",
+  "The maximum size of the record memory cache",
   NULL, StorageInterface::updateRecordMemoryMax, 1LL<<30, 1LL<<22, (ulonglong) max_memory_address, 1LL<<20);
 
 static MYSQL_SYSVAR_ULONGLONG(serial_log_file_size, falcon_serial_log_file_size,
@@ -4125,13 +3698,13 @@ static MYSQL_SYSVAR_ULONGLONG(serial_log_file_size, falcon_serial_log_file_size,
 /***
 static MYSQL_SYSVAR_UINT(allocation_extent, falcon_allocation_extent,
   PLUGIN_VAR_OPCMDARG | PLUGIN_VAR_READONLY,
-  "The percentage of the current size of falcon_user.fts to use as the size of the next extension to the file.",
+  "The percentage of the current size of falcon_user.fts to use as the size of the next extension to the file",
   NULL, NULL, 10, 0, 100, 1);
 ***/
 
 static MYSQL_SYSVAR_ULONGLONG(page_cache_size, falcon_page_cache_size,
   PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_READONLY,
-  "The amount of memory to be used for the database page cache.",
+  "The amount of memory to be used for the database page cache",
   NULL, NULL, 2LL<<30, 1LL<<22, (ulonglong) ~0, 1LL<<20);
 
 static MYSQL_THDVAR_BOOL(consistent_read, PLUGIN_VAR_OPCMDARG,
@@ -4189,7 +3762,11 @@ static st_mysql_information_schema falcon_syncobjects			=	{ MYSQL_INFORMATION_SC
 static st_mysql_information_schema falcon_serial_log_info		=	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
 static st_mysql_information_schema falcon_version				=	{ MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION};
 
-mysql_declare_plugin(falcon)
+} // namespace Nfs
+
+using namespace Nfs;
+
+maria_declare_plugin(falcon)
 	{
 	MYSQL_STORAGE_ENGINE_PLUGIN,
 	&falcon_storage_engine,
@@ -4200,9 +3777,10 @@ mysql_declare_plugin(falcon)
 	StorageInterface::falcon_init,				/* plugin init */
 	StorageInterface::falcon_deinit,				/* plugin deinit */
 	0x0100,										/* 1.0 */
-	falconStatus,								/* status variables */
+	NULL,								/* status variables */
 	falconVariables,							/* system variables */
-	NULL										/* config options */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4217,7 +3795,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4232,7 +3811,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
@@ -4241,14 +3821,15 @@ mysql_declare_plugin(falcon)
 	&falcon_perf_system_memory_summary,
 	"FALCON_PERF_SYSTEM_MEMORY_SUMMARY",
 	"MySQL AB",
-	"Falcon Performance System Memory Summary.",
+	"Falcon Performance System Memory Summary",
 	PLUGIN_LICENSE_GPL,
 	NfsPluginHandler::initPerfSystemMemorySummaryInfo,	/* plugin init */
 	NfsPluginHandler::deinitPerfSystemMemorySummaryInfo,	/* plugin deinit */
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4256,14 +3837,15 @@ mysql_declare_plugin(falcon)
 	&falcon_perf_record_memory_summary,
 	"FALCON_PERF_RECORD_MEMORY_SUMMARY",
 	"MySQL AB",
-	"Falcon Performance Record Memory Summary.",
+	"Falcon Performance Record Memory Summary",
 	PLUGIN_LICENSE_GPL,
 	NfsPluginHandler::initPerfRecordMemorySummaryInfo,	/* plugin init */
 	NfsPluginHandler::deinitPerfRecordMemorySummaryInfo,	/* plugin deinit */
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 9999
 
@@ -4279,7 +3861,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4294,7 +3877,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4309,7 +3893,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4324,7 +3909,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4339,7 +3925,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4354,7 +3941,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4369,7 +3957,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	},
 
 	{
@@ -4384,7 +3973,8 @@ mysql_declare_plugin(falcon)
 	0x0005,
 	NULL,										/* status variables */
 	NULL,										/* system variables */
-	NULL										/* config options   */
+	"6.0",
+	MariaDB_PLUGIN_MATURITY_EXPERIMENTAL
 	}
 
-mysql_declare_plugin_end;
+maria_declare_plugin_end;

@@ -28,6 +28,8 @@
 
 #define ISDIGIT(c)			(c >= '0' && c <= '9')
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -262,3 +264,5 @@ char QueryString::getHex(const char **ptr)
 
 	return hex;
 }
+
+} // namespace Nfs

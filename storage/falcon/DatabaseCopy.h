@@ -18,6 +18,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class Bitmap;
 class Dbb;
 class Bdb;
@@ -39,5 +41,7 @@ public:
 	int32			highWater;
 	bool			atEnd;
 };
+
+} // namespace Nfs
 
 #endif

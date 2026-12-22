@@ -47,6 +47,8 @@
 
 #define TRACE_SYNC_OBJECTS
 
+namespace Nfs {
+
 class SyncObject;
 class Sync;
 class Thread;
@@ -133,6 +135,8 @@ private:
 	const char*			name;
 #endif
 };
+} // namespace Nfs
+
 #else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0
 
 /*********************************************************************/
@@ -142,6 +146,7 @@ private:
 #include "SynchronizationObject.h"
 #include "Mutex.h"
 #include "atomicfast.h"
+namespace Nfs {
 
 class Thread;
 class InfoTable;
@@ -255,6 +260,8 @@ protected: // some protection
 	atomicfast_t			activeCount;
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_STATS >= 1
 };
+} // namespace Nfs
+
 #  else // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
 #    error No Sync Object Implementation Chosen
 #  endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1

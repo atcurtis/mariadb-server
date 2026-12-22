@@ -30,6 +30,8 @@
 #include "SyncObject.h"
 #include "atomicfast.h"
 
+namespace Nfs {
+
 #define SYNCOBJECT_TRACKED_MAX_TRACKED 32
 
 class SyncObjectTracked : public SyncObject
@@ -46,6 +48,8 @@ private: // maximum protection
 	Thread			*TrackedThd[SYNCOBJECT_TRACKED_MAX_TRACKED];
 	int				TrackedThreadRptCount[SYNCOBJECT_TRACKED_MAX_TRACKED];
 };
+
+} // namespace Nfs
 
 #endif // _SYNCOBJECT_TRACKED_H_
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1

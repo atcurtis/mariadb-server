@@ -27,6 +27,8 @@
 #include "TableAttachment.h"
 #include "SyncObject.h"
 
+namespace Nfs {
+
 static const int ALIAS_HASH_SIZE			= 101;
 static const int AGENT_HASH_SIZE			= 101;
 static const int MAX_ALIASED_QUERY_STRING	= 80;
@@ -97,5 +99,7 @@ public:
 	Agent			*agents [AGENT_HASH_SIZE];
 	Agent			*agentList;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_APPLICATION_H__07386551_D59F_11D2_AB65_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "Privilege.h"
 
+namespace Nfs {
+
 class Database;
 
 class PrivilegeObject  
@@ -43,5 +45,7 @@ public:
 	const char*		schemaName;
 	const char*		catalogName;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PRIVILEGEOBJECT_H__4BDA034A_6F6D_11D3_AB78_0000C01D2301__INCLUDED_)

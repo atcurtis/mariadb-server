@@ -26,6 +26,8 @@
 
 #include "Page.h"
 
+namespace Nfs {
+
 struct RecordIndex {
 	int32	page;
 	short	line;
@@ -75,5 +77,7 @@ public:
 	int			maxLine;
 	RecordIndex elements [1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SECTIONINDEXPAGE_H__6A019C23_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

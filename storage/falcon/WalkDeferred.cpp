@@ -16,6 +16,8 @@
 #include "Engine.h"
 #include "WalkDeferred.h"
 
+namespace Nfs {
+
 WalkDeferred::WalkDeferred(DeferredIndex *deferredIdx, Transaction *transaction, int flags, IndexKey *lower, IndexKey *upper) 
 	: IndexWalker(deferredIdx->index, transaction, flags)
 {
@@ -49,3 +51,5 @@ Record* WalkDeferred::getNext(bool lockForUpdate)
 			return currentRecord;
 		}
 }
+
+} // namespace Nfs

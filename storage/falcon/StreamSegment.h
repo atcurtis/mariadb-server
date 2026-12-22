@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Stream;
 
 struct Segment;
@@ -43,5 +45,7 @@ public:
 	char	*data;
 	Segment	*segment;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_STREAMSEGMENT_H__11469FBB_A55A_4BB1_A96B_D95A4C75F0C7__INCLUDED_)

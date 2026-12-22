@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Collation::Collation()
 {
 	useCount = 1;
@@ -45,3 +47,5 @@ void Collation::release(void)
 	if (--useCount == 0)
 		delete this;
 }
+
+} // namespace Nfs

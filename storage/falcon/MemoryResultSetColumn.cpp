@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 MemoryResultSetColumn::MemoryResultSetColumn(const char *columnName, const char *columnLabel, int columnType, int columnDisplaySize, int columnPrecision, int columnScale)
 {
 	name = columnName;
@@ -38,3 +40,5 @@ MemoryResultSetColumn::~MemoryResultSetColumn()
 {
 
 }
+
+} // namespace Nfs

@@ -91,6 +91,8 @@ on Linux are 32, not 16, bits wide.
 
 #define ALLOC_FUDGE		100
 
+namespace Nfs {
+
 struct WCString {
 	int				count;
 	const unsigned short	*string;
@@ -159,6 +161,8 @@ protected:
 	bool	isStaticString;
 };
 
+
+} // namespace Nfs
 
 #endif
 

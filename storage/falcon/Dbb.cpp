@@ -55,6 +55,8 @@
 //#define STOP_RECORD	123
 //#define TRACE_PAGE	109
 
+namespace Nfs {
+
 extern uint falcon_large_blob_threshold;
 
 #ifdef _DEBUG
@@ -1246,3 +1248,5 @@ void Dbb::setCacheRecovering(bool state)
 {
 	cache->recovering = state;
 }
+
+} // namespace Nfs

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class Record;
 class Table;
 class RecordScavenge;
@@ -48,5 +50,7 @@ public:
 
 	int32			base;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RECORDSECTION_H__02AD6A54_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

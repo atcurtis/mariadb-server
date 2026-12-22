@@ -28,6 +28,8 @@
 #include "Row.h"
 #include "Value.h"
 
+namespace Nfs {
+
 class Fsb;
 class ResultSet;
 
@@ -44,5 +46,7 @@ public:
 	Index		*index;
 	Fsb			*stream;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NREPLACE_H__729EB564_BB22_11D4_98FC_0000C01D2301__INCLUDED_)

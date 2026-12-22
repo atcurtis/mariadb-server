@@ -34,6 +34,8 @@
 #include "SQLError.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -454,3 +456,5 @@ void PreparedStatement::setBlob(int index, Blob *value)
 {
 	getParameter (index - 1)->setValue (value);
 }
+
+} // namespace Nfs

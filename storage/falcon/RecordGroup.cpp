@@ -26,6 +26,8 @@
 #include "Table.h"
 #include "Sync.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -213,3 +215,5 @@ bool RecordGroup::retireSections(Table * table, int id)
 		
 	return inactive();
 }
+
+} // namespace Nfs

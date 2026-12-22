@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLDeleteIndex : public SerialLogRecord  
 {
 public:
@@ -42,5 +44,7 @@ public:
 	int32	indexId;
 	int		indexVersion;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLDELETEINDEX_H__9F0B73E5_60FE_40C3_B8A8_AD1F645532AB__INCLUDED_)

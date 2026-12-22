@@ -26,6 +26,8 @@
 
 #include "IndexKey.h"
 
+namespace Nfs {
+
 class Btn
 {
 public:
@@ -40,5 +42,7 @@ public:
 	//UCHAR	number [4];
 	//UCHAR	key[1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BTN_H__5DD7F232_A406_11D2_AB5B_0000C01D2301__INCLUDED_)

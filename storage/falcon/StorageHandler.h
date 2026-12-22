@@ -25,6 +25,10 @@
 #define TEMPORARY_TABLESPACE	"FALCON_TEMPORARY"
 #define TEMPORARY_PATH			"falcon_temporary.fts"
 
+class THD;
+
+namespace Nfs {
+
 static const int connectionHashSize = 101;
 
 enum OpenOption {
@@ -48,7 +52,6 @@ class SyncObject;
 class Connection;
 class InfoTable;
 class PreparedStatement;
-class THD;
 
 extern "C" 
 {
@@ -145,5 +148,7 @@ public:
 	bool				initialized;
 	static void			setDataDirectory(const char *directory);
 };
+
+} // namespace Nfs
 
 #endif

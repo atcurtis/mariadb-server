@@ -28,6 +28,8 @@
 //#include "Types.h"	// Added by ClassView
 
 
+namespace Nfs {
+
 class NAlias : public NNode
 {
 public:
@@ -49,5 +51,7 @@ public:
 	NNode		*expr;
 	void prettyPrint(int level, PrettyPrint* pp);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NALIAS_H__CD175F86_E6E3_11D2_AB6C_0000C01D2301__INCLUDED_)

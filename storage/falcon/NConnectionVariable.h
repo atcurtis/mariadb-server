@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NConnectionVariable : public NNode  
 {
 public:
@@ -39,5 +41,7 @@ public:
 	const char	*name;
 	int			valueSlot;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NCONNECTIONVARIABLE_H__1F63A284_9414_11D5_899A_CC4599000000__INCLUDED_)

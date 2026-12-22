@@ -28,6 +28,8 @@
 
 #define SEQUENCE_HASH_SIZE	101
 
+namespace Nfs {
+
 class Database;
 class Sequence;
 
@@ -50,5 +52,7 @@ public:
 	void renameSequence(Sequence* sequence, const char* newSchema, const char* newName);
 	Sequence *recreateSequence(Sequence *oldSequence);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SEQUENCEMANAGER_H__52A2DA14_7937_11D4_98F0_0000C01D2301__INCLUDED_)

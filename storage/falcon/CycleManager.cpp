@@ -29,6 +29,8 @@
 #include "Value.h"
 #include "Interlock.h"
 
+namespace Nfs {
+
 static const int CYCLE_SLEEP		= 1000;
 
 #ifdef _DEBUG
@@ -266,3 +268,5 @@ void CycleManager::queueForDelete(char* zombie)
 			break;
 		}
 }
+
+} // namespace Nfs

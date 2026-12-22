@@ -27,6 +27,8 @@
 #include "ResultSet.h"
 #include "LinkedList.h"
 
+namespace Nfs {
+
 class MemoryResultSetColumn;
 
 class MemoryResultSet : public ResultSet
@@ -54,5 +56,7 @@ public:
 	LinkedList	columns;
 	int			numberRows;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_MEMORYRESULTSET_H__E4CF0403_0ECC_11D3_AB71_0000C01D2301__INCLUDED_)

@@ -29,6 +29,8 @@
 #include "SyncObject.h"
 #include "Types.h"
 
+namespace Nfs {
+
 class Database;
 class Syntax;
 class SQLParse;
@@ -138,5 +140,7 @@ public:
 	Statement			*lastInstance;
 	CompiledStatement	*next;				// next in database
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_COMPILEDSTATEMENT_H__02AD6A47_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

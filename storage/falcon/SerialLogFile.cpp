@@ -59,6 +59,8 @@
 #endif
 
 
+namespace Nfs {
+
 extern uint	falcon_serial_log_priority;
 
 #ifdef _DEBUG
@@ -418,3 +420,5 @@ void SerialLogFile::dropDatabase()
 	close();
 	unlink(fileName);
 }
+
+} // namespace Nfs

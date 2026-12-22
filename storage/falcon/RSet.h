@@ -28,6 +28,8 @@
 #include "ResultSet.h"
 
 
+namespace Nfs {
+
 class RSet  
 {
 public:
@@ -47,5 +49,7 @@ public:
 
 	ResultSet	*resultSet;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RSET_H__3E3DE313_DB93_4640_95CE_41D339395A2F__INCLUDED_)

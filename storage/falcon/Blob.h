@@ -27,6 +27,8 @@
 
 #include "BlobReference.h"
 
+namespace Nfs {
+
 class Stream;
 
 class Blob : public BlobReference
@@ -54,5 +56,7 @@ public:
 	virtual void	putSegment (int32 length, const char *segment) = 0;
 	virtual Stream	*getStream() = 0;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BLOB_H__84FD196A_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

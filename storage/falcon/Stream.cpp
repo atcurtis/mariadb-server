@@ -40,6 +40,8 @@
 #define ASSERT(a)
 #endif
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -701,3 +703,5 @@ void Stream::indent(int spaces)
 	for (int n = 0; n < spaces; ++n)
 		putCharacter(' ');
 }
+
+} // namespace Nfs

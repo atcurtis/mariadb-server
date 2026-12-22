@@ -26,6 +26,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class SerialLogFile;
 class SerialLog;
 struct SerialLogBlock;
@@ -81,5 +83,7 @@ public:
 	uint64			virtualOffset;
 	volatile INTERLOCK_TYPE	interestCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERIALLOGWINDOW_H__F95E772E_C70C_4968_8F84_A82959AC0237__INCLUDED_)

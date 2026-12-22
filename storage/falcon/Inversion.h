@@ -29,6 +29,8 @@
 #define MAX_INV_KEY		128
 #define MAX_INV_WORD	100
 
+namespace Nfs {
+
 static const int INVERSION_VERSION_NUMBER	= 0;
 
 class Dbb;
@@ -72,5 +74,7 @@ public:
 	int			runs;
 	int			state;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INVERSION_H__84FD1976_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

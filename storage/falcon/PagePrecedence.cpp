@@ -1,3 +1,5 @@
+namespace Nfs {
+
 #ifdef USE_PRECEDENCE
 /* Copyright (C) 2006 MySQL AB
 
@@ -18,9 +20,11 @@
 //
 //////////////////////////////////////////////////////////////////////
 
+} // namespace Nfs
 #include "Engine.h"
 #include "PagePrecedence.h"
 #include "BDB.h"
+namespace Nfs {
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -46,3 +50,5 @@ void PagePrecedence::setPrecedence(Bdb* low, Bdb* high)
 	higher->lower = this;
 }
 #endif /* USE_PRECEDENCE */
+
+} // namespace Nfs

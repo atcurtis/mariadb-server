@@ -56,6 +56,8 @@
  *		Version 12	10/29/2003		Added Connection.deleteBlobData
  */
 
+namespace Nfs {
+
 class Socket;
 class DbResultSet;
 class Value;
@@ -63,7 +65,6 @@ class SQLException;
 class Database;
 class BlobReference;
 
-START_NAMESPACE
 
 class Protocol : public Socket
 {
@@ -88,6 +89,7 @@ public:
 
 	int		protocolVersion;
 };
-END_NAMESPACE
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PROTOCOL_H__84FD1986_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

@@ -30,6 +30,8 @@
 #endif
 
 	
+namespace Nfs {
+
 CmdGen::CmdGen(void)
 {
 	init();
@@ -142,3 +144,5 @@ void CmdGen::reset(void)
 	delete [] temp;
 	init();
 }
+
+} // namespace Nfs

@@ -29,6 +29,8 @@
 #define IMAGES_HASH_SIZE		101
 
 
+namespace Nfs {
+
 class Images;
 class Image;
 class Database;
@@ -64,5 +66,7 @@ public:
 	int			heightId;
 	int			nextAlias;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_IMAGEMANAGER_H__42BED351_8E56_11D3_AB7E_0000C01D2301__INCLUDED_)

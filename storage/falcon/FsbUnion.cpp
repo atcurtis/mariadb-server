@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 FsbUnion::FsbUnion(CompiledStatement *statement, int numberStreams, Row *rowSource)
 	: FsbJoin (statement, numberStreams, rowSource)
 {
@@ -67,3 +69,5 @@ int FsbUnion::getStreamIndex(Statement *statement)
 {
 	return statement->slots [slot];
 }
+
+} // namespace Nfs

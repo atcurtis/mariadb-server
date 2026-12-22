@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 IndexKey::IndexKey(Index *idx)
 {
 	index = idx;
@@ -223,3 +225,5 @@ int32 IndexKey::getRecordNumber()
 {
 	return recordNumber;
 }
+
+} // namespace Nfs

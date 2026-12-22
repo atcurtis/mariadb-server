@@ -29,6 +29,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Schema::Schema(Database *db, const char *schemaName)
 {
 	name = schemaName;
@@ -90,3 +92,5 @@ void Schema::refresh()
 	resultSet->close();
 	statement->close();
 }
+
+} // namespace Nfs

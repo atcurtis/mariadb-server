@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Thread;
 
 class ThreadQueue  
@@ -38,5 +40,7 @@ public:
 	Thread	*first;
 	Thread	*last;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_THREADQUEUE_H__23686698_223F_4B72_AD3E_BF71D8A51573__INCLUDED_)

@@ -33,6 +33,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 ScanDir::ScanDir(const char *direct, const char *pat)
 {
 	directory = direct;
@@ -150,3 +152,5 @@ bool ScanDir::isDots()
 {
 	return getFileName() [0] == '.';
 }
+
+} // namespace Nfs

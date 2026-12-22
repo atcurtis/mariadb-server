@@ -21,6 +21,8 @@
 #include "Dbb.h"
 #include "Page.h"
 
+namespace Nfs {
+
 SectorBuffer::SectorBuffer()
 {
 	activeLength = 0;
@@ -76,3 +78,5 @@ void SectorBuffer::writePage(Bdb* bdb)
 	offset += cache->pageSize;
 	activeLength = MAX(activeLength, offset);
 }
+
+} // namespace Nfs

@@ -26,6 +26,8 @@
 
 #include "InversionFilter.h"
 
+namespace Nfs {
+
 class InversionWord;
 
 
@@ -42,5 +44,7 @@ public:
 	InversionWord	*word1;
 	InversionWord	*word2;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FILTERTREE_H__EB3207E2_D03A_11D4_98FF_0000C01D2301__INCLUDED_)

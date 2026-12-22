@@ -20,6 +20,8 @@
 #include "Engine.h"
 #include "ScheduleElement.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -88,3 +90,5 @@ int ScheduleElement::getNext(int start)
 
 	return best;
 }
+
+} // namespace Nfs

@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLRecordStub::SRLRecordStub()
 {
 
@@ -82,3 +84,5 @@ void SRLRecordStub::redo()
 	if ((transaction->state == sltCommitted) || (transaction->state == sltPrepared))
 		log->getDbb(tableSpaceId)->reInsertStub(sectionId, recordId, transactionId);
 }
+
+} // namespace Nfs

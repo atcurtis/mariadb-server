@@ -16,16 +16,19 @@
 #ifndef _INFO_TABLE_H_
 #define _INFO_TABLE_H_
 
+class THD;
+struct charset_info_st;
+struct TABLE_LIST;
+struct TABLE;
+
+namespace Nfs {
+
 #ifdef _WIN32
 typedef __int64 INT64;
 #else
 typedef long long INT64;
 #endif
 
-class THD;
-struct charset_info_st;
-struct TABLE_LIST;
-struct TABLE;
 
 class InfoTable
 {
@@ -44,7 +47,7 @@ public:
 class InfoTableImpl : public InfoTable
 {
 public:
-    InfoTableImpl(THD *thd, TABLE_LIST *tables, charset_info_st *scs);
+    InfoTableImpl(THD *thd, TABLE_LIST *tables, const charset_info_st *scs);
     virtual ~InfoTableImpl(void);
     
     virtual void    putRecord(void);
@@ -59,7 +62,9 @@ public:
     int             error;
     TABLE          *table;
     THD             *mySqlThread;
-    charset_info_st *charSetInfo;
+    const charset_info_st *charSetInfo;
 };
+
+} // namespace Nfs
 
 #endif

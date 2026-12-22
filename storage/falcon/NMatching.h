@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class Bitmap;
 class NField;
 
@@ -45,5 +47,7 @@ public:
 	NNode	*expr;
 	int		slot;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NMATCHING_H__B065FE15_037E_11D5_9911_0000C01D2301__INCLUDED_)

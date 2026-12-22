@@ -18,6 +18,8 @@
 #include "IndexKey.h"
 #include "Value.h"
 
+namespace Nfs {
+
 MySQLCollation::MySQLCollation(JString collationName, void *arg)
 {
 	name = collationName;
@@ -128,3 +130,5 @@ int MySQLCollation::truncate(Value *value, int partialLength)
 
 	return len;
 }
+
+} // namespace Nfs

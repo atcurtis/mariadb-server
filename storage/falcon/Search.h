@@ -26,6 +26,8 @@
 
 #include "ScanType.h"
 
+namespace Nfs {
+
 class ResultList;
 class Database;
 class Scan;
@@ -45,5 +47,7 @@ public:
 	bool		valid;
 	SearchWords	*searchWords;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SEARCH_H__84FD197B_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

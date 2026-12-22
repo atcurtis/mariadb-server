@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 StreamTransform::StreamTransform(Stream *inputStream)
 {
 	stream = inputStream;
@@ -57,3 +59,5 @@ void StreamTransform::reset()
 {
 	offset = 0;
 }
+
+} // namespace Nfs

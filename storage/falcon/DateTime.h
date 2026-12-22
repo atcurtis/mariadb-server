@@ -30,7 +30,10 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
-struct tm;
+#include <time.h>
+
+namespace Nfs {
+
 struct ZoneRule;
 struct TimeZone;
 
@@ -88,5 +91,7 @@ public:
 	//void setTime (int32 time);
 	static Time convert (const char *string, int length);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DATETIME_H__84FD1970_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

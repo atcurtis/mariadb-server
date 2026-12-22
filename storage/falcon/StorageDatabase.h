@@ -20,6 +20,8 @@
 
 //#define TRACE_TRANSACTIONS
 
+namespace Nfs {
+
 static const int shareHashSize = 101;
 
 class StorageConnection;
@@ -115,5 +117,7 @@ public:
 	PreparedStatement	*insertTrace;
 	int					useCount;
 };
+
+} // namespace Nfs
 
 #endif

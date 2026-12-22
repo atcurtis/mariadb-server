@@ -18,6 +18,8 @@
 
 #include <memory.h>
 
+namespace Nfs {
+
 template <typename T, uint width> class DenseArray
 {
 #ifdef _DEBUG
@@ -70,5 +72,7 @@ public:
 	T		*vector;
 	uint	length;
 };
+
+} // namespace Nfs
 
 #endif

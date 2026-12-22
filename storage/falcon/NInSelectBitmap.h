@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NInSelect;
 class Index;
 class NSelect;
@@ -45,5 +47,7 @@ public:
 	Index		*index;
 	int			valueSetSlot;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NINSELECTBITMAP_H__729EB561_BB22_11D4_98FC_0000C01D2301__INCLUDED_)

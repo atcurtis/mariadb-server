@@ -28,6 +28,8 @@
 #include "ResultSet.h"
 #include "Sync.h"
 
+namespace Nfs {
+
 static const char *ddl [] = {
 	"create table filtersets ("
 		"filtersetname varchar (128) not null,"
@@ -128,3 +130,5 @@ void FilterSetManager::deleteFilterset(FilterSet *filterSet)
 
 	filterSet->release();
 }
+
+} // namespace Nfs

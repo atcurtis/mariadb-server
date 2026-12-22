@@ -27,6 +27,8 @@
 #include "SyncObject.h"
 #include "Mutex.h"
 
+namespace Nfs {
+
 class Cache;
 class Database;
 class Dbb;
@@ -105,5 +107,7 @@ public:
 	DirtyTrans	*transactions[dirtyHashSize];
 	bool		shuttingDown;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PAGEWRITER_H__6FAAACDB_F765_4816_90DA_291C969267BE__INCLUDED_)

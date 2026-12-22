@@ -36,6 +36,8 @@
 
 #define SORT_RUN_LENGTH		1000
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -201,3 +203,5 @@ void FsbSort::getStreams(int **ptr)
 {
 	stream->getStreams(ptr);
 }
+
+} // namespace Nfs

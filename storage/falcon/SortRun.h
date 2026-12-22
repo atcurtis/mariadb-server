@@ -26,6 +26,8 @@
 
 #include "SortStream.h"
 
+namespace Nfs {
+
 struct SortParameters;
 
 class SortRun : public SortStream
@@ -43,5 +45,7 @@ public:
 	int			n;
 	SortRecord	**records;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SORTRUN_H__84FD1963_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

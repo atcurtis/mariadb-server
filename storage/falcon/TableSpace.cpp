@@ -27,6 +27,8 @@
 #include "PStatement.h"
 #include "InfoTable.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -184,3 +186,5 @@ void TableSpace::close(void)
 	dbb->close();
 	active = false;
 }
+
+} // namespace Nfs

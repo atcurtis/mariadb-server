@@ -27,6 +27,8 @@
 #include "SynchronizationObject.h"
 #include "SyncObject.h"
 
+namespace Nfs {
+
 enum RecordEncoding {
 	noEncoding = 0,
 	traditional,
@@ -204,5 +206,7 @@ public:
 	struct record_history		history[MAX_RECORD_HISTORY];
 #endif
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RECORD_H__02AD6A50_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

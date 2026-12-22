@@ -32,6 +32,8 @@
 #define POST_DELETE		0x20
 #define POST_COMMIT		0x40
 
+namespace Nfs {
+
 class Record;
 class RecordVersion;
 class Table;
@@ -52,5 +54,7 @@ public:
 
 	int32	mask;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TABLEATTACHMENT_H__919DFC51_F120_11D2_AB6D_0000C01D2301__INCLUDED_)

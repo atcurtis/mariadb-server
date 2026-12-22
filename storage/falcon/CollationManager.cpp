@@ -26,6 +26,8 @@
 #include "SQLError.h"
 #include "Sync.h"
 
+namespace Nfs {
+
 static CollationCaseless collationCaseless;
 static CollationManager collationManager;
 
@@ -115,3 +117,5 @@ void CollationManager::flush(void)
 			collation->release();
 			}
 }
+
+} // namespace Nfs

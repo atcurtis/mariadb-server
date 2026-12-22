@@ -19,10 +19,15 @@
 #endif
 
 #include <string.h>
-#include "mysql_priv.h"
+#include "my_global.h"
+#include "sql_priv.h"
+#include "sql_class.h"
+#include "sql_show.h"
 #include "InfoTable.h"
 
-InfoTableImpl::InfoTableImpl(THD *thd, TABLE_LIST *tables, charset_info_st *scs)
+namespace Nfs {
+
+InfoTableImpl::InfoTableImpl(THD *thd, TABLE_LIST *tables, const charset_info_st *scs)
 {
 	table = tables->table;
 	mySqlThread = thd;
@@ -41,7 +46,7 @@ void InfoTableImpl::putRecord(void)
 
 void InfoTableImpl::putInt(int column, int value)
 {
-	table->field[column]->store(value, false);
+	table->field[column]->store((longlong) value, false);
 }
 
 void InfoTableImpl::putString(int column, const char *string)
@@ -51,7 +56,7 @@ void InfoTableImpl::putString(int column, const char *string)
 
 void InfoTableImpl::putInt64(int column, INT64 value)
 {
-	table->field[column]->store(value, false);
+	table->field[column]->store((longlong) value, false);
 }
 
 void InfoTableImpl::putDouble(int column, double value)
@@ -73,3 +78,5 @@ void InfoTableImpl::setNotNull(int column)
 {
 	table->field[column]->set_notnull();
 }
+
+} // namespace Nfs

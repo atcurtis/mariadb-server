@@ -16,6 +16,8 @@
 #ifndef __TYPE_H
 #define __TYPE_H
 
+namespace Nfs {
+
 enum Type {
 	Null,			// 0
 	String,			// 1 generic, null terminated
@@ -113,6 +115,8 @@ struct FieldType {
 	int precision;
 	int scale;
 	};
+
+} // namespace Nfs
 
 #endif
 

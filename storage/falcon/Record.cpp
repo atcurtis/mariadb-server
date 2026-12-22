@@ -42,6 +42,8 @@
 #include "Sync.h"
 #undef new
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -1112,3 +1114,5 @@ void Record::queueForDelete(void)
 	state = recQueuedForDelete;
 	format->table->queueForDelete(this);
 }
+
+} // namespace Nfs

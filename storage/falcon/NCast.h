@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NCast : public NNode  
 {
 public:
@@ -35,5 +37,7 @@ public:
 
 	Type	type;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NCAST_H__D6E796F0_7466_4E86_B4C9_CC14000AC9D6__INCLUDED_)

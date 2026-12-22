@@ -20,6 +20,8 @@
 #include "BDB.h"
 #include "Sync.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -56,3 +58,5 @@ void DatabaseCopy::rewritePage(Bdb* bdb)
 		rewrittenPages->set(bdb->pageNumber);
 		}
 }
+
+} // namespace Nfs

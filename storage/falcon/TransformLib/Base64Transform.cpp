@@ -20,6 +20,8 @@
 #include <stdio.h>
 #include "Base64Transform.h"
 
+namespace Nfs {
+
 static char digits [64];
 static char lookup [128];
 
@@ -200,3 +202,5 @@ void Base64Transform::reset()
 	inputLength = 0;
 	tail = NULL;
 }
+
+} // namespace Nfs

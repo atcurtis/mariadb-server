@@ -26,6 +26,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 MemoryResultSetMetaData::MemoryResultSetMetaData(ResultSet *resultSet) : ResultSetMetaData (resultSet)
 {
 
@@ -64,3 +66,5 @@ JdbcType MemoryResultSetMetaData::getColumnType(int index)
 
 	return VARCHAR;
 }
+
+} // namespace Nfs

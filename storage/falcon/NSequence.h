@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class Sequence;
 
 
@@ -42,5 +44,7 @@ public:
 
 	Sequence	*sequence;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NSEQUENCE_H__52A2DA17_7937_11D4_98F0_0000C01D2301__INCLUDED_)

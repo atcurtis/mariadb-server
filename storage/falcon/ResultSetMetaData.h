@@ -26,6 +26,8 @@
 
 #include "Types.h"
 
+namespace Nfs {
+
 static const int columnNoNulls = 0;
 static const int columnNullable = 1;
 static const int columnNullableUnknown = 2;
@@ -68,5 +70,7 @@ protected:
 	JString			sqlString;
 	volatile INTERLOCK_TYPE	useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RESULTSETMETADATA_H__84FD1961_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

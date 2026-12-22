@@ -26,6 +26,8 @@
 
 #include "Value.h"
 
+namespace Nfs {
+
 class Record;
 
 class ValueEx : public Value  
@@ -38,5 +40,7 @@ public:
 
 	char	*temp;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_VALUEEX_H__4E465281_D67B_11D3_98CB_0000C01D2301__INCLUDED_)

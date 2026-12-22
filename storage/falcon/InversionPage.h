@@ -29,6 +29,8 @@
 #define NEXT_INV(node)		((Inv*) (node->key + node->length))
 #define INV_SIZE			(sizeof (Inv) - 1)
 
+namespace Nfs {
+
 struct Inv {
 	UCHAR	offset;
     UCHAR	length;
@@ -68,5 +70,7 @@ public:
 	short	length;
 	Inv		nodes [1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INVERSIONPAGE_H__84FD1975_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

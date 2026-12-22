@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 FilterTree::FilterTree(InversionFilter *fltr1, InversionFilter *fltr2)
 {
 	filter1 = fltr1;
@@ -67,3 +69,5 @@ InversionWord* FilterTree::getWord()
 
 	return word;
 }
+
+} // namespace Nfs

@@ -26,6 +26,8 @@
 #define ASSERT(n)
 #endif
 
+namespace Nfs {
+
 static int sizes [] = {
 	0,
 	BITS_PER_SEGMENT,
@@ -817,3 +819,5 @@ void Bitmap::unitTest(void)
 
 	tester->clear();
 }
+
+} // namespace Nfs

@@ -43,6 +43,8 @@
 #include "Interlock.h"
 #include "Mutex.h"
 
+namespace Nfs {
+
 #ifdef _WIN32
 static int threadIndex = TlsAlloc();
 #endif
@@ -604,7 +606,6 @@ void Thread::ReleaseLock(SyncObject *Lock)
 }
 
 #if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1 || PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
-#include <stdio.h>
 #define THREAD_TRACE_FILE  "/tmp/Thread.trace"
 static pthread_mutex_t kCGlobalLock = PTHREAD_MUTEX_INITIALIZER;
 static FILE         *traceFileThread=NULL;
@@ -675,3 +676,4 @@ void Thread::DoingDiskIO(const int Location)
 }
 #endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1 || PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_SERIAL_LOG_IO == 1
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1 && PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+} // namespace Nfs

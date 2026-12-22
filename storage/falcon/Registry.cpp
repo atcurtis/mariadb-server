@@ -41,6 +41,8 @@
 #include "TransformUtil.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -251,3 +253,5 @@ bool Registry::checkSitePassword(const char *password)
 
 	return TransformUtil::compareDigests(&encode, &decode);
 }
+
+} // namespace Nfs

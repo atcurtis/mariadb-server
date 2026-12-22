@@ -41,6 +41,8 @@
 #include <thread.h>
 #endif
 
+namespace Nfs {
+
 class Mutex : public SynchronizationObject
 {
 public:
@@ -71,5 +73,7 @@ public:
 	virtual void findLocks(LinkedList& threads, LinkedList& syncObjects);
 };
 
+
+} // namespace Nfs
 
 #endif // !defined(AFX_MUTEX_H__F3F1D3A7_4083_11D4_98E8_0000C01D2301__INCLUDED_)

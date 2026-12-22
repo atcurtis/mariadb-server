@@ -26,12 +26,7 @@
 #define CONFIG_SMP
 
 #ifdef CONFIG_SMP
-#define LOCK_PREFIX \
-		".section .smp_locks,\"a\"\n"	\
-		"  .align 8\n"			\
-		"  .quad 661f\n" /* address */	\
-		".previous\n"			\
-	       	"661:\n\tlock; "
+#define LOCK_PREFIX "lock ; "
 
 #else /* ! CONFIG_SMP */
 #define LOCK_PREFIX ""

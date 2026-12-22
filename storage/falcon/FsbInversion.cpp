@@ -28,6 +28,8 @@
 #include "Bitmap.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -81,3 +83,5 @@ void FsbInversion::prettyPrint(int level, PrettyPrint *pp)
 	pp->format ("Inversion %s.%s (%d)\n", table->getSchema(), table->getName(), contextId);
 	inversion->prettyPrint (level, pp);
 }
+
+} // namespace Nfs

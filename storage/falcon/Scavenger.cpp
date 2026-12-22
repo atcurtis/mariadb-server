@@ -32,6 +32,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Scavenger::Scavenger (Database *db, ScavengerType scavengerType, const char *schedule) : Schedule (schedule)
 {
 	database = db;
@@ -57,3 +59,5 @@ void Scavenger::execute(Scheduler * scheduler)
 	getNextEvent();
 	scheduler->addEvent (this);
 }
+
+} // namespace Nfs

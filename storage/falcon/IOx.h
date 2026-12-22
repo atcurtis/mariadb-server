@@ -29,6 +29,10 @@
 
 #include "Interlock.h"
 
+#include <sys/stat.h>
+
+namespace Nfs {
+
 static const int WRITE_TYPE_FORCE		= 0;
 static const int WRITE_TYPE_REUSE		= 1;
 static const int WRITE_TYPE_SHUTDOWN	= 2;
@@ -117,4 +121,6 @@ public:
 };
 extern bool deleteFilesOnExit;
 extern bool inCreateDatabase;
+} // namespace Nfs
+
 #endif // !defined(AFX_IO_H__6A019C19_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

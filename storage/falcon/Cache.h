@@ -38,6 +38,7 @@
 #endif /* DEBUG_SYNC_HASH_TABLE_SIZE */
 
 #define PAGENUM_2_SLOT(_pgnum) ((_pgnum) & hashMask)
+namespace Nfs {
 
 class Bdb;
 class Dbb;
@@ -149,5 +150,7 @@ private:
 public:
 	void flushWait(void);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_CACHE_H__6A019C1F_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 #include "IndexKey.h"
 //#include "IndexNode.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -145,3 +147,5 @@ void Btn::printKey(const char *msg, IndexKey *key, int prefix, bool inversion)
 
 		
 }
+
+} // namespace Nfs

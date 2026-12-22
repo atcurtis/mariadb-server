@@ -17,6 +17,8 @@
 #include "LogLock.h"
 #include "Log.h"
 
+namespace Nfs {
+
 LogLock::LogLock(void)
 {
 	locked = false;
@@ -42,3 +44,5 @@ void LogLock::unlock(void)
 		locked = false;
 		}
 }
+
+} // namespace Nfs

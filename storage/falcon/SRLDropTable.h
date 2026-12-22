@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLDropTable : public SerialLogRecord  
 {
 public:
@@ -44,5 +46,7 @@ public:
 	int		tableSpaceId;
 	int		sectionId;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLDROPTABLE_H__4274AAA3_0F34_493F_9F6F_BDCFB2CC28FB__INCLUDED_)

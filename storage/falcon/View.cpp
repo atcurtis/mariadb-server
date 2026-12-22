@@ -32,6 +32,8 @@
 #include "Stream.h"
 #include "Database.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -288,3 +290,5 @@ bool View::equiv(NNode *node1, NNode *node2)
 
 	return node2 == NULL;
 }
+
+} // namespace Nfs

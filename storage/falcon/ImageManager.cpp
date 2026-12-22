@@ -37,6 +37,8 @@
 
 #define HASH(address,size)				(int)(((UIPTR) address >> 2) % size)
 
+namespace Nfs {
+
 static const char *ddl [] = {
 	"upgrade table Images (\
 			name varchar (128) not null collation case_insensitive,\
@@ -260,3 +262,5 @@ void ImageManager::preDelete(Table *table, RecordVersion *record)
 {
 	checkAccess (table, record);
 }
+
+} // namespace Nfs

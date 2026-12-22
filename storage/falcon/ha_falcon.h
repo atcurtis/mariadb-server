@@ -13,12 +13,18 @@
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
+class THD;
+class my_decimal;
+struct TABLE_SHARE;
+
+namespace Nfs {
+
 class StorageConnection;
 class StorageTable;
 class StorageTableShare;
 class CmdGen;
-class THD;
-class my_decimal;
+class StorageIndexDesc;
+struct StorageBlob;
 
 #define TRUNCATE_ENABLED
 
@@ -28,9 +34,6 @@ static const int TRANSACTION_WRITE_COMMITTED  = 4;	// Dirty reads are prevented;
 static const int TRANSACTION_CONSISTENT_READ  = 8;	// Dirty reads and non-repeatable reads are prevented; phantom reads can occur.   
 static const int TRANSACTION_SERIALIZABLE     = 16;	// Dirty reads, non-repeatable reads and phantom reads are prevented.
 
-struct TABLE_SHARE;
-class StorageIndexDesc;
-struct StorageBlob;
 
 class StorageInterface : public handler
 {
@@ -40,10 +43,9 @@ public:
 
 	virtual int		open(const char *name, int mode, uint test_if_locked);
 	virtual const char *table_type(void) const;
-	virtual const char **bas_ext(void) const;
 	virtual int		close(void);
 	virtual ulonglong table_flags(void) const;
-	virtual ulong	index_flags(uint idx, uint part, bool all_parts) const;
+	ulong	index_flags(uint idx, uint part, bool all_parts) const;
 
 	virtual int		info(uint what);
 	virtual uint	max_supported_keys(void) const;
@@ -59,8 +61,8 @@ public:
 	virtual THR_LOCK_DATA **store_lock(THD *thd, THR_LOCK_DATA **to,
 	                                   enum thr_lock_type lock_type);
 	virtual int		delete_table(const char *name);
-	virtual int		write_row(uchar *buff);
-	virtual int		update_row(const uchar *oldData, uchar *newData);
+	virtual int		write_row(const uchar *buff);
+	virtual int		update_row(const uchar *oldData, const uchar *newData);
 	virtual int		delete_row(const uchar *buf);
 	virtual void	unlock_row(void);
 
@@ -71,28 +73,17 @@ public:
 	virtual int		index_first(uchar* buf);
 	virtual int		index_next(uchar *buf);
 
-	// Multi Range Read interface
-	virtual int		multi_range_read_init(RANGE_SEQ_IF *seq, void *seq_init_param,
-										  uint n_ranges, uint mode, HANDLER_BUFFER *buf);
-	virtual int		multi_range_read_next(char **range_info);
-	virtual ha_rows	multi_range_read_info_const(uint keyno, RANGE_SEQ_IF *seq,
-												void *seq_init_param, 
-												uint n_ranges, uint *bufsz,
-												uint *flags, COST_VECT *cost);
-	virtual ha_rows	multi_range_read_info(uint keyno, uint n_ranges, uint keys,
-										  uint *bufsz, uint *flags, COST_VECT *cost);
-	// Multi Range Read interface ends
 
 	virtual int		index_next_same(uchar *buf, const uchar *key, uint key_len);
 
 	virtual ha_rows	records_in_range(uint index,
-	                                 key_range *lower, key_range *upper);
+	                                 const key_range *lower, const key_range *upper,
+	                                 page_range *pages);
 	virtual int		rename_table(const char *from, const char *to);
-	virtual double	read_time(uint index, uint ranges, ha_rows rows);
 	virtual int		read_range_first(const key_range *start_key,
 	                                 const key_range *end_key,
 	                                 bool eq_range_arg, bool sorted);
-	virtual double	scan_time(void);
+	virtual IO_AND_CPU_COST scan_time(void);
 	virtual int		extra(ha_extra_function operation);
 	virtual int		start_stmt(THD *thd, thr_lock_type lock_type);
 	virtual int		external_lock(THD* thd, int lock_type);
@@ -103,7 +94,6 @@ public:
 	                                  ulonglong *nb_reserved_values);
 	virtual bool	get_error_message(int error, String *buf);
 	virtual uint8	table_cache_type(void);
-	virtual int		add_index(TABLE* table_arg, KEY* key_info, uint num_of_keys);
 	virtual bool	check_if_incompatible_data(HA_CREATE_INFO* create_info, uint table_changes);
 	virtual void	update_create_info(HA_CREATE_INFO* create_info);
 	virtual const COND* cond_push(const COND* cond);
@@ -112,18 +102,10 @@ public:
 	virtual int		repair(THD* thd, HA_CHECK_OPT* check_opt);
 	virtual int		reset();
 
-	virtual int		check_if_supported_alter(TABLE *altered_table, HA_CREATE_INFO *create_info, HA_ALTER_FLAGS *alter_flags, uint table_changes);
-	virtual int		alter_table_phase1(THD* thd, TABLE* altered_table, HA_CREATE_INFO* create_info, HA_ALTER_INFO* alter_info, HA_ALTER_FLAGS* alter_flags);
-	virtual int		alter_table_phase2(THD* thd, TABLE* altered_table, HA_CREATE_INFO* create_info, HA_ALTER_INFO* alter_info, HA_ALTER_FLAGS* alter_flags);
-	virtual int		alter_table_phase3(THD* thd, TABLE* altered_table);
-	
 #ifdef TRUNCATE_ENABLED
 	virtual int		delete_all_rows(void);
 #endif
 
-	int				addColumn(THD* thd, TABLE* altered_table, HA_CREATE_INFO* create_info, HA_ALTER_INFO* alter_info, HA_ALTER_FLAGS* alter_flags);
-	int				addIndex(THD* thd, TABLE* alteredTable, HA_CREATE_INFO* createInfo, HA_ALTER_INFO* alterInfo, HA_ALTER_FLAGS* alterFlags);
-	int				dropIndex(THD* thd, TABLE* alteredTable, HA_CREATE_INFO* createInfo, HA_ALTER_INFO* alterInfo, HA_ALTER_FLAGS* alterFlags);
 
 	void			getDemographics(void);
 	int				createIndex(const char *schemaName, const char *tableName, TABLE *srvTable, int indexId);
@@ -148,7 +130,6 @@ public:
 	int			scanRange(const key_range *startKey,
 					  const key_range *endKey,
 					  bool eqRange);
-	int			fillMrrBitmap();
 	void			mapFields(TABLE *table);
 	void			unmapFields(void);
 
@@ -156,31 +137,26 @@ public:
 	
 	static int		falcon_init(void *p);
 	static int		falcon_deinit(void *p);
-	static int		commit(handlerton *, THD *thd, bool all);
-	static int		prepare(handlerton* hton, THD* thd, bool all);
-	static int		rollback(handlerton *, THD *thd, bool all);
-	static int		recover (handlerton * hton, XID *xids, uint length);
-	static int		savepointSet(handlerton *, THD *thd, void *savePoint);
-	static int		savepointRollback(handlerton *, THD *thd, void *savePoint);
-	static int		savepointRelease(handlerton *, THD *thd, void *savePoint);
+	static int		commit(THD *thd, bool all);
+	static int		prepare(THD* thd, bool all);
+	static int		rollback(THD *thd, bool all);
+	static int		recover (XID *xids, uint length);
+	static int		savepointSet(THD *thd, void *savePoint);
+	static int		savepointRollback(THD *thd, void *savePoint);
+	static int		savepointRelease(THD *thd, void *savePoint);
 	static void		dropDatabase(handlerton *, char *path);
 	static void		shutdown(handlerton *);
-	static int		closeConnection(handlerton *, THD *thd);
+	static int		closeConnection(THD *thd);
 	static void		logger(int mask, const char *text, void *arg);
 	static void		mysqlLogger(int mask, const char *text, void *arg);
 	static int		panic(handlerton* hton, ha_panic_function flag);
 	//static bool	show_status(handlerton* hton, THD* thd, stat_print_fn* print, enum ha_stat_type stat);
 	static int		getMySqlError(int storageError);
 	
-#if 0
-	static uint		alter_table_flags(uint flags);
-#endif
-	static int		alter_tablespace(handlerton* hton, THD* thd, st_alter_tablespace* ts_info);
-	static int		fill_is_table(handlerton *hton, THD *thd, TABLE_LIST *tables, class Item *cond, enum enum_schema_tables);
 
-	static int		commit_by_xid(handlerton* hton, XID* xid);
-	static int		rollback_by_xid(handlerton* hton, XID* xid);
-	static int		start_consistent_snapshot(handlerton *, THD *thd);
+	static int		commit_by_xid(XID* xid);
+	static int		rollback_by_xid(XID* xid);
+	static int		start_consistent_snapshot(THD *thd);
 
 	static void		updateRecordMemoryMax(MYSQL_THD thd, struct st_mysql_sys_var* variable, void* var_ptr, const void* save);
 	static void		updateRecordScavengeThreshold(MYSQL_THD thd, struct st_mysql_sys_var* variable, void* var_ptr, const void* save);
@@ -217,7 +193,6 @@ public:
 	key_range			endKey;
 	uint64				insertCount;
 	ulonglong			tableFlags;
-	bool				useDefaultMrrImpl;
 };
 
 class NfsPluginHandler
@@ -277,3 +252,5 @@ public:
 	static int initSyncInfo(void *p);
 	static int deinitSyncInfo(void *p);
 };
+
+} // namespace Nfs

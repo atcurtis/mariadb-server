@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class RecoveryPage  
 {
 public:
@@ -37,5 +39,7 @@ public:
 	int		currentCount;
 	int		state;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RECOVERYPAGE_H__4432F272_E347_40CC_A91B_17B76B51CB3C__INCLUDED_)

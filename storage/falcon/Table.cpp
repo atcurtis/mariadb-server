@@ -70,6 +70,8 @@
 
 #undef new
 
+namespace Nfs {
+
 static const char *relatedTables [] = {
 	"IndexFields",
 	"Indexes",
@@ -3920,3 +3922,5 @@ void Table::queueForDelete(char * zombie)
 {
 	database->cycleManager->queueForDelete(zombie);
 }
+
+} // namespace Nfs

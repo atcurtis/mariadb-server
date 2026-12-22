@@ -35,6 +35,8 @@
 #include "SQLException.h"
 #include "CmdGen.h"
 
+namespace Nfs {
+
 static const char *FALCON_TEMPORARY		= "/falcon_temporary";
 static const char *DB_ROOT				= ".fts";
 
@@ -812,3 +814,5 @@ int StorageTableShare::getFieldId(const char* fieldName)
 	
 	return field->id;
 }
+
+} // namespace Nfs

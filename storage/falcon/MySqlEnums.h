@@ -18,6 +18,8 @@
 
 // borrowed by mysql my_base.h
 
+namespace Nfs {
+
 enum ha_base_keytype {
   HA_KEYTYPE_END=0,
   HA_KEYTYPE_TEXT=1,			/* Key is sorted as letters */
@@ -73,5 +75,7 @@ enum enum_field_types {
 	MYSQL_TYPE_GEOMETRY=255
 
 };
+
+} // namespace Nfs
 
 #endif

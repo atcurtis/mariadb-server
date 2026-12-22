@@ -20,6 +20,8 @@
 #include "Engine.h"
 #include "InversionFilter.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -35,3 +37,4 @@ InversionFilter::~InversionFilter()
 
 }
 
+} // namespace Nfs

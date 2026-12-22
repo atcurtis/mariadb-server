@@ -35,6 +35,8 @@
 #define BITS_PER_SEGMENT	(CLUMPS * BITS_PER_CLUMP)
 #define BITMAP_VECTOR_SIZE	128
 
+namespace Nfs {
+
 typedef INTERLOCK_TYPE BitClump;
 
 /* Bitmap Segment */
@@ -82,5 +84,7 @@ protected:
 	void	**vector;
 	int		useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BITMAP_H__5DD7F233_A406_11D2_AB5B_0000C01D2301__INCLUDED_)

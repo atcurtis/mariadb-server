@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLFreePage : public SerialLogRecord  
 {
 public:
@@ -44,5 +46,7 @@ public:
 	int32		pageNumber;
 	int			incarnation;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLFREEPAGE_H__FB37FC48_BFFA_43CE_83E0_A1F1327E170D__INCLUDED_)

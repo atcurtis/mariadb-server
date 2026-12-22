@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class InversionWord;
 
 class InversionFilter  
@@ -33,5 +35,7 @@ public:
 	virtual void start () = 0;
 	virtual ~InversionFilter();
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INVERSIONFILTER_H__EB3207E1_D03A_11D4_98FF_0000C01D2301__INCLUDED_)

@@ -31,6 +31,8 @@
 
 #define HASH(address,size)				(int)(((UIPTR) address >> 2) % size)
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -154,3 +156,5 @@ JString FilterSet::stripSQL(const char *source)
 
 	return JString (sql, (int)(end - sql));
 }
+
+} // namespace Nfs

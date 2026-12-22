@@ -33,6 +33,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 NSelectExpr::NSelectExpr(CompiledStatement *statement, Syntax *syntax) : NNode (statement, SelectExpr)
 {
 	valueSlot = statement->getValueSlot();
@@ -67,3 +69,4 @@ void NSelectExpr::prettyPrint(int level, PrettyPrint *pp)
 	select->prettyPrint (level, pp);
 }
 
+} // namespace Nfs

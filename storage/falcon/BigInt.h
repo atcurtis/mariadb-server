@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 static const int maxBigWords	= 10;
 static const int bigWordBits	= 32;
 static const int maxPowerOfTen  = 65;
@@ -123,5 +125,7 @@ public:
 		return 0;
 		}
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BIGINT_H__E2229172_017A_4430_B5AE_FF8B6C6D4CAA__INCLUDED_)

@@ -31,6 +31,8 @@
 #include "CompiledStatement.h"
 #include "ValueSet.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -110,3 +112,5 @@ bool NInSelectBitmap::hasValue(Statement *statement, Value *value)
 
 	return valueSet->hasValue(value);
 }
+
+} // namespace Nfs

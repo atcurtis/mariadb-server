@@ -43,6 +43,8 @@
 #define CHECK_RET(text,code)	
 #endif
 
+namespace Nfs {
+
 #ifdef SYNCHRONIZE_FREEZE
 INTERLOCK_TYPE synchronizeFreeze;
 #endif
@@ -412,3 +414,5 @@ void Synchronize::freezeSystem(void)
 	freeze();
 #endif
 }
+
+} // namespace Nfs

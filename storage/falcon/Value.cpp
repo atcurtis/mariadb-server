@@ -35,6 +35,8 @@
 
 #define BACKWARDS
 
+namespace Nfs {
+
 static const double powersOfTen [] = {
 	1,
 	10,
@@ -1990,3 +1992,5 @@ BigInt* Value::getBigInt(void)
 	
 	NOT_YET_IMPLEMENTED;
 }
+
+} // namespace Nfs

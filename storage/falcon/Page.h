@@ -38,6 +38,8 @@
 #define INDEX_ROOT		3
 
 
+namespace Nfs {
+
 static const int END_BUCKET	= -1;
 static const int END_LEVEL	= -2;
 
@@ -67,5 +69,7 @@ public:
 #endif
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PAGE_H__6A019C1D_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

@@ -29,6 +29,8 @@
 #include "SavePoint.h"
 #include "TransactionState.h"
 
+namespace Nfs {
+
 static const int NO_TRANSACTION = 0;
 
 class RecordVersion;
@@ -169,5 +171,7 @@ protected:
 
 	virtual ~Transaction();
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TRANSACTION_H__02AD6A4D_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

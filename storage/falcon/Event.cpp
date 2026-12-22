@@ -26,6 +26,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Event::Event() : mutex("Event::mutex")
 {
 	eventCount = 0;
@@ -101,3 +103,5 @@ void Event::removeWaiter(Thread *thread)
 			return;
 			}
 }
+
+} // namespace Nfs

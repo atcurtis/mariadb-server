@@ -23,6 +23,8 @@
 #include "Dbb.h"
 #include "SerialLogControl.h"
 
+namespace Nfs {
+
 SRLSequencePage::SRLSequencePage(void)
 {
 }
@@ -74,3 +76,5 @@ void SRLSequencePage::print(void)
 {
 	logPrint("Sequence Page: sequence %d, page %d/%d\n", pageSequence, pageNumber, tableSpaceId);
 }
+
+} // namespace Nfs

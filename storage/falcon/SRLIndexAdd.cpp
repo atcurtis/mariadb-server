@@ -36,6 +36,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLIndexAdd::SRLIndexAdd()
 {
 
@@ -95,3 +97,5 @@ void SRLIndexAdd::print()
 	logPrint("Index Add transaction %d, indexId %d/%d, recordId %d, length %d\n", 
 			transactionId, indexId, tableSpaceId, recordId, length);
 }
+
+} // namespace Nfs

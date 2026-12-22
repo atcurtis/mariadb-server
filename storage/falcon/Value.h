@@ -33,6 +33,8 @@
 #include "BigInt.h"
 #include "Blob.h"
 
+namespace Nfs {
+
 class Blob;
 class Clob;
 
@@ -186,5 +188,7 @@ protected:
 		Time		time;
 		} data;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_VALUE_H__02AD6A4B_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

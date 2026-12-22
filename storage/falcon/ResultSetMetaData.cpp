@@ -38,6 +38,8 @@
 //////////////////////////////////////////////////////////////////////
 
 
+namespace Nfs {
+
 ResultSetMetaData::ResultSetMetaData(ResultSet *results)
 {
 	resultSet = results;
@@ -306,3 +308,5 @@ const char* ResultSetMetaData::getRepositoryName(int index)
 
 	return field->repository->name;
 }
+
+} // namespace Nfs

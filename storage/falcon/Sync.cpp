@@ -32,6 +32,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Sync::Sync(SynchronizationObject *obj, const char *fromWhere)
 {
 	ASSERT (obj);
@@ -125,3 +127,5 @@ void Sync::mark(const char* text)
 	Log::debug("Sync::mark %s\n", marked);
 }
 #endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
+
+} // namespace Nfs

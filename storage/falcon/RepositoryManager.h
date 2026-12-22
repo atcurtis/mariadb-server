@@ -29,6 +29,8 @@
 
 #define REPOSITORY_HASH_SIZE	101
 
+namespace Nfs {
+
 class Database;
 class Repository;
 class Sequence;
@@ -50,5 +52,7 @@ public:
 	SyncObject	syncObject;
 	Repository	*repositories [REPOSITORY_HASH_SIZE];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_REPOSITORYMANAGER_H__95325AB6_5CE2_4F3F_AE52_00E0923BF209__INCLUDED_)

@@ -25,6 +25,8 @@
 #include "TimeStamp.h"
 #include "BigInt.h"
 
+namespace Nfs {
+
 static const UCHAR	lengthShifts[] = { 0, 8, 16, 24, 32, 40, 48, 56 };
 static int dummy = EncodedDataStream::init();
 signed char	EncodedDataStream::lengths[256];
@@ -1409,3 +1411,5 @@ void EncodedDataStream::encodeBigInt(Value *value)
 		bigInt.getBytes(space);
 		}
 }
+
+} // namespace Nfs

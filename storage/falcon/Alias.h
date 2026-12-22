@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Alias  
 {
 public:
@@ -35,5 +37,7 @@ public:
 	Alias		*collision;
 	Alias		*collision2;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ALIAS_H__AC49FDD7_6F8F_4128_8605_66355A2672B1__INCLUDED_)

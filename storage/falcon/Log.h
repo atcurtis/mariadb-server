@@ -30,6 +30,8 @@
 // To activate certain messages, set global falcon_debug_mask=x 
 // where x is the total of the message types you want to get.
 
+namespace Nfs {
+
 static const int	LogLog           = 0x00000001;	// 1;
 static const int	LogDebug         = 0x00000002;	// 2;
 static const int	LogInfo          = 0x00000004;	// 4;
@@ -79,5 +81,7 @@ public:
 	static volatile int		exclusive;
 	static volatile Thread	*exclusiveThread;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_LOG_H__C0B6CEB0_9A4F_11D5_B8D6_00E0180AC49E__INCLUDED_)

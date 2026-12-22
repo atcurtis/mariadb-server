@@ -49,6 +49,8 @@
 
 // Reserved tablespaces
 
+namespace Nfs {
+
 static const int TABLESPACE_ID_BACKLOG		= -1;
 static const int TABLESPACE_ID_RESERVED		= -2;
 
@@ -367,5 +369,7 @@ public:
 private:
 	CompiledStatement* compileStatement (Connection *connection, JString sqlString);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DATABASE_H__5EC961D1_A406_11D2_AB5B_0000C01D2301__INCLUDED_)

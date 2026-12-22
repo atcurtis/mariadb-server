@@ -36,6 +36,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLIndexDelete::SRLIndexDelete()
 {
 
@@ -86,3 +88,5 @@ void SRLIndexDelete::print()
 {
 	logPrint("Index Delete indexId %d, recordId %d, length %d\n", indexId, recordId, length);
 }
+
+} // namespace Nfs

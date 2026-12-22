@@ -26,6 +26,8 @@
 
 #undef NODE
 #define NODE(id,name)	id,
+namespace Nfs {
+
 enum SyntaxType {
 #include "nodes.h"
     };
@@ -73,5 +75,7 @@ class Syntax {
 	const char	*value;
 	uint64 getUInt64(void);
 };
+
+} // namespace Nfs
 
 #endif

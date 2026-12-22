@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class OpSys  
 {
 public:
@@ -32,5 +34,7 @@ public:
 	virtual ~OpSys();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_OPSYS_H__0BC61B12_2539_4381_A9B1_A020999A582F__INCLUDED_)

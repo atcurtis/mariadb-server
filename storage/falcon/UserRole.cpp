@@ -26,6 +26,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 UserRole::UserRole(Role *userRole, bool defRole, int opts)
 {
 	role = userRole;
@@ -45,3 +47,5 @@ UserRole::~UserRole()
 {
 
 }
+
+} // namespace Nfs

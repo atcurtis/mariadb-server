@@ -25,6 +25,8 @@
 #endif // _MSC_VER >= 1000
 
 
+namespace Nfs {
+
 class Database;
 class Application;
 class SessionManager;
@@ -67,5 +69,7 @@ public:
 	Thread			*thread;
 	volatile INTERLOCK_TYPE	useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SESSION_H__E4859521_3879_11D3_AB77_0000C01D2301__INCLUDED_)

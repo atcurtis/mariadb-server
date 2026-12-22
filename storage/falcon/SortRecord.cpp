@@ -25,6 +25,8 @@
 #include "Statement.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -92,3 +94,5 @@ Value* SortRecord::getValue(Statement *statement, int index)
 {
 	return keys + numberKeys + index;
 }
+
+} // namespace Nfs

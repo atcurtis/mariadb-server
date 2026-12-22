@@ -30,6 +30,8 @@
 
 #define HASH(address,size)				(int)(((UIPTR) address >> 2) % size)
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -174,3 +176,5 @@ void Role::dropObject(PrivilegeObject *object)
 			}
 				
 }
+
+} // namespace Nfs

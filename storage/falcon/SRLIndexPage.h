@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLIndexPage : public SerialLogRecord  
 {
 public:
@@ -45,5 +47,7 @@ public:
 	int32		length;
 	const UCHAR	*data;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLINDEXPAGE_H__62E2E103_B529_46B9_BAE1_71C82A1D5724__INCLUDED_)

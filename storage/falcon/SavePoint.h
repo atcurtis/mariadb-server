@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class RecordVersion;
 class Bitmap;
 
@@ -43,5 +45,7 @@ public:
 	RecordVersion	**records;
 	int				id;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SAVEPOINT_H__00C992AB_072D_4582_846E_5311807625B5__INCLUDED_)

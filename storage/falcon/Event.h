@@ -24,10 +24,14 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 static const int MAX_EVENT_COUNT	= 100000000;
 
+} // namespace Nfs
 #include "Mutex.h"
 #include "Interlock.h"
+namespace Nfs {
 
 class Thread;
 
@@ -51,5 +55,7 @@ public:
 	volatile INTERLOCK_TYPE	eventCount;
 	volatile Thread			*waiters;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_EVENT_H__0CBDFCD1_2A29_4ACE_B0E7_EF2397F57F7B__INCLUDED_)

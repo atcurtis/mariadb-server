@@ -36,6 +36,8 @@
 #include "SQLError.h"
 #include "Index.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -1075,3 +1077,5 @@ Btn* Index2Page::findInsertionPoint(int level, IndexKey* indexKey, int32 recordN
 
 	return node.node;
 }
+
+} // namespace Nfs

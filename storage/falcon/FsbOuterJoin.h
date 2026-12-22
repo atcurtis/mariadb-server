@@ -28,6 +28,8 @@
 #include "Row.h"
 //#include "Value.h"
 
+namespace Nfs {
+
 class FsbOuterJoin : public FsbJoin, public Row
 {
 public:
@@ -40,5 +42,7 @@ public:
 	int		stateSlot;
 	//Value	nullValue;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBOUTERJOIN_H__C7A1FBC1_9FD7_11D5_B8D8_00E0180AC49E__INCLUDED_)

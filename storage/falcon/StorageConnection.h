@@ -18,17 +18,20 @@
 
 #include "JString.h"
 
+class THD;
+class THD;
+
+namespace Nfs {
+
 static const int VALIDATE_REPAIR	= 1;
 
 class StorageConnection;
 class StorageTable;
 class StorageDatabase;
 class Database;
-class THD;
 class Table;
 class Stream;
 class Connection;
-class THD;
 class StorageTableShare;
 class StorageHandler;
 class SQLException;
@@ -101,5 +104,7 @@ public:
     int				mySqlThreadId;
     bool			prepared;
 };
+
+} // namespace Nfs
 
 #endif

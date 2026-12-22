@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLCreateSection::SRLCreateSection()
 {
 
@@ -91,3 +93,5 @@ void SRLCreateSection::print(void)
 {
 	logPrint("Create Section %d/%d\n", sectionId, tableSpaceId);
 }
+
+} // namespace Nfs

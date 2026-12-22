@@ -16,6 +16,8 @@
 #ifndef _MsgType_
 #define _MsgType_
 
+namespace Nfs {
+
 enum MsgType {
 	Failure,
 	Success,
@@ -109,6 +111,8 @@ enum MsgType {
 	SetConnectionLimit,			// Connection
 	DeleteBlobData,				// Connection
 	};
+
+} // namespace Nfs
 
 #endif
 

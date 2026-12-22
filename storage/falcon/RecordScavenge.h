@@ -16,6 +16,8 @@
 #ifndef _RECORD_SCAVENGE_H_
 #define _RECORD_SCAVENGE_H_
 
+namespace Nfs {
+
 static const int CANNOT_SCAVENGE = 1;
 static const int CAN_BE_RETIRED  = 2;
 static const int CAN_BE_PRUNED   = 3;
@@ -72,5 +74,7 @@ public:
 	
 	bool		forced;
 };
+
+} // namespace Nfs
 
 #endif

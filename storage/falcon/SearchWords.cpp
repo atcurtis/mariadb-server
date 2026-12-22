@@ -27,6 +27,8 @@
 #include "ValueEx.h"
 #include "RecordVersion.h"
 
+namespace Nfs {
+
 static const char *words [] = {
 	"the",
 	"a",
@@ -115,3 +117,5 @@ void SearchWords::postCommit(Table *table, RecordVersion *record)
 	JString word = getWord (table, record);
 	symbols->getString (word);
 }
+
+} // namespace Nfs

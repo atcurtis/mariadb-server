@@ -36,6 +36,8 @@
 #define ISLOWER(c)			(c >= 'a' && c <= 'z')
 #define UPPER(c)			((ISLOWER (c)) ? c - 'a' + 'A' : c)
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -614,3 +616,5 @@ void JString::setString(const WCString *source)
 	alloc (length);
 	Unicode::convert(source->count, (const unsigned short*) source->string, string);
 }
+
+} // namespace Nfs

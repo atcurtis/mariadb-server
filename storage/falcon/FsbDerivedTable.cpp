@@ -19,6 +19,8 @@
 #include "NSelect.h"
 #include "PrettyPrint.h"
 
+namespace Nfs {
+
 FsbDerivedTable::FsbDerivedTable(NSelect *node)
 {
 	select = node;
@@ -54,3 +56,5 @@ void FsbDerivedTable::prettyPrint(int level, PrettyPrint* pp)
 	pp->put (getType());
 	select->prettyPrint(level, pp);
 }
+
+} // namespace Nfs

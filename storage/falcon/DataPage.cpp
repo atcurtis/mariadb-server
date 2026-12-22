@@ -31,6 +31,8 @@
 #include "LogLock.h"
 #include "SerialLog.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -485,3 +487,5 @@ void DataPage::backup(EncodedDataStream* stream)
 void DataPage::restore(EncodedDataStream* stream)
 {
 }
+
+} // namespace Nfs

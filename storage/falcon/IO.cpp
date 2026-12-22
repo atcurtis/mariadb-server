@@ -26,26 +26,36 @@
 #include <limits.h>
 #include <memory.h>
 
+namespace Nfs {
+
 #ifdef _WIN32
+} // namespace Nfs
 #include <windows.h>
 #include <io.h>
 #include <direct.h>
+namespace Nfs {
 #define LSEEK				_lseeki64
 #define SEEK_OFFSET	int64
 #define MKDIR(dir)			mkdir(dir)
 #define PATH_MAX			_MAX_PATH
 #else
+} // namespace Nfs
 #include <sys/types.h>
 #include <unistd.h>
 #include <signal.h>
+namespace Nfs {
 
 #ifdef STORAGE_ENGINE
+} // namespace Nfs
 #include "config.h"
+namespace Nfs {
 #endif
 
 #ifdef  __linux__
+} // namespace Nfs
 #include <linux/unistd.h>
 #include <sys/utsname.h>
+namespace Nfs {
 static  int getLinuxVersion();
 #define KERNEL_VERSION(a, b, c)	((a)<<16 | (b)<<8 | (c))
 #define haveBrokenODirect()	(getLinuxVersion() < KERNEL_VERSION(2,6,0))
@@ -56,7 +66,9 @@ static  int getLinuxVersion();
 #define LOCK_UN   8	/* unlock */
 #define haveBrokenODirect()	0
 #endif
+} // namespace Nfs
 #include <sys/file.h>
+namespace Nfs {
 #define O_BINARY		0
 #define O_RANDOM		0
 #define MKDIR(dir)			mkdir(dir, S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR | S_IWGRP | S_IXUSR | S_IXGRP)
@@ -76,6 +88,7 @@ static  int getLinuxVersion();
 #define S_IWGRP		0
 #endif
 
+} // namespace Nfs
 #include <fcntl.h>
 #include <sys/stat.h>
 #include "Engine.h"
@@ -93,6 +106,7 @@ static  int getLinuxVersion();
 #if PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1
 #include "Thread.h"
 #endif // PERFORMANCE_TREE_TRACK_LOCKS_HELD_DURING_PAGE_CACHE_IO == 1
+namespace Nfs {
 
 #ifndef STORAGE_ENGINE
 #ifndef _WINDOWS
@@ -1047,3 +1061,5 @@ uint16 IO::computeChecksum(Page *page, size_t len)
 	return (uint16) sum;
 
 }
+
+} // namespace Nfs

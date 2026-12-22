@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 static const int importedKeyCascade	= 0;
 static const int importedKeyRestrict = 1;
 static const int importedKeySetNull  = 2;
@@ -77,5 +79,7 @@ public:
 
 protected:
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FOREIGNKEY_H__31E372B1_B24B_11D2_AB5E_0000C01D2301__INCLUDED_)

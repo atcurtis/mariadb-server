@@ -28,6 +28,8 @@
 #include "Btn.h"
 #include "IndexNode.h"
 
+namespace Nfs {
+
 static const int SUPERNODES = 16;
 
 class Dbb;
@@ -88,5 +90,7 @@ public:
 	short	superNodes[SUPERNODES];
 	Btn		nodes [1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INDEXPAGE_H__5DD7F231_A406_11D2_AB5B_0000C01D2301__INCLUDED_)

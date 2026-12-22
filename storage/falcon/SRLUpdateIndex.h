@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class DeferredIndex;
 class Transaction;
 class IndexKey;
@@ -46,5 +48,7 @@ public:
 	int				dataLength;
 	int				indexVersion;
 };
+
+} // namespace Nfs
 
 #endif

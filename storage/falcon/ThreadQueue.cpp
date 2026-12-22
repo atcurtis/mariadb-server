@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 ThreadQueue::ThreadQueue()
 {
 	first = NULL;
@@ -89,3 +91,5 @@ bool ThreadQueue::isMember(Thread *candidate)
 
 	return false;
 }
+
+} // namespace Nfs

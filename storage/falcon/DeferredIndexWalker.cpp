@@ -19,6 +19,8 @@
 #include "IndexKey.h"
 #include "Index.h"
 
+namespace Nfs {
+
 DeferredIndexWalker::DeferredIndexWalker()
 {
 }
@@ -161,3 +163,5 @@ DINode* DeferredIndexWalker::next(void)
 		leaf = (DILeaf*) bucket;
 		}
 }
+
+} // namespace Nfs

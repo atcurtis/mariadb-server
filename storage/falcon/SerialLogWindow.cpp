@@ -33,6 +33,8 @@
 #define NEXT_BLOCK(prior)	(SerialLogBlock*) ((UCHAR*) prior + ROUNDUP(prior->length, sectorSize))
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -363,3 +365,5 @@ void SerialLogWindow::clearInterest(void)
 {
 	INTERLOCKED_DECREMENT(interestCount);
 }
+
+} // namespace Nfs

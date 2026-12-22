@@ -32,6 +32,8 @@
 
 //#define TRACE_PAGE 130049
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -265,4 +267,4 @@ void Bdb::addHistory(int delta, const char *file, int line)
 }
 #endif
 
-
+} // namespace Nfs

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class UnTable  
 {
 public:
@@ -34,5 +36,7 @@ public:
 	const char	*schemaName;
 	UnTable		*collision;	
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_UNTABLE_H__919DFC58_F120_11D2_AB6D_0000C01D2301__INCLUDED_)

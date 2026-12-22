@@ -33,6 +33,8 @@
 #define ASSERT(f)	while (!(f)) Error::assertionFailed (#f, __FILE__, __LINE__)
 #define NOT_YET_IMPLEMENTED	Error::notYetImplemented (__FILE__, __LINE__)
 
+namespace Nfs {
+
 class Error  
 {
 public:
@@ -42,5 +44,7 @@ public:
 	static void assertionFailed (const char *text, const char *fileName, int line);
 	static void error (const char *text, ...);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ERROR_H__6A019C1E_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

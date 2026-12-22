@@ -49,6 +49,8 @@
 	extern uint falcon_##_name;
 #define PARAMETER_BOOL(_name, _text, _default, _flags, _update_function) \
 	extern char falcon_##_name;
+namespace Nfs {
+
 #include "StorageParameters.h"
 #undef PARAMETER_UINT
 #undef PARAMETER_BOOL
@@ -1558,3 +1560,5 @@ void Cache::flushWait(void)
 	syncWait.lock(NULL, Exclusive); // this lock is really an event notification
 	syncWait.unlock(NULL, Exclusive); // this lock is really an event notification
 }
+
+} // namespace Nfs

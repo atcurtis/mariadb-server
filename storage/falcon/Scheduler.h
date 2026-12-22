@@ -26,6 +26,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class Database;
 class Thread;
 class Schedule;
@@ -63,5 +65,7 @@ public:
 	AppEvent	*events;
 	int			useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCHEDULER_H__9E13C6D1_1F3E_11D3_AB74_0000C01D2301__INCLUDED_)

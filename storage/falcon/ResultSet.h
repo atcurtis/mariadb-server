@@ -31,6 +31,8 @@
 #include "DateTime.h"	// Added by ClassView
 
 
+namespace Nfs {
+
 CLASS(Statement);
 class NSelect;
 class Value;
@@ -140,5 +142,7 @@ public:
 	int32			javaStatementCount;
 	int32			handle;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RESULTSET_H__02AD6A4F_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "Record.h"
 
+namespace Nfs {
+
 class Transaction;
 class TransactionState;
 class SyncObject;
@@ -80,5 +82,7 @@ public:
 //private:
 	TransactionState *transactionState;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RECORDVERSION_H__84FD1965_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

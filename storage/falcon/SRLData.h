@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class Stream;
 class Transaction;
 
@@ -49,5 +51,7 @@ public:
 	int32		length;
 	const UCHAR	*data;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLDATA_H__112218C9_BFAE_4147_8093_5C1AFE9902D9__INCLUDED_)

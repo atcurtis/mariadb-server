@@ -82,6 +82,8 @@
 #define COOKIE_NAME	"NETFRASTRUCTURE"
 #define UTF8		false
 
+namespace Nfs {
+
 static Mutex		shutdownMutex("Connection::shutdownMutex");
 //static LinkedList	databases;
 static Database		*firstDatabase;
@@ -1885,3 +1887,5 @@ int Connection::recoverGetNextLimbo(int xidSize, unsigned char *xid)
 	else
 		return 0;
 }
+
+} // namespace Nfs

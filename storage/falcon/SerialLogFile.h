@@ -26,6 +26,8 @@
 
 #include "Mutex.h"
 
+namespace Nfs {
+
 class Database;
 struct SerialLogBlock;
 
@@ -59,5 +61,7 @@ public:
 	int		handle;
 #endif
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERIALLOGFILE_H__053376A1_25B5_48EC_B6A2_92D5120258DE__INCLUDED_)

@@ -41,6 +41,8 @@
 
 #define HASH(address,size)				(int)(((UIPTR) address >> 2) % size)
 
+namespace Nfs {
+
 static const char* ddl [] = 
 	{
 	"upgrade table system.privileges ("
@@ -808,3 +810,5 @@ void RoleModel::renameTable(Table *table, const char *newSchema, const char *new
 	count = statement->executeUpdate();
 	statement->close();
 }
+
+} // namespace Nfs

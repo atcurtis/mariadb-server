@@ -33,6 +33,8 @@
 #include "PrettyPrint.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -49,7 +51,7 @@ NInSelect::NInSelect(CompiledStatement *statement, Syntax *syntax) : NNode (stat
 	inversion = (NSelect*) statement->compileSelect (syntax->getChild (1), NULL);
 	statement->numberParameters = parameters;
 	select = (NSelect*) statement->compileSelect (syntax->getChild (1), expr);
-	bitmap = false;
+	bitmap = NULL;
 }
 
 NInSelect::~NInSelect()
@@ -132,3 +134,5 @@ void NInSelect::prettyPrint(int level, PrettyPrint *pp)
 	expr->prettyPrint (level, pp);
 	select->prettyPrint (level, pp);
 }
+
+} // namespace Nfs

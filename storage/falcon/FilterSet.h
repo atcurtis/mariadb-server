@@ -26,6 +26,8 @@
 
 #define FILTERSET_HASH_SIZE	101
 
+namespace Nfs {
+
 class TableFilter;
 class Table;
 class SQLParse;
@@ -59,5 +61,7 @@ public:
 	FilterSet	*collision;
 	TableFilter	*filters [FILTERSET_HASH_SIZE];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FILTERSET_H__1F63A280_9414_11D5_899A_CC4599000000__INCLUDED_)

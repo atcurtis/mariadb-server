@@ -21,6 +21,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 enum LockType {
 	None,
 	Exclusive,
@@ -41,5 +43,7 @@ public:
 	virtual void lock (Sync *sync, LockType type, int timeout) = 0;
 	virtual void findLocks (LinkedList &threads, LinkedList& syncObjects) = 0;
 };
+
+} // namespace Nfs
 
 #endif

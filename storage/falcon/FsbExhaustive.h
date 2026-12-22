@@ -26,6 +26,8 @@
 
 #include "Fsb.h"
 
+namespace Nfs {
+
 class Table;
 
 
@@ -44,5 +46,7 @@ public:
 	Table	*table;
 	Row		*row;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBEXHAUSTIVE_H__02AD6A61_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 MetaDataResultSet::MetaDataResultSet(ResultSet *source) : ResultSet (source->numberColumns)
 {
 	resultSet = source;
@@ -94,3 +96,5 @@ Statement* MetaDataResultSet::getStatement()
 
 	return resultSet->getStatement();
 }
+
+} // namespace Nfs

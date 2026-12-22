@@ -22,6 +22,8 @@
 #include "SerialLogControl.h"
 
 
+namespace Nfs {
+
 SRLSectionPromotion::SRLSectionPromotion(void)
 {
 }
@@ -86,3 +88,5 @@ void SRLSectionPromotion::print(void)
 	logPrint("Section Promotion: section %d/%d, pageNumber, root page %d\n",
 			sectionId, tableSpaceId, pageNumber, rootPageNumber);
 }
+
+} // namespace Nfs

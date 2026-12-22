@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 enum DebugCommand {
 	Quit,
 	Right,
@@ -60,5 +62,7 @@ public:
 	Bdb			*bdb;
 	static int getPageId(Page* page);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DEBUG_H__75152282_97E6_48BE_A7B9_B63D67D33867__INCLUDED_)

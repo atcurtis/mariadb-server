@@ -36,6 +36,8 @@
 #include "SQLError.h"
 #include "Thread.h"
 
+namespace Nfs {
+
 /******* global defines *******/
 #define SYSTEM_CACHE_STATIC static
 
@@ -307,10 +309,15 @@ void MemMgrAnalyze(MemMgrWhat what, InfoTable *infoTable)
 			break;
 		}
 }
+
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 #include <stdlib.h>
+
+namespace Nfs {
+
 typedef struct _mem_header_s {
     void * Pool;
     size_t BytesUsed;
@@ -370,6 +377,8 @@ size_t MemMgrV0GetSize(void const* sizeMemAddr)
 	}
 	return(Bytes);
 }
+
+} // namespace Nfs
 
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 

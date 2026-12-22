@@ -38,6 +38,8 @@
 #include "Index.h"
 #include "SRLUpdateIndex.h"
 
+namespace Nfs {
+
 static IndexKey dummyKey;
 
 #ifdef _DEBUG
@@ -1121,3 +1123,5 @@ int32 Index2RootPage::getIndexRoot(Dbb* dbb, int indexId)
 	
 	return pageNumber;
 }
+
+} // namespace Nfs

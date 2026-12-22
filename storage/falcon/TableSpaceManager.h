@@ -27,6 +27,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 static const int TS_HASH_SIZE = 101;
 
 struct TableSpaceInit;
@@ -73,5 +75,7 @@ public:
 	SyncObject	syncObject;
 	void postRecovery(void);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TABLESPACEMANAGER_H__BD1D39F6_2201_4136_899C_7CB106E99B8C__INCLUDED_)

@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Agent::Agent(const char *agentName, const char *agentAction)
 {
 	name = agentName;
@@ -40,3 +42,5 @@ bool Agent::isSpecialAgent()
 {
 	return specialAgent;	
 }
+
+} // namespace Nfs

@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NSelect;
 
 
@@ -40,5 +42,7 @@ public:
 
 	NSelect		*select;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NEXISTS_H__CBA114B1_2C65_11D5_9918_0000C01D2301__INCLUDED_)

@@ -29,6 +29,8 @@
 #include "Table.h"
 #include "Log.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -144,3 +146,5 @@ void BackLog::reportStatistics(void)
 	Log::log (LogInfo, "%d: Backlog: %d records backlogged, %d records reconstituted\n",
 				database->deltaTime, deltaBacklogged, deltaReconstituted);
 }
+
+} // namespace Nfs

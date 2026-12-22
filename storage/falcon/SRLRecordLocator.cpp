@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLRecordLocator::SRLRecordLocator()
 {
 }
@@ -98,3 +100,5 @@ void SRLRecordLocator::print()
 	logPrint("RecordLocator sectionId %d/%d, sequence %d, page %d\n",
 			sectionId, tableSpaceId, sequence, pageNumber);
 }
+
+} // namespace Nfs

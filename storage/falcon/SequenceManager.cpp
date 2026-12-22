@@ -31,6 +31,8 @@
 
 #define HASH(address,size)				(int)(((UIPTR) address >> 2) % size)
 
+namespace Nfs {
+
 static const char *ddl [] = {
 	"create table system.sequences ("
 		"schema varchar (128) not null,\n"
@@ -213,3 +215,5 @@ void SequenceManager::renameSequence(Sequence* sequence, const char *newSchema, 
 	sequence->collision = sequences [slot];
 	sequences [slot] = sequence;
 }
+
+} // namespace Nfs

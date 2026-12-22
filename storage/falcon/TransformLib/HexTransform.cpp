@@ -21,6 +21,8 @@
 #include "HexTransform.h"
 #include "TransformException.h"
 
+namespace Nfs {
+
 static const char *hexDigits = "0123456789ABCDEF";
 
 //////////////////////////////////////////////////////////////////////
@@ -104,3 +106,5 @@ void HexTransform::reset()
 {
 	source->reset();
 }
+
+} // namespace Nfs

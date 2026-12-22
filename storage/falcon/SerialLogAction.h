@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class SerialLog;
 
 class SerialLogAction  
@@ -48,5 +50,7 @@ public:
 	uint64			minBlockNumber;
 	uint64			maxBlockNumber;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERIALLOGACTION_H__F7DBE5A6_0BA2_4419_BA1A_5E98602575E6__INCLUDED_)

@@ -27,6 +27,8 @@
 // The current index design requires a minimum of three key entries on each page.
 // MAX_INDEX_KEY_LENGTH = (((pageSize - keyPageOverhead(52)) / minKeysPerPage(3)) - keyOverhead(17)) * (RUN - 1) / RUN; 
 
+namespace Nfs {
+
 static const uint MAX_INDEX_KEY_LENGTH_1K	=  255;  // actually 255;
 static const uint MAX_INDEX_KEY_LENGTH_2K	=  540;  // actually 540;
 static const uint MAX_INDEX_KEY_LENGTH_4K	= 1100;  // actually 1109, round off;
@@ -80,5 +82,7 @@ public:
 	int compareValues(unsigned char *key2, uint len2, bool isPartial);
 	int compare(IndexKey* indexKey);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INDEXKEY_H__F250AB38_2FE1_4DE5_AE40_1FE016845661__INCLUDED_)

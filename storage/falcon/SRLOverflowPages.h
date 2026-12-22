@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class Bitmap;
 
 class SRLOverflowPages : public SerialLogRecord
@@ -35,5 +37,7 @@ public:
 	int				dataLength;
 	const UCHAR*	data;
 };
+
+} // namespace Nfs
 
 #endif

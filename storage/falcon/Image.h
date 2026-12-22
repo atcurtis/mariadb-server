@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class Database;
 class Images;
 
@@ -47,5 +49,7 @@ public:
 	Images			*images;
 	volatile INTERLOCK_TYPE	useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_IMAGE_H__42BED352_8E56_11D3_AB7E_0000C01D2301__INCLUDED_)

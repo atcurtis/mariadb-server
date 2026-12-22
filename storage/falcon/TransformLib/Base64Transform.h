@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 class Base64Transform : public Transform  
 {
 public:
@@ -47,5 +49,7 @@ public:
 	UCHAR		input[256];
 	bool		ignoreStrays;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BASE64TRANSFORM_H__816F5106_A34C_4FE0_A6FF_3A6E725EBB20__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLSwitchLog : public SerialLogRecord  
 {
 public:
@@ -34,5 +36,7 @@ public:
 	virtual ~SRLSwitchLog();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLSWITCHLOG_H__44F9D267_477F_45F0_B528_D2A9F757FB93__INCLUDED_)

@@ -32,6 +32,8 @@
 #include "IndexKey.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -475,3 +477,5 @@ bool Scan::validateWord(int32 * wordNumbers)
 
 	return true;
 }
+
+} // namespace Nfs

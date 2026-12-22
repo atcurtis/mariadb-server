@@ -18,6 +18,8 @@
 
 #include "DeferredIndex.h"
 
+namespace Nfs {
+
 class DeferredIndex;
 class IndexKey;
 struct DINode;
@@ -37,6 +39,8 @@ public:
 	DINode			*currentNode;
 	bool			nodePending;
 };
+
+} // namespace Nfs
 
 #endif
 

@@ -36,6 +36,8 @@
 #include "SQLError.h"
 #include "Index.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -1529,7 +1531,7 @@ void IndexPage::addSupernode(Btn *where)
 bool IndexPage::deleteSupernode(Btn *where)
 {
 	short offset = (short)((UCHAR *)where - (UCHAR *)nodes);
-	ASSERT(where > 0);
+	ASSERT(where != NULL);
 	for (int i=0; i< SUPERNODES && superNodes[i];i++)
 		{
 		if(superNodes[i] == offset)
@@ -1652,3 +1654,5 @@ void IndexPage::initRootPage(Bdb *bdb)
 	node.insert(page->nodes, 0, 0, dummy.key, END_LEVEL);
 	page->length += IndexNode::nodeLength(0, 0, END_LEVEL);
 }
+
+} // namespace Nfs

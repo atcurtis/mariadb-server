@@ -23,6 +23,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 NullTransform::NullTransform(Transform *src)
 {
 	source = src;
@@ -58,3 +60,5 @@ void NullTransform::reset()
 	if (source)
 		source->reset();
 }
+
+} // namespace Nfs

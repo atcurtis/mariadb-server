@@ -40,6 +40,8 @@
 
 #define STUFF(number,ptr,shift)	if (n = number >> shift) *ptr++ = n | 0x80
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -618,3 +620,5 @@ void Inversion::removeWord(int keyLength, UCHAR *key, TransId transId)
 
 	bdb->release(REL_HISTORY);
 }
+
+} // namespace Nfs

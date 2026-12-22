@@ -22,6 +22,8 @@
 
 #include "string.h"
 
+namespace Nfs {
+
 static const int hunkLength = 1024;
 
 struct CmdHunk {
@@ -48,5 +50,7 @@ public:
 	void reset(void);
 	void init(void);
 };
+
+} // namespace Nfs
 
 #endif

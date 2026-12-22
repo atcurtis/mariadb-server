@@ -24,6 +24,8 @@
 #include "PrettyPrint.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -83,3 +85,5 @@ void FsbSieve::prettyPrint(int level, PrettyPrint *pp)
 	boolean->prettyPrint(level, pp);
 	stream->prettyPrint(level, pp);
 }
+
+} // namespace Nfs

@@ -21,6 +21,8 @@
 #include "SerialLogTransaction.h"
 #include "Dbb.h"
 
+namespace Nfs {
+
 SRLOverflowPages::SRLOverflowPages(void)
 {
 }
@@ -149,3 +151,5 @@ void SRLOverflowPages::print(void)
 {
 	logPrint("Overflow Pages length %d\n", dataLength);
 }
+
+} // namespace Nfs

@@ -17,6 +17,8 @@
 #ifndef _PROPERTIES_H_
 #define _PROPERTIES_H_
 
+namespace Nfs {
+
 class Properties  
 {
 public:
@@ -30,5 +32,7 @@ public:
 	virtual ~Properties() {};
 	virtual int getValueLength (int index) = 0;
 };
+
+} // namespace Nfs
 
 #endif

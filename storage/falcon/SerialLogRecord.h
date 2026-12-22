@@ -31,6 +31,8 @@
 //The purpose of thís helper class is to supply event to error injector when a 
 //log entry is written. Event is fired, when destructor of the helper object is
 //called.
+namespace Nfs {
+
 class SRLErrorInjectorHelper
 {
 	int srlId;
@@ -133,5 +135,7 @@ public:
 	UCHAR				type;
 };
 
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERIALLOGRECORD_H__CD68DD89_7B64_4E00_B668_45D86A59A34F__INCLUDED_)

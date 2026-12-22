@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class Transaction;
 
 class SRLDelete : public SerialLogRecord  
@@ -44,5 +46,7 @@ public:
 	int32		recordId;
 	int32		length;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLDELETE_H__E543E560_4DA8_4CCE_8C7C_2F36328F31AA__INCLUDED_)

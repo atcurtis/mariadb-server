@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NSelect;
 
 class NInsert : public NNode  
@@ -42,5 +44,7 @@ public:
 	Field	**fields;
 	NSelect	*select;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NINSERT_H__02AD6A49_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

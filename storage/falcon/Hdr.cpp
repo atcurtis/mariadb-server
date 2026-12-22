@@ -29,6 +29,8 @@
 #include "Index.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -151,3 +153,5 @@ void Hdr::backup(EncodedDataStream* stream)
 void Hdr::restore(EncodedDataStream* stream)
 {
 }
+
+} // namespace Nfs

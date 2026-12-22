@@ -28,6 +28,8 @@
 
 #include "Role.h"
 
+namespace Nfs {
+
 class UserRole;
 class Privilege;
 class Coterie;
@@ -57,5 +59,7 @@ public:
 	UCHAR		passwordDigest[20];
 	bool		system;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_USER_H__E4859523_3879_11D3_AB77_0000C01D2301__INCLUDED_)

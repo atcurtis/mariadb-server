@@ -28,6 +28,8 @@
 
 #define ROLE_HASH_SIZE		101
 
+namespace Nfs {
+
 class Database;
 class User;
 class Role;
@@ -79,5 +81,7 @@ public:
 	User		*systemUser;
 	User		*publicUser;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ROLEMODEL_H__4BDA0345_6F6D_11D3_AB78_0000C01D2301__INCLUDED_)

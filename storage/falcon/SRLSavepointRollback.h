@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLSavepointRollback : public SerialLogRecord
 {
 public:
@@ -29,5 +31,7 @@ public:
 	
 	int		savepointId;
 };
+
+} // namespace Nfs
 
 #endif

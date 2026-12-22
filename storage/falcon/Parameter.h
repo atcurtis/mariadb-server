@@ -27,6 +27,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 struct WCString;
 
 
@@ -45,5 +47,7 @@ public:
 	Parameter	*next;
 	Parameter	*collision;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PARAMETER_H__BD560E65_B194_11D3_AB9F_0000C01D2301__INCLUDED_)

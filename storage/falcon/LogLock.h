@@ -16,6 +16,8 @@
 #ifndef _LOG_LOCK_H_
 #define _LOG_LOCK_H_
 
+namespace Nfs {
+
 class LogLock
 {
 public:
@@ -26,5 +28,7 @@ public:
 	
 	bool	locked;
 };
+
+} // namespace Nfs
 
 #endif

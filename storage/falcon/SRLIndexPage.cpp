@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLIndexPage::SRLIndexPage()
 {
 
@@ -118,3 +120,5 @@ void SRLIndexPage::redo()
 {
 	log->bumpPageIncarnation(pageNumber, tableSpaceId, objInUse);
 }
+
+} // namespace Nfs

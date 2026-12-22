@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Module  
 {
 public:
@@ -34,5 +36,7 @@ public:
 	JString		moduleSchema;
 	Module		*next;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_MODULE_H__80BB2FD3_6A1C_4327_90C7_9798FFDB83FA__INCLUDED_)

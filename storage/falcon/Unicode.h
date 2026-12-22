@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 typedef unsigned char	*Utf8Ptr;
 
 class Unicode  
@@ -52,5 +54,7 @@ public:
 			   (code <= 0x3ffffff) ? 5 : 6;
 		}
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_UNICODE_H__D945DFFA_8083_4FF5_B070_6D3E27BFE640__INCLUDED_)

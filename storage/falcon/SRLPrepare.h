@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLPrepare : public SerialLogRecord  
 {
 public:
@@ -43,5 +45,7 @@ public:
 	int			xidLength;
 	const UCHAR	*xid;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLPREPARE_H__377DE32A_DBF5_45F9_A0E2_7DA4384F5A92__INCLUDED_)

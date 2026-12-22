@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 RSet::RSet()
 {
 	resultSet = NULL;
@@ -55,3 +57,5 @@ void RSet::close()
 
 	resultSet = NULL;
 }
+
+} // namespace Nfs

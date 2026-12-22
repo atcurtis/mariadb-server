@@ -27,6 +27,8 @@
 #include "PrivType.h"
 #include "PrivilegeObject.h"
 
+namespace Nfs {
+
 class CoterieRange;
 
 class Coterie : public PrivilegeObject
@@ -43,5 +45,7 @@ public:
 	Coterie			*next;
 	CoterieRange	*ranges;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_COTERIE_H__63A2B5C3_EA76_11D5_B8F6_00E0180AC49E__INCLUDED_)

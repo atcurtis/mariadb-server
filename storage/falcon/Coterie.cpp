@@ -22,6 +22,8 @@
 #include "CoterieRange.h"
 #include "Database.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -80,3 +82,5 @@ PrivObject Coterie::getPrivilegeType()
 {
 	return PrivCoterie;
 }
+
+} // namespace Nfs

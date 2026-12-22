@@ -27,6 +27,8 @@
 #include "TableAttachment.h"
 //#include "JString.h"	// Added by ClassView
 
+namespace Nfs {
+
 class Database;
 class Table;
 class SymbolManager;
@@ -46,5 +48,7 @@ public:
 	Database		*database;
 	SymbolManager	*symbols;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SEARCHWORDS_H__AB755BA0_DE48_427F_90C1_8DD6D9793F69__INCLUDED_)

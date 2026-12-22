@@ -26,6 +26,8 @@
 
 #include "Collation.h"
 
+namespace Nfs {
+
 class CollationCaseless : public Collation  
 {
 public:
@@ -42,5 +44,7 @@ public:
 
 	char	caseTable [256];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_COLLATIONCASELESS_H__1F63A288_9414_11D5_899A_CC4599000000__INCLUDED_)

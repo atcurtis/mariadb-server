@@ -21,6 +21,8 @@
 
 // Transaction States
 
+namespace Nfs {
+
 enum State {
 	Active,					// 0
 	Limbo,					// 1
@@ -84,5 +86,7 @@ public:
 private:
 	volatile INTERLOCK_TYPE useCount;
 };
+
+} // namespace Nfs
 
 #endif

@@ -25,6 +25,8 @@
 #include "Value.h"
 #include "SQLError.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -189,3 +191,5 @@ MemoryResultSetColumn* MemoryResultSet::getColumn(int index)
 
 	return (MemoryResultSetColumn*) column;
 }
+
+} // namespace Nfs

@@ -3,6 +3,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class Thread;
 class Database;
 class Record;
@@ -56,5 +58,7 @@ public:
 	Thread			*thread;
 	Database		*database;
 };
+
+} // namespace Nfs
 
 #endif

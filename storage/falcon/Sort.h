@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class SortRecord;
 class SortRun;
 class SortStream;
@@ -46,5 +48,7 @@ public:
 	SortRecord	*prior;
 	SortParameters	*parameters;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SORT_H__84FD1964_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

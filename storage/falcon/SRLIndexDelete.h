@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class IndexKey;
 
 class SRLIndexDelete : public SerialLogRecord  
@@ -44,5 +46,7 @@ public:
 	int			indexVersion;
 	const UCHAR	*data;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLINDEXDELETE_H__55E77064_3AC3_4192_AC6B_10931ABB99BC__INCLUDED_)

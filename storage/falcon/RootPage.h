@@ -26,6 +26,8 @@
 
 #include "Page.h"
 
+namespace Nfs {
+
 class RootPage : public Page  
 {
 public:
@@ -38,5 +40,7 @@ public:
 	short		level;			/*	0 = root; */
 	int32		pages [1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ROOTPAGE_H__6A019C28_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

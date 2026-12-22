@@ -25,6 +25,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Schema;
 class Database;
 class Transaction;
@@ -47,5 +49,7 @@ public:
 	void rename(const char *newSchema, const char* newName);
 	Sequence	*recreate(void);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SEQUENCE_H__52A2DA15_7937_11D4_98F0_0000C01D2301__INCLUDED_)

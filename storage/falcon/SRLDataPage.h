@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLDataPage : public SerialLogRecord  
 {
 public:
@@ -43,5 +45,7 @@ public:
 	int32	pageNumber;
 	int32	locatorPageNumber;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLDATAPAGE_H__3CABD399_4046_4A48_BD1B_157253D2D038__INCLUDED_)

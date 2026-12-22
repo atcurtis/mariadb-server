@@ -43,6 +43,8 @@
 #include "InfoTable.h"
 #include "Thread.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -598,3 +600,5 @@ void TableSpaceManager::openTableSpaces()
 			}
 		}
 }
+
+} // namespace Nfs

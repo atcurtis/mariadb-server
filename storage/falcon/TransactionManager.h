@@ -24,6 +24,8 @@
 #define QueueTracked Queue
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1
 
+namespace Nfs {
+
 class Transaction;
 class Database;
 class Connection;
@@ -66,5 +68,7 @@ public:
 	QueueTracked<Transaction>	activeTransactions;
 	Queue<Transaction>	committedTransactions;
 };
+
+} // namespace Nfs
 
 #endif

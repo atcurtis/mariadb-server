@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 OpSys::OpSys()
 {
 
@@ -63,3 +65,5 @@ void OpSys::logParameters()
 #endif
 #endif
 }
+
+} // namespace Nfs

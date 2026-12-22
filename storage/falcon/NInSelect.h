@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NSelect;
 class NInSelectBitmap;
 
@@ -45,5 +47,7 @@ public:
 	NNode		*expr;
 	NInSelectBitmap		*bitmap;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NINSELECT_H__BCE57031_AF8F_11D4_98F9_0000C01D2301__INCLUDED_)

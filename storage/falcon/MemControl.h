@@ -18,6 +18,8 @@
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
 
+namespace Nfs {
+
 class MemMgr;
 
 class MemControl
@@ -35,5 +37,7 @@ public:
 	void setMaxSize(uint64 size);
 	void setMaxSize(int mgrId, uint64 size);
 };
+
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1
 #endif

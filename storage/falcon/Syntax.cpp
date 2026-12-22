@@ -30,6 +30,8 @@
 #include "Log.h"
 
 #define NODE(id,name)	name,
+namespace Nfs {
+
 static const char		*nodeNames [] = {
 #include "nodes.h"
 };
@@ -477,3 +479,5 @@ uint64 Syntax::getUInt64(void)
 
 	return n;
 }
+
+} // namespace Nfs

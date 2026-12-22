@@ -25,6 +25,8 @@
 #include "Stack.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -127,3 +129,5 @@ void Sort::setDescending(int key)
 	parameters[key].direction = true;
 	//direction [key] = true;
 }
+
+} // namespace Nfs

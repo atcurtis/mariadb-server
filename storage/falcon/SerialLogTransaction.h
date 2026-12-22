@@ -26,6 +26,8 @@
 
 //#include "SerialLogAction.h"
 
+namespace Nfs {
+
 enum sltState {
 	sltUnknown,
 	sltPrepared,
@@ -89,5 +91,7 @@ public:
 	void savepointRolledBack(int savepointId);
 	bool isRolledBackSavepoint(int savepointId);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERIALLOGTRANSACTION_H__33E33BBC_8622_49DB_BD48_C6D51B5A1002__INCLUDED_)

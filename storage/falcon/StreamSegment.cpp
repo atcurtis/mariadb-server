@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 StreamSegment::StreamSegment(Stream *stream)
 {
 	setStream (stream);
@@ -102,3 +104,5 @@ char* StreamSegment::copy(void *target, int length)
 
 	return targ;
 }
+
+} // namespace Nfs

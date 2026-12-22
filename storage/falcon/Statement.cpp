@@ -77,6 +77,8 @@ const static char *specialString =
 "        g.abbreviation = ?";
 ***/
 
+namespace Nfs {
+
 static const char THIS_FILE[]=__FILE__;
 
 static const int AnalyzeCounts	= 1;
@@ -3019,3 +3021,5 @@ void Statement::dropTableSpace(Syntax* syntax)
 
 	tableSpaceManager->dropTableSpace(tableSpace);
 }
+
+} // namespace Nfs

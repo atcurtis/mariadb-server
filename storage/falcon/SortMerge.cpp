@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SortMerge::SortMerge(SortParameters *sortParameters, SortStream *strm1, SortStream *strm2)
 {
 	parameters = sortParameters;
@@ -74,3 +76,5 @@ void SortMerge::prepare()
 	record1 = stream1->fetch();
 	record2 = stream2->fetch();
 }
+
+} // namespace Nfs

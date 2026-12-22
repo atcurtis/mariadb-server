@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 class Stream;
 
 class StreamTransform : public Transform  
@@ -40,5 +42,7 @@ public:
 	Stream	*stream;
 	int		offset;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_STREAMTRANSFORM_H__5A925009_0E8B_4DEB_80B1_402D7FBCC58B__INCLUDED_)

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 enum ContextType {
    CtxInnerJoin,
    CtxOuterJoin,
@@ -69,5 +71,7 @@ public:
 	Sort		*sort;
 	ContextType	type;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_CONTEXT_H__02AD6A58_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

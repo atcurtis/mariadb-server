@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class IndexKey;
 
 class SRLIndexAdd : public SerialLogRecord  
@@ -45,5 +47,7 @@ public:
 	int			indexVersion;
 	const UCHAR	*data;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLINDEXADD_H__6741CFCF_98C4_4B0D_A0F4_C73D5A6CAA4E__INCLUDED_)

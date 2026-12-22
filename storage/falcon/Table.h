@@ -31,6 +31,8 @@
 #include "Index.h"
 #include "SparseArray.h"
 
+namespace Nfs {
+
 static const int PreInsert	= 1;
 static const int PostInsert = 2;
 static const int PreUpdate	= 4;
@@ -283,5 +285,7 @@ public:
 protected:
 	const char		*type;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TABLE_H__02AD6A42_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 enum BigOp {
 	bigAdd,
 	bigSubtract,
@@ -53,5 +55,7 @@ public:
     int		length;
 	char	*bytes;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BIGINTEGER_H__5DAC7F41_3038_11D5_9919_0000C01D2301__INCLUDED_)

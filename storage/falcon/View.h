@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class NNode;
 class Table;
 class CompiledStatement;
@@ -57,5 +59,7 @@ public:
 	NNode		*nodeList;
 	bool		distinct;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_VIEW_H__F5614381_EB03_11D3_98D6_0000C01D2301__INCLUDED_)

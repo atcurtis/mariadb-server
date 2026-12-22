@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Scheduled::Scheduled()
 {
 
@@ -38,3 +40,5 @@ void Scheduled::scheduled(void * arg)
 {
 
 }
+
+} // namespace Nfs

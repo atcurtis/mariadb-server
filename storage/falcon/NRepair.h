@@ -26,6 +26,8 @@
 
 #include "NDelete.h"
 
+namespace Nfs {
+
 class NRepair : public NDelete  
 {
 public:
@@ -34,5 +36,7 @@ public:
 	virtual ~NRepair();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NREPAIR_H__3F203DDE_56CB_484A_A451_7BDE06F95B53__INCLUDED_)

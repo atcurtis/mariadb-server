@@ -18,6 +18,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 static const uint DEFERRED_INDEX_FANOUT		= 32; // 4;
 static const uint DEFERRED_INDEX_HUNK_SIZE	= 32768;
 static const int DEFERRED_INDEX_MAX_LEVELS	= 16;
@@ -125,5 +127,7 @@ public:
 	uint64			virtualOffsetAtEnd;
 	SerialLogWindow	*window;
 };
+
+} // namespace Nfs
 
 #endif

@@ -21,6 +21,8 @@
 #include "Engine.h"
 #include "WString.h"
 
+namespace Nfs {
+
 static const WCHAR wcharNull [1] = { 0 };
 
 #ifdef _DEBUG
@@ -210,3 +212,5 @@ JString WString::getString(const WCHAR * name, int length)
 
 	return string;
 }
+
+} // namespace Nfs

@@ -17,6 +17,8 @@
 #include "Engine.h"
 #include "SRLSession.h"
 
+namespace Nfs {
+
 SRLSession::SRLSession(void)
 {
 }
@@ -59,3 +61,5 @@ void SRLSession::pass2(void)
 void SRLSession::redo(void)
 {
 }
+
+} // namespace Nfs

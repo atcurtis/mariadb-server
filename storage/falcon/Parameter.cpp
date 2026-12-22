@@ -26,6 +26,8 @@
 #include "Parameter.h"
 #include "JString.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -81,3 +83,5 @@ bool Parameter::isNamed(const WCString *parameter)
 
 	return true;
 }
+
+} // namespace Nfs

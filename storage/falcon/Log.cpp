@@ -39,6 +39,8 @@
 #include <pthread.h>
 #endif
 
+namespace Nfs {
+
 #ifdef _WIN32
 #define ENTER_CRITICAL_SECTION	EnterCriticalSection (&criticalSection)
 #define LEAVE_CRITICAL_SECTION	LeaveCriticalSection (&criticalSection)
@@ -385,3 +387,5 @@ bool Log::isActive(int mask)
 {
 	return (mask & activeMask) != 0;
 }
+
+} // namespace Nfs

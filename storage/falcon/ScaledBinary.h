@@ -16,6 +16,8 @@
 #ifndef _SCALED_BINARY_H_
 #define _SCALED_BINARY_H_
 
+namespace Nfs {
+
 class BigInt;
 
 class ScaledBinary
@@ -39,5 +41,7 @@ public:
 	static void		putBinaryDecimal(int64 number, char* ptr, int precision, int scale);
 	static int64	scaleInt64(int64 number, int delta);
 };
+
+} // namespace Nfs
 
 #endif

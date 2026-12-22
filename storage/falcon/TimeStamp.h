@@ -29,6 +29,8 @@
 
 #include "DateTime.h"
 
+namespace Nfs {
+
 class TimeStamp : public DateTime
 {
 public:
@@ -42,5 +44,7 @@ public:
 protected:
 	int32	nanos;					// nano seconds
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TIMESTAMP_H__35227BA2_2C14_11D4_98E0_0000C01D2301__INCLUDED_)

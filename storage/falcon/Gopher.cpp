@@ -22,6 +22,8 @@
 #include "SerialLogTransaction.h"
 #include "Database.h"
 
+namespace Nfs {
+
 Gopher::Gopher(SerialLog *serialLog)
 {
 	log = serialLog;
@@ -157,3 +159,5 @@ void Gopher::wakeup(void)
 	if (workerThread)
 		workerThread->wake();
 }
+
+} // namespace Nfs

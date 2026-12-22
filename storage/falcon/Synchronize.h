@@ -32,6 +32,8 @@
 
 //#define SYNCHRONIZE_FREEZE
 
+namespace Nfs {
+
 #ifdef SYNCHRONIZE_FREEZE
 #define DEBUG_FREEZE	if (synchronizeFreeze) Synchronize::freeze();
 extern INTERLOCK_TYPE synchronizeFreeze;
@@ -78,5 +80,7 @@ public:
 	static void freeze(void);
 	static void freezeSystem(void);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SYNCHRONIZE_H__9E13C6D8_1F3E_11D3_AB74_0000C01D2301__INCLUDED_)

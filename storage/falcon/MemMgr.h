@@ -28,6 +28,8 @@
 #  endif // MEM_DEBUG
 #endif // _DEBUG
 
+namespace Nfs {
+
 void  MemMgrLogDump(void);
 
 static const int defaultRounding = 8;
@@ -94,15 +96,21 @@ public:
 	size_t			length;
 	MemBigHeader	blocks;
 };
+
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1
 
 #if PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION == 0
 #include "atomicfast.h"
+namespace Nfs {
 void *MemMgrV0Allocate(void *Pool, size_t Size, size_t *Received);
 size_t MemMgrV0Release(void *Pool, const void * releaseMemAddr);
 size_t MemMgrV0GetSize(void const* sizeMemAddr);
 class InfoTable;
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 0
+
+namespace Nfs {
 
 class MemMgr
 {
@@ -207,4 +215,6 @@ public:
 #endif // PERFORMANCE_TREE_MEMORY_ALLOCATOR_STATS > 0
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1
 };
+
+} // namespace Nfs
 #endif // _MEMMGR_H_

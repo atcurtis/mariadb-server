@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 enum FormatType {
 	fmtString,
 	fmtNumber,
@@ -71,5 +73,7 @@ private:
 protected:
 	char nextDigit();
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_EDITSTRING_H__6A819565_75F7_11D3_AB7C_0000C01D2301__INCLUDED_)

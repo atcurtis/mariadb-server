@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 NStat::NStat(CompiledStatement *statement, NType typ, Syntax *syntax) : NNode (statement, typ, 1)
 {
 	Syntax *expr = syntax->getChild (1);
@@ -149,3 +151,5 @@ const char* NStat::getName()
 			return "";
 		}
 }
+
+} // namespace Nfs

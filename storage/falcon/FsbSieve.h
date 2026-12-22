@@ -27,6 +27,8 @@
 #include <stdio.h>
 #include "Fsb.h"
 
+namespace Nfs {
+
 class FsbSieve : public Fsb  
 {
 public:
@@ -41,5 +43,7 @@ public:
 	NNode	*boolean;
 	Fsb		*stream;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBSIEVE_H__02AD6A62_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

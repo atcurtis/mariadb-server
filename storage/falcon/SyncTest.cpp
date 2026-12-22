@@ -29,6 +29,8 @@
 #include <pthread.h>
 #endif // _PTHREADS
 
+namespace Nfs {
+
 typedef struct _call_param_s {
 	SyncTest *thisThread;
 	int SharedOrExclusive;
@@ -369,3 +371,5 @@ JString SyncTest::format(long num)
 		
 	return JString(p);
 }
+
+} // namespace Nfs

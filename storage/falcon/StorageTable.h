@@ -21,6 +21,8 @@
 #include "IndexKey.h"
 #include "SQLException.h"
 
+namespace Nfs {
+
 static const int UpperBound	= 1;
 static const int LowerBound = 2;
 
@@ -151,5 +153,7 @@ public:
 	bool				recordLocked;
 	bool				indexesLocked;
 };
+
+} // namespace Nfs
 
 #endif

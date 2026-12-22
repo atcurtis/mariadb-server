@@ -24,6 +24,8 @@
 #include "Cache.h"
 #include "SerialLog.h"
 
+namespace Nfs {
+
 DatabaseBackup::DatabaseBackup(Dbb *dbb) : DatabaseCopy(dbb)
 {
 }
@@ -36,3 +38,5 @@ const char* DatabaseBackup::getFileName(void)
 {
 	return "MySQL Backup";
 }
+
+} // namespace Nfs

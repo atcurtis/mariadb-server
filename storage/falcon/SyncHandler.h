@@ -36,6 +36,8 @@
 		for (_itemType _item; (_item = _hashBuckets[_slot]);)
 
 
+namespace Nfs {
+
 static const int syncObjHashSize = 101;
 static const int locationHashSize = 503;
 static const int threadHashSize = 100;
@@ -156,5 +158,7 @@ private:
 #endif
 
 };
+
+} // namespace Nfs
 
 #endif

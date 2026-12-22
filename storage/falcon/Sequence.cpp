@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Sequence::Sequence(Database *db, const char *sequenceSchema, const char *sequenceName, int sequenceId)
 {
 	schemaName = sequenceSchema;
@@ -66,3 +68,5 @@ Sequence* Sequence::recreate(void)
 	id = 0;
 	return database->sequenceManager->recreateSequence(this);
 }
+
+} // namespace Nfs

@@ -26,6 +26,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class Repository;
 class Dbb;
 class Database;
@@ -81,5 +83,7 @@ public:
 	bool				isOpen;
 	bool				isWritable;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_REPOSITORYVOLUME_H__E8CCDC9E_C665_44DE_AADA_3EC20EAB366D__INCLUDED_)

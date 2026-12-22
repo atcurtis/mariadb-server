@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLVersion::SRLVersion()
 {
 
@@ -41,3 +43,4 @@ void SRLVersion::read()
 	//control->setVersion(version);
 }
 
+} // namespace Nfs

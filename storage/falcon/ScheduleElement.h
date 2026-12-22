@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class ScheduleElement  
 {
 public:
@@ -34,5 +36,7 @@ public:
 	int		to;
 	ScheduleElement	*next;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCHEDULEELEMENT_H__9E13C6D6_1F3E_11D3_AB74_0000C01D2301__INCLUDED_)

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class SearchHit  
 {
 public:
@@ -40,5 +42,7 @@ public:
 	int32		hits;
 	int32		wordScore;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SEARCHHIT_H__84FD197D_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

@@ -18,6 +18,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class SerialLog;
 class Thread;
 
@@ -42,5 +44,7 @@ public:
 	Gopher		*next;
 	bool		active;
 };
+
+} // namespace Nfs
 
 #endif

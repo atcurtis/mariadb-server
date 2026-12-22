@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLCheckpoint::SRLCheckpoint()
 {
 
@@ -67,3 +69,5 @@ void SRLCheckpoint::print()
 {
 	logPrint("Checkpoint block " I64FORMAT "\n", blockNumber);
 }
+
+} // namespace Nfs

@@ -19,6 +19,8 @@
 #include "Collation.h"
 #include "JString.h"
 
+namespace Nfs {
+
 class CollationManager;
 
 class CollationUnknown : public Collation
@@ -41,5 +43,7 @@ public:
 
 	void				getCollation(void);
 };
+
+} // namespace Nfs
 
 #endif

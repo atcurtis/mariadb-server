@@ -27,6 +27,8 @@
 #include "SQLException.h"
 #include "JString.h"
 
+namespace Nfs {
+
 class Stream;
 
 class SQLError : public SQLException
@@ -55,5 +57,7 @@ public:
 private:
 	void error (int sqlcode, const char *string);
     };
+
+} // namespace Nfs
 
 #endif

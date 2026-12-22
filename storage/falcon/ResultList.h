@@ -26,6 +26,8 @@
 
 #include "SearchHit.h"
 
+namespace Nfs {
+
 class Database;
 class ResultSet;
 class PreparedStatement;
@@ -70,5 +72,7 @@ public:
 //protected:			// allocated on stack, so destructor must be accessible	
 	virtual ~ResultList();
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RESULTLIST_H__84FD1977_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

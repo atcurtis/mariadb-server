@@ -26,6 +26,8 @@
 #include "Transaction.h"
 #include "TransactionManager.h"
 
+namespace Nfs {
+
 RecordScavenge::RecordScavenge(Database *db, uint64 generation, bool forceScavenge)
 								: database(db), baseGeneration(generation), forced(forceScavenge)
 {
@@ -361,3 +363,5 @@ void RecordScavenge::print(void)
 		"  Results; Active memory after Retiring Records=" I64FORMAT "\n", 
 		scavengeCycle, retiredActiveMemory );
 }
+
+} // namespace Nfs

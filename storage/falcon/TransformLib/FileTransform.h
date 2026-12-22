@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 class FileTransform : public Transform  
 {
 public:
@@ -43,5 +45,7 @@ public:
 	int64	length;
 	int64	offset;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FILETRANSFORM_H__E1A30038_4034_4962_8E68_207ECC113D74__INCLUDED_)

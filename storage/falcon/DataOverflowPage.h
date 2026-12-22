@@ -28,6 +28,8 @@
 
 #include "Page.h"
 
+namespace Nfs {
+
 class DataOverflowPage : public Page  
 {
 public:
@@ -38,5 +40,7 @@ public:
 	short		length;
 	short		section;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DATAOVERFLOWPAGE_H__84FD196B_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

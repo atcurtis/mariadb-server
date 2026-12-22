@@ -40,6 +40,8 @@
 #include <crtdbg.h>
 #endif
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -102,3 +104,5 @@ void Error::notYetImplemented(const char *fileName, int line)
 
 	throw SQLEXCEPTION (FEATURE_NOT_YET_IMPLEMENTED, "feature not yet implemented at line %d in file %s\n", line, fileName);
 }
+
+} // namespace Nfs

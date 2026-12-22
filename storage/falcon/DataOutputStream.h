@@ -27,6 +27,8 @@
 #include "Stream.h"
 #include "WString.h"
 
+namespace Nfs {
+
 struct JavaName;
 
 class DataOutputStream : public Stream  
@@ -42,5 +44,7 @@ public:
 	virtual ~DataOutputStream();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DATAOUTPUTSTREAM_H__E4CF0405_0ECC_11D3_AB71_0000C01D2301__INCLUDED_)

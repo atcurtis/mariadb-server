@@ -36,6 +36,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 IndexNode::IndexNode()
 {
 
@@ -177,3 +179,5 @@ Btn* IndexNode::parseNode(Btn* indexNode, void* endBucket)
 		
 	return parseNode(indexNode);
 }
+
+} // namespace Nfs

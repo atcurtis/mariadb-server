@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLFreePage::SRLFreePage()
 {
 
@@ -91,3 +93,5 @@ void SRLFreePage::commit(void)
 	if (pageNumber == log->tracePage)
 		print();
 }
+
+} // namespace Nfs

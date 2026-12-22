@@ -34,6 +34,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Mutex::Mutex(const char* desc)
 {
 #ifdef _WIN32
@@ -136,3 +138,5 @@ void Mutex::lock(Sync* sync, LockType type, int timeout)
 void Mutex::findLocks(LinkedList& threads, LinkedList& syncObjects)
 {
 }
+
+} // namespace Nfs

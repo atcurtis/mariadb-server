@@ -27,6 +27,8 @@
 #include "PreparedStatement.h"
 
 
+namespace Nfs {
+
 class PStatement  
 {
 public:
@@ -43,5 +45,7 @@ public:
 
 	PreparedStatement	*statement;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PSTATEMENT_H__BE6A5E81_18DB_474D_B2FD_AC4A9AE7202F__INCLUDED_)

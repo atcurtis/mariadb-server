@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 DataOutputStream::DataOutputStream()
 {
 
@@ -87,3 +89,5 @@ void DataOutputStream::writeUTF(const char * string)
 	writeShort ((short) strlen (string));
 	putSegment (string);
 }
+
+} // namespace Nfs

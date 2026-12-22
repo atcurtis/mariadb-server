@@ -26,6 +26,8 @@
 
 #include "InversionFilter.h"
 
+namespace Nfs {
+
 class FilterDifferences : public InversionFilter  
 {
 public:
@@ -38,5 +40,7 @@ public:
 	InversionFilter	*staying;
 	InversionWord	*nextWord;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FilterDifferences_H__EB3207E4_D03A_11D4_98FF_0000C01D2301__INCLUDED_)

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 #ifdef _WIN32
 typedef __int64		INT64;
 #else
@@ -35,7 +37,9 @@ typedef long long	INT64;
 typedef unsigned char	UCHAR;
 #endif
 
+} // namespace Nfs
 #include "BigInt.h"
+namespace Nfs {
 
 #define BYTES_POS(n)   ((n == 0) ? 0 : \
 						(n < (1<<7)) ? 1 : \
@@ -395,5 +399,7 @@ public:
 
 public:
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ENCODEDDATASTREAM_H__D9311EE4_7097_4A61_932B_BCC85076722C__INCLUDED_)

@@ -50,6 +50,8 @@
 #define BASE_DATE				719469			// for Jan 1, 1970
 #define WEEKDAY					4
 
+namespace Nfs {
+
 const char *months [] = {
     "January",
 	"February",
@@ -1305,3 +1307,5 @@ bool DateTime::checkDayLightSavings(tm *time, const TimeZone *timeZone)
 
 	return ret;
 }
+
+} // namespace Nfs

@@ -24,6 +24,8 @@
 #include "Cache.h"
 #include "SerialLog.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -144,3 +146,5 @@ void DatabaseClone::clone(void)
 		}
 
 }
+
+} // namespace Nfs

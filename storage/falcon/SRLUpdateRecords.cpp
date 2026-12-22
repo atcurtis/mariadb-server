@@ -30,6 +30,8 @@
 #include "Format.h"
 #include "SQLError.h"
 
+namespace Nfs {
+
 SRLUpdateRecords::SRLUpdateRecords(void)
 {
 }
@@ -448,3 +450,5 @@ void SRLUpdateRecords::print(void)
 		p += length;
 		}
 }
+
+} // namespace Nfs

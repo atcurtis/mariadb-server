@@ -41,6 +41,8 @@
 #include "SynchronizationObject.h"
 
 
+namespace Nfs {
+
 class Threads;
 class Sync;
 class SyncObject;
@@ -140,5 +142,7 @@ protected:
 
 	volatile INTERLOCK_TYPE		useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_THREAD_H__84FD1988_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

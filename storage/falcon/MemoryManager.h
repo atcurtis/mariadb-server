@@ -41,7 +41,10 @@
 #define _MFC_OVERRIDES_NEW
 
 // forward definition
+namespace Nfs {
+class InfoTable;
 class MemMgr;
+} // namespace Nfs
 #ifdef POSSIBLE
 class MemControl;
 struct MemObject;
@@ -108,6 +111,8 @@ struct MemObject;
 #endif
 #endif // POSSIBLE
 
+namespace Nfs {
+
 enum MemMgrWhat {
 	MemMgrSystemSummary,
 	MemMgrSystemDetail,
@@ -119,6 +124,9 @@ enum MemMgrWhat {
 extern class MemMgr generalMemoryPool;
 extern class MemMgr recordMetaDataMemoryPool;
 extern class MemMgr recordDataMemoryPool;
+
+} // namespace Nfs
+
 #define AGE_GROUPS 128
 #define RETIRE_AGE_GROUPS (AGE_GROUPS * 2)
 
@@ -128,33 +136,36 @@ extern class MemMgr recordDataMemoryPool;
 // public functions
 #ifdef MEM_DEBUG
 /////////////////////////// DEBUG VERSIONS HAVE LINE and FILE
+namespace Nfs {
 extern void*  MemMgrPoolAllocate(MemMgr *pool, size_t s, const char *file, int line);
 extern void   MemMgrPoolRelease (MemMgr *pool, void *address, const char *file, int line);
+} // namespace Nfs
 // new operators that do NOT know their memory pool (general pool)
 WINSTATIC ALWAYS_INLINE void* operator new(size_t _size) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(&generalMemoryPool, _size, __FILE__ , __LINE__); }
+	{ return Nfs::MemMgrPoolAllocate(&Nfs::generalMemoryPool, _size, __FILE__ , __LINE__); }
 
 WINSTATIC ALWAYS_INLINE void* operator new(size_t _size, const int  &_ignore) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(&generalMemoryPool, _size, __FILE__ , __LINE__); }
+	{ return Nfs::MemMgrPoolAllocate(&Nfs::generalMemoryPool, _size, __FILE__ , __LINE__); }
 
 WINSTATIC ALWAYS_INLINE void* operator new[](size_t _size) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(&generalMemoryPool, _size, __FILE__ , __LINE__); }
+	{ return Nfs::MemMgrPoolAllocate(&Nfs::generalMemoryPool, _size, __FILE__ , __LINE__); }
 
 // new operators that KNOW their memory pool "placement new"
-WINSTATIC ALWAYS_INLINE void* operator new(size_t _size, MemMgr *_pool) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(_pool, _size, __FILE__ , __LINE__); }
+WINSTATIC ALWAYS_INLINE void* operator new(size_t _size, Nfs::MemMgr *_pool) THROWS_BAD_ALLOC
+	{ return Nfs::MemMgrPoolAllocate(_pool, _size, __FILE__ , __LINE__); }
 
-WINSTATIC ALWAYS_INLINE void* operator new[](size_t _size, MemMgr *_pool) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(_pool, _size, __FILE__ , __LINE__); }
+WINSTATIC ALWAYS_INLINE void* operator new[](size_t _size, Nfs::MemMgr *_pool) THROWS_BAD_ALLOC
+	{ return Nfs::MemMgrPoolAllocate(_pool, _size, __FILE__ , __LINE__); }
 
 // delete operators that do NOT know their memory pool (general pool)
 WINSTATIC ALWAYS_INLINE void operator delete(void *object) THROWS_NOTHING
-	{ MemMgrPoolRelease(&generalMemoryPool, object, __FILE__ , __LINE__); }
+	{ Nfs::MemMgrPoolRelease(&Nfs::generalMemoryPool, object, __FILE__ , __LINE__); }
 	
 WINSTATIC ALWAYS_INLINE void operator delete[](void *object) THROWS_NOTHING
-	{ MemMgrPoolRelease(&generalMemoryPool, object, __FILE__ , __LINE__); }
+	{ Nfs::MemMgrPoolRelease(&Nfs::generalMemoryPool, object, __FILE__ , __LINE__); }
 
 // delete operators that KNOW their memory pool "placement delete"
+namespace Nfs {
 template<class T> void MemMgrDestory(T* _obj, MemMgr *_pool)
 {
 	if (_obj) {
@@ -162,39 +173,43 @@ template<class T> void MemMgrDestory(T* _obj, MemMgr *_pool)
 		MemMgrPoolRelease(_pool, _obj, __FILE__ , __LINE__);
 	}
 }
+} // namespace Nfs
 
-#define RECORD_DATA_POOL_NEW(_size)	MemMgrPoolAllocate(&recordDataMemoryPool, _size, __FILE__ , __LINE__)
-#define RECORD_DATA_POOL_DELETE(_address)	MemMgrPoolRelease(&recordDataMemoryPool, _address, __FILE__ , __LINE__)
+#define RECORD_DATA_POOL_NEW(_size)	Nfs::MemMgrPoolAllocate(&Nfs::recordDataMemoryPool, _size, __FILE__ , __LINE__)
+#define RECORD_DATA_POOL_DELETE(_address)	Nfs::MemMgrPoolRelease(&Nfs::recordDataMemoryPool, _address, __FILE__ , __LINE__)
 #else // MEM_DEBUG
 
 /////////////////////////// NON-DEBUG VERSIONS ARE FASTER
+namespace Nfs {
 extern void*  MemMgrPoolAllocate(MemMgr *pool, size_t s);
 extern void   MemMgrPoolRelease (MemMgr *pool, void *address);
+} // namespace Nfs
 // new operators that do NOT know their memory pool (general pool)
 WINSTATIC ALWAYS_INLINE void* operator new(size_t _size) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(&generalMemoryPool, _size); }
+	{ return Nfs::MemMgrPoolAllocate(&Nfs::generalMemoryPool, _size); }
 
 WINSTATIC ALWAYS_INLINE void* operator new(size_t _size, const int  &_ignore) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(&generalMemoryPool, _size); }
+	{ return Nfs::MemMgrPoolAllocate(&Nfs::generalMemoryPool, _size); }
 
 WINSTATIC ALWAYS_INLINE void* operator new[](size_t _size) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(&generalMemoryPool, _size); }
+	{ return Nfs::MemMgrPoolAllocate(&Nfs::generalMemoryPool, _size); }
 
 // new operators that KNOW their memory pool "placement new"
-WINSTATIC ALWAYS_INLINE void* operator new(size_t _size, MemMgr *_pool) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(_pool, _size); }
+WINSTATIC ALWAYS_INLINE void* operator new(size_t _size, Nfs::MemMgr *_pool) THROWS_BAD_ALLOC
+	{ return Nfs::MemMgrPoolAllocate(_pool, _size); }
 
-WINSTATIC ALWAYS_INLINE void* operator new[](size_t _size, MemMgr *_pool) THROWS_BAD_ALLOC
-	{ return MemMgrPoolAllocate(_pool, _size); }
+WINSTATIC ALWAYS_INLINE void* operator new[](size_t _size, Nfs::MemMgr *_pool) THROWS_BAD_ALLOC
+	{ return Nfs::MemMgrPoolAllocate(_pool, _size); }
 
 // delete operators that do NOT know their memory pool (general pool)
 WINSTATIC ALWAYS_INLINE void operator delete(void *object) THROWS_NOTHING
-	{ MemMgrPoolRelease(&generalMemoryPool, object); }
+	{ Nfs::MemMgrPoolRelease(&Nfs::generalMemoryPool, object); }
 	
 WINSTATIC ALWAYS_INLINE void operator delete[](void *object) THROWS_NOTHING
-	{ MemMgrPoolRelease(&generalMemoryPool, object); }
+	{ Nfs::MemMgrPoolRelease(&Nfs::generalMemoryPool, object); }
 
 // delete operators that KNOW their memory pool "placement delete"
+namespace Nfs {
 template<class T> void MemMgrDestory(T* _obj, MemMgr *_pool)
 {
 	if (_obj) {
@@ -202,28 +217,31 @@ template<class T> void MemMgrDestory(T* _obj, MemMgr *_pool)
 		MemMgrPoolRelease(_pool, _obj);
 	}
 }
+} // namespace Nfs
 
-#define RECORD_DATA_POOL_NEW(_size)	MemMgrPoolAllocate(&recordDataMemoryPool, _size)
-#define RECORD_DATA_POOL_DELETE(_address)	MemMgrPoolRelease(&recordDataMemoryPool, _address)
+#define RECORD_DATA_POOL_NEW(_size)	Nfs::MemMgrPoolAllocate(&Nfs::recordDataMemoryPool, _size)
+#define RECORD_DATA_POOL_DELETE(_address)	Nfs::MemMgrPoolRelease(&Nfs::recordDataMemoryPool, _address)
 #endif // MEM_DEBUG
 
+namespace Nfs {
 extern void   MemMgrAnalyze(MemMgrWhat what, InfoTable *infoTable);
 extern void   MemMgrSetMaxRecordMember (long long size);
 extern uint64 MemMgrGetRecordDataPoolSize(void);
+} // namespace Nfs
 
 // implement the macros that do all the magic
 // NEW is used to add file/line if we are debugging memory
 #define NEW new
 
 // "placement" macros
-#define RECORD_POOL_NEW new(&recordMetaDataMemoryPool)
-#define RECORD_POOL_DELETE(_obj) MemMgrDestory(_obj, &recordMetaDataMemoryPool)
+#define RECORD_POOL_NEW new(&Nfs::recordMetaDataMemoryPool)
+#define RECORD_POOL_DELETE(_obj) Nfs::MemMgrDestory(_obj, &Nfs::recordMetaDataMemoryPool)
 
-#define RECORD_VERSION_POOL_NEW new(&recordMetaDataMemoryPool)
-#define RECORD_VERSION_POOL_DELETE(_obj) MemMgrDestory(_obj, &recordMetaDataMemoryPool)
+#define RECORD_VERSION_POOL_NEW new(&Nfs::recordMetaDataMemoryPool)
+#define RECORD_VERSION_POOL_DELETE(_obj) Nfs::MemMgrDestory(_obj, &Nfs::recordMetaDataMemoryPool)
 
-//#define RECORD_DATA_POOL_NEW new(&recordDataMemoryPool)
-//#define RECORD_DATA_POOL_DELETE(_obj) MemMgrDestory(_obj, &recordDataMemoryPool)
+//#define RECORD_DATA_POOL_NEW new(&Nfs::recordDataMemoryPool)
+//#define RECORD_DATA_POOL_DELETE(_obj) Nfs::MemMgrDestory(_obj, &Nfs::recordDataMemoryPool)
 
 /////////////////////////////////////////////////////////////////////
 ///////  VERSION 0 --- STANDARD SYSTEM ALLOCATOR
@@ -234,7 +252,9 @@ extern uint64 MemMgrGetRecordDataPoolSize(void);
 #  include <stdlib.h>
 
 // public variables/objects
+namespace Nfs {
 extern int recordDataMemoryPoolAgeShift;
+} // namespace Nfs
 
 // NO-OP functions
 #  define MemMgrLogDump() {}
@@ -243,8 +263,8 @@ extern int recordDataMemoryPoolAgeShift;
 #  define RECORD_POOL_CHECK_SCAVENGE {}
 #  define RECORD_VERSION_POOL_CHECK_SCAVENGE {}
 #  define RECORD_DATA_POOL_CHECK_SCAVENGE(_db) { \
-	if (recordDataMemoryPoolAgeShift) { \
-		recordDataMemoryPoolAgeShift = 0; \
+	if (Nfs::recordDataMemoryPoolAgeShift) { \
+		Nfs::recordDataMemoryPoolAgeShift = 0; \
 		_db->increaseDBGeneration(); \
 	} \
 }
@@ -257,8 +277,10 @@ extern int recordDataMemoryPoolAgeShift;
 //#warning performance tree: falcon internal memory manager
 
 #  define MEM_BIG_HEADER_BYTES (sizeof(MemBigHeader))
+namespace Nfs {
 extern uint64 recordPoolAllocCount;
 struct MemObject;
+} // namespace Nfs
 
 #  define RECORD_POOL_CHECK_SCAVENGE {}
 #  define RECORD_VERSION_POOL_CHECK_SCAVENGE {}
@@ -268,6 +290,8 @@ struct MemObject;
 			_db->increaseDBGeneration(); \
 			_db->scavengerThreadWakeup(false);
 			} \
+
+namespace Nfs {
 
 // Memory pool identifiers
 static const int MemMgrPoolDefault		 = 1;
@@ -290,6 +314,8 @@ extern MemControl* MemMgrGetControl (int id);
 extern MemObject* MemMgrFindPriorBlock (void *block);
 
 extern void MemMgrValidate ();
+
+} // namespace Nfs
 
 #  else // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION 1
 #error performance tree: no memory manager chosen

@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLSequencePage : public SerialLogRecord
 {
 public:
@@ -33,5 +35,7 @@ public:
 	int32	pageNumber;
 	virtual void print(void);
 };
+
+} // namespace Nfs
 
 #endif

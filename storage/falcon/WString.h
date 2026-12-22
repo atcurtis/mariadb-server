@@ -24,8 +24,12 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 #ifdef _WIN32
+} // namespace Nfs
 #include <wchar.h>
+namespace Nfs {
 typedef wchar_t			WCHAR;
 #else
 typedef unsigned short WCHAR;
@@ -57,5 +61,7 @@ public:
 
 	WCHAR	*string;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_WSTRING_H__D4F96B36_CF3E_11D2_AB65_0000C01D2301__INCLUDED_)

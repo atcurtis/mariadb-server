@@ -27,6 +27,8 @@
 #include "SyncObject.h"
 #include "SparseArray.h"
 
+namespace Nfs {
+
 class Dbb;
 class Bdb;
 class DataPage;
@@ -103,5 +105,7 @@ public:
 	short			level;
 	SparseArray<int,100>	sectionPages;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SECTION_H__6A019C25_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

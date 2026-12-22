@@ -29,6 +29,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLDelete::SRLDelete()
 {
 
@@ -89,3 +91,5 @@ void SRLDelete::commit()
 	sync.lock(Shared);
 	redo();
 }
+
+} // namespace Nfs

@@ -46,6 +46,8 @@
 
 #define HASH(address,size)				(int)(((UIPTR) address >> 2) % size)
 
+namespace Nfs {
+
 struct StorageSavepoint {
 	StorageSavepoint*	next;
 	StorageConnection*	storageConnection;
@@ -1160,3 +1162,5 @@ const char* StorageHandler::normalizeName(const char* name, int bufferSize, char
 
 	return buffer;
 }
+
+} // namespace Nfs

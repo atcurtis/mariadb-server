@@ -34,6 +34,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Validation::Validation(Dbb *db, int validationOptions)
 {
 	dbb = db;
@@ -168,3 +170,5 @@ bool Validation::minutia()
 {
 	return (options & validateMinutia) != 0;
 }
+
+} // namespace Nfs

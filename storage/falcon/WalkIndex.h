@@ -20,6 +20,8 @@
 #include "IndexKey.h"
 #include "IndexNode.h"
 
+namespace Nfs {
+
 class Record;
 class Btn;
 
@@ -42,5 +44,7 @@ public:
 	Btn			*endNodes;
 	int32		nextPage;
 };
+
+} // namespace Nfs
 
 #endif

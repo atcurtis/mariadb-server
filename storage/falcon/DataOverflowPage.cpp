@@ -20,6 +20,8 @@
 #include "Engine.h"
 #include "DataOverflowPage.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -49,3 +51,5 @@ void DataOverflowPage::backup(EncodedDataStream* stream)
 void DataOverflowPage::restore(EncodedDataStream* stream)
 {
 }
+
+} // namespace Nfs

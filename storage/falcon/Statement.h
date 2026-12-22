@@ -28,6 +28,8 @@
 #include "Values.h"
 #include "SyncObject.h"
 
+namespace Nfs {
+
 struct StatementStats {
 	int	indexHits;
 	int	indexFetches;
@@ -68,7 +70,6 @@ class Row;
 enum SyntaxType;
 struct FieldType;
 
-START_NAMESPACE
 
 class Statement
 {
@@ -219,7 +220,8 @@ public:
 	void dropTableSpace(Syntax* syntax);
 };
 
-END_NAMESPACE
+
+} // namespace Nfs
 
 #endif // !defined(AFX_STATEMENT_H__02AD6A41_A433_11D2_AB5B_0000C01D2301__INCLUDED_)
 

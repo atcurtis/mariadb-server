@@ -59,6 +59,8 @@
 #define DEBUG_RECORD_LOCKS       1 << 14
 #define DEBUG_ALL               -1
 
+namespace Nfs {
+
 static const int FillLevels = 5;
 
 struct SectionAnalysis 
@@ -233,5 +235,7 @@ public:
 	JString		logRoot;
 	SparseArray<int32, 100>	sequencePages;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DBB_H__6A019C20_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

@@ -56,6 +56,8 @@
 #define ACCOUNT				"mysql"
 #define PASSWORD			"mysql"
 
+namespace Nfs {
+
 static Threads			*threads;
 static Configuration	*configuration;
 
@@ -1355,3 +1357,5 @@ void StorageDatabase::getTableSpaceFilesInfo(InfoTable* infoTable)
 	if (masterConnection && masterConnection->database)
 		masterConnection->database->getTableSpaceFilesInfo(infoTable);
 }
+
+} // namespace Nfs

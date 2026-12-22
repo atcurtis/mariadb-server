@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLCreateIndex::SRLCreateIndex()
 {
 
@@ -99,3 +101,5 @@ void SRLCreateIndex::print()
 void SRLCreateIndex::commit(void)
 {
 }
+
+} // namespace Nfs

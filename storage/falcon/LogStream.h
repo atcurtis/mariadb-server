@@ -26,6 +26,8 @@
 
 #include "Stream.h"
 
+namespace Nfs {
+
 class LogStream : public Stream  
 {
 public:
@@ -35,5 +37,7 @@ public:
 	virtual ~LogStream();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_LOGSTREAM_H__7C17F6FD_E456_4465_A94A_91702DFC1C3B__INCLUDED_)

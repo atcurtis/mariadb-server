@@ -26,6 +26,8 @@
 
 #include "FsbJoin.h"
 
+namespace Nfs {
+
 class CompiledStatement;
 
 class FsbUnion : public FsbJoin 
@@ -38,5 +40,7 @@ public:
 	virtual ~FsbUnion();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBUNION_H__8416D511_0540_11D6_B8F7_00E0180AC49E__INCLUDED_)

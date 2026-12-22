@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLRollback : public SerialLogRecord  
 {
 public:
@@ -38,5 +40,7 @@ public:
 	virtual ~SRLRollback();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLROLLBACK_H__C6C3F75B_8A2E_4CC0_81FC_689692EBB6BA__INCLUDED_)

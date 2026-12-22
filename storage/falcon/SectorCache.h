@@ -18,6 +18,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 static const int SECTOR_BUFFER_SIZE		= 65536;
 static const int SECTOR_HASH_SIZE		= 1024;
 
@@ -43,5 +45,7 @@ public:
 	int				pagesPerSector;
 	void writePage(Bdb* bdb);
 };
+
+} // namespace Nfs
 
 #endif

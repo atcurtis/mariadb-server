@@ -24,6 +24,8 @@
 #include "Value.h"
 #include "Transaction.h"
 
+namespace Nfs {
+
 static const UCHAR lengthShifts[] = { 0, 8, 16, 24, 32, 40, 48, 56 };
 
 //////////////////////////////////////////////////////////////////////
@@ -69,3 +71,4 @@ void EncodedRecord::encodeBinaryBlob(Value *value)
 	***/
 }
 
+} // namespace Nfs

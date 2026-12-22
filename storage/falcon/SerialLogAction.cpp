@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SerialLogAction::SerialLogAction(SerialLog *serialLog)
 {
 	log = serialLog;
@@ -53,3 +55,4 @@ uint64 SerialLogAction::getBlockNumber()
 	return 0;
 }
 
+} // namespace Nfs

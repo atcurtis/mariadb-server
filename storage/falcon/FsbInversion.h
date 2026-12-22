@@ -27,6 +27,8 @@
 #include <stdio.h>
 #include "Fsb.h"
 
+namespace Nfs {
+
 class Table;
 class Bitmap;
 
@@ -46,5 +48,7 @@ public:
 	NNode	*inversion;
 	Row		*row;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBINVERSION_H__02AD6A60_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

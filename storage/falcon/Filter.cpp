@@ -22,6 +22,8 @@
 #include "InversionPage.h"
 #include "Value.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -181,3 +183,5 @@ InversionWord* Filter::getWord()
 
 	return NULL;
 }
+
+} // namespace Nfs

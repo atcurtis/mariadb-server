@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 template <class Source, class Encode>
 class EncodeTransform : public Transform  
 {
@@ -68,5 +70,7 @@ public:
 	Source	source;
 	Encode	encode;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ENCODETRANSFORM_H__AB15A637_E683_4B7C_B606_E3B4F4C930E0__INCLUDED_)

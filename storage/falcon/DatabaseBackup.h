@@ -18,6 +18,8 @@
 
 #include "DatabaseCopy.h"
 
+namespace Nfs {
+
 class DatabaseBackup : public DatabaseCopy
 {
 public:
@@ -25,5 +27,7 @@ public:
 	virtual ~DatabaseBackup(void);
 	virtual const char* getFileName(void);
 };
+
+} // namespace Nfs
 
 #endif

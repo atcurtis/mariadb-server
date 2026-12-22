@@ -20,6 +20,8 @@
 
 #include <stdio.h>
 #include "MemMgr.h"
+namespace Nfs {
+
 #include "MemFreeBlock.h"
 
 static const int TWIN	= 10;
@@ -484,4 +486,6 @@ int MemFreeBlock::count(void)
 		
 	return count;
 }
+
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1

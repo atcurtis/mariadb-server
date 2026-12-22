@@ -26,6 +26,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Table;
 class Database;
 class Record;
@@ -87,5 +89,7 @@ public:
 	_jmethodID	*recordInit;
 	_jmethodID	*triggerExecute;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TRIGGER_H__EF5109C1_B340_11D4_98FA_0000C01D2301__INCLUDED_)

@@ -27,6 +27,8 @@
 #include "SyncObject.h"
 #include "Engine.h"	// Added by ClassView
 
+namespace Nfs {
+
 static const int VOLUME_HASH_SIZE =	25;
 
 enum RolloverPeriod {
@@ -86,5 +88,7 @@ public:
 	SyncObject		syncObject;
 	RepositoryVolume	*volumes [VOLUME_HASH_SIZE];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_REPOSITORY_H__79C36725_74D4_495A_B1B7_1F3AED7A749A__INCLUDED_)

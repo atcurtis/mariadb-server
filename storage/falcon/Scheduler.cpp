@@ -37,6 +37,8 @@
 #include "Application.h"
 #endif
 
+namespace Nfs {
+
 static const char *ddl [] =
 	{
     "create table Schedule ("
@@ -395,3 +397,5 @@ void Scheduler::release()
 	if (--useCount == 0)
 		delete this;
 }
+
+} // namespace Nfs

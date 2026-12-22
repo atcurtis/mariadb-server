@@ -30,6 +30,8 @@
 #include "SyncObject.h"
 #include "SyncObjectTracked.h"
 
+namespace Nfs {
+
 template <class T>
 class QueueTracked
 {
@@ -108,6 +110,8 @@ public:
 	SyncObjectTracked	syncObject;
 	int			count;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_QUEUE_TRACKED_H__1F89E5DB_3459_4538_95BB_7F9E139F1DF8__INCLUDED_)
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1

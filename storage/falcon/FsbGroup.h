@@ -27,6 +27,8 @@
 #include "Fsb.h"
 #include "Row.h"
 
+namespace Nfs {
+
 class NSelect;
 class NNode;
 
@@ -50,5 +52,7 @@ public:
 	NNode	*groups;
 	NNode	*values;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBGROUP_H__2296B9D1_3812_43D1_BD30_4F9DDFA389E3__INCLUDED_)

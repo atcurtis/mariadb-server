@@ -32,6 +32,8 @@
 #include "Stream.h"
 #include "Transaction.h"
 
+namespace Nfs {
+
 class Server;
 extern Server*	startServer(int port, const char *configFile);
 
@@ -477,3 +479,5 @@ int StorageConnection::translateError(SQLException& exception, int defaultStorag
 
 	return errorCode;
 }
+
+} // namespace Nfs

@@ -38,6 +38,8 @@ RootPage::~RootPage()
 }
 ***/
 
+namespace Nfs {
+
 void RootPage::createSectionRoot(Dbb * dbb, TransId transId)
 {
 	Bdb *bdb = dbb->fakePage (SECTION_ROOT, PAGE_sections, transId);
@@ -48,3 +50,5 @@ void RootPage::createSectionRoot(Dbb * dbb, TransId transId)
 	sections->sequence = 0;
 	bdb->release(REL_HISTORY);
 }
+
+} // namespace Nfs

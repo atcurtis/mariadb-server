@@ -46,6 +46,8 @@
 //#define STOP_PAGE	114
 //#define STOP_SECTION	40
 
+namespace Nfs {
+
 #ifdef STOP_SECTION
 static int stopSection = 40;
 #endif
@@ -1520,3 +1522,5 @@ bool Section::checkRecordFlag(int32 recordNumber)
 	return records->isSet(recordNumber);
 }
 ***/
+
+} // namespace Nfs

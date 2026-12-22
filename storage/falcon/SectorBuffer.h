@@ -18,6 +18,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 class SectorCache;
 class Dbb;
 class Bdb;
@@ -42,5 +44,7 @@ public:
 	void setSector(Dbb* dbb, int sectorNumber);
 	void writePage(Bdb* bdb);
 };
+
+} // namespace Nfs
 
 #endif

@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 TableAttachment::TableAttachment(int32 flags)
 {
 	mask = flags;
@@ -71,3 +73,5 @@ void TableAttachment::tableDeleted(Table *table)
 void TableAttachment::preDelete(Table *table, RecordVersion *record)
 {
 }
+
+} // namespace Nfs

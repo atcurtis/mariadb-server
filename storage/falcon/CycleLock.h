@@ -1,6 +1,8 @@
 #ifndef _CYCLE_LOCK_H_
 #define _CYCLE_LOCK_H_
 
+namespace Nfs {
+
 class SyncObject;
 class CycleManager;
 class Database;
@@ -24,5 +26,7 @@ public:
 	Thread				*thread;
 	bool				locked;
 };
+
+} // namespace Nfs
 
 #endif

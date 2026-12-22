@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 static const int SHA1_LENGTH	= 20;
 
 typedef struct {
@@ -49,5 +51,7 @@ public:
 	UCHAR		workspace[64];
 	int			offset;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SHATRANSFORM_H__53E18F6D_9816_4F75_9451_D6488CE1BF63__INCLUDED_)

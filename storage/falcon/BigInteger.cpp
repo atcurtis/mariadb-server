@@ -26,6 +26,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 int BigInteger::getResultLength(BigOp op, BigInteger a, BigInteger b)
 {
 	return 8;
@@ -70,3 +72,5 @@ void BigInteger::modInversion(BigInteger a, BigInteger b, BigInteger result)
 {
     NOT_YET_IMPLEMENTED;
 }
+
+} // namespace Nfs

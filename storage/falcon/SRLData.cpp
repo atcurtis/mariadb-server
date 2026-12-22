@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLData::SRLData()
 {
 
@@ -101,3 +103,5 @@ void SRLData::commit()
 void SRLData::recoverLimbo(void)
 {
 }
+
+} // namespace Nfs

@@ -27,6 +27,8 @@
 #include "SerialLogRecord.h"
 #include "Transaction.h"
 
+namespace Nfs {
+
 class SRLCommit : public SerialLogRecord  
 {
 public:
@@ -39,5 +41,7 @@ public:
 	virtual ~SRLCommit();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLCOMMIT_H__6B4B950D_A21E_448F_82CB_3EB934C664F4__INCLUDED_)

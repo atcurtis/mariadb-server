@@ -27,6 +27,8 @@
 #include "SQLError.h"
 #include "CompiledStatement.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -86,3 +88,5 @@ const char* NSequence::getName()
 {
 	return sequence->name;
 }
+
+} // namespace Nfs

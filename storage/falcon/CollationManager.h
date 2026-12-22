@@ -26,6 +26,8 @@
 
 #include "SyncObject.h"
 
+namespace Nfs {
+
 static const int COLLATION_HASH_SIZE = 101;
 
 class Collation;
@@ -50,5 +52,7 @@ public:
 	SyncObject	syncObject;
 	void flush(void);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_COLLATIONMANAGER_H__1F63A287_9414_11D5_899A_CC4599000000__INCLUDED_)

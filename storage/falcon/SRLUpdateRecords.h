@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class Transaction;
 class RecordVersion;
 
@@ -40,6 +42,8 @@ public:
 	int				savepointId;
 	int				dataLength;
 };
+
+} // namespace Nfs
 
 #endif // _SRL_UPDATE_RECORDS_H_
 

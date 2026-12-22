@@ -33,6 +33,8 @@
 #include "Value.h"
 #include "Record.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -434,3 +436,5 @@ void ForeignKey::cascadeDelete(Transaction *transaction, Record *oldRecord)
 			statement->active = false;
 		}
 }
+
+} // namespace Nfs

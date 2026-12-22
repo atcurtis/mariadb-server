@@ -24,6 +24,8 @@
 #include "Log.h"
 #include "PrettyPrint.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -116,3 +118,5 @@ bool NConstant::equiv(NNode *node)
 
 	return true;
 }
+
+} // namespace Nfs

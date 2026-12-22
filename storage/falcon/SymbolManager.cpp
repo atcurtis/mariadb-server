@@ -25,6 +25,8 @@
 
 #define HASH_MULTIPLIER		11
 
+namespace Nfs {
+
 static char caseTable [256];
 static int init();
 static int foo = init();
@@ -300,3 +302,5 @@ const char* SymbolManager::findString(const char *string)
 
 	return NULL;
 }
+
+} // namespace Nfs

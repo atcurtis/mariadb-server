@@ -26,6 +26,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 TableFilter::TableFilter(const char *table, const char *schema, const char *aliasName, Syntax *filterSyntax)
 {
 	tableName = table;
@@ -50,3 +52,5 @@ void TableFilter::release()
 	if (--useCount <= 0)
 		delete this;
 }
+
+} // namespace Nfs

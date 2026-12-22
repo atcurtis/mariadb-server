@@ -27,6 +27,8 @@
 #include "Database.h"
 #include "Bitmap.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -231,3 +233,5 @@ bool SerialLogTransaction::isRolledBackSavepoint(int savepointId)
 	
 	return rolledBackSavepoints->isSet(savepointId);
 }
+
+} // namespace Nfs

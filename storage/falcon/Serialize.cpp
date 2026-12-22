@@ -23,6 +23,8 @@
 
 #define GET_BYTE	((data < end) ? *data++ : getByte())
 
+namespace Nfs {
+
 static const int FIXED_INT_LENGTH	= 5;
 static const int LOW_BYTE_FLAG		= 0x80;
 
@@ -184,3 +186,5 @@ UCHAR Serialize::getByte(void)
 		end = data + segment->length;
 		}
 }
+
+} // namespace Nfs

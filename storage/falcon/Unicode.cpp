@@ -22,6 +22,8 @@
 #include "Engine.h"
 #include "Unicode.h"
 
+namespace Nfs {
+
 static const unsigned char utf8Lengths [256] = {
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 00 - 0f
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,   // 10 - 1f
@@ -124,7 +126,9 @@ static const unsigned short win1252toUnicode [32] = {
 //#define BOOTSTRAP
 
 #ifdef BOOTSTRAP
+} // namespace Nfs
 #include <stdio.h>
+namespace Nfs {
 
 main()
 {
@@ -488,3 +492,5 @@ unsigned short Unicode::getUnicode(unsigned int c)
 
 	return c;
 }
+
+} // namespace Nfs

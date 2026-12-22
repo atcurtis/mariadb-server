@@ -29,6 +29,8 @@
 #include "Sync.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -189,3 +191,5 @@ void Format::save(Table * table)
 
 	statement->close();
 }
+
+} // namespace Nfs

@@ -32,6 +32,8 @@
 
 #include "Interlock.h"
 
+namespace Nfs {
+
 /*********************************************************************/
 /****************************** Defines  *****************************/
 /*********************************************************************/
@@ -313,4 +315,7 @@ void SyncObjectTracked::unlock(void)
 	}
 	SyncObject::unlock();
 }
+
+} // namespace Nfs
+
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1

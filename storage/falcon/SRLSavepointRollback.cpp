@@ -18,6 +18,8 @@
 #include "SRLSavepointRollback.h"
 #include "SerialLogTransaction.h"
 
+namespace Nfs {
+
 SRLSavepointRollback::SRLSavepointRollback(void)
 {
 }
@@ -46,3 +48,5 @@ void SRLSavepointRollback::pass1(void)
 	SerialLogTransaction *transaction = log->getTransaction(transactionId);
 	transaction->savepointRolledBack(savepointId);
 }
+
+} // namespace Nfs

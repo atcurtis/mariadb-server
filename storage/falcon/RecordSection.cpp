@@ -31,7 +31,11 @@ RecordSection::RecordSection()
 }
 ***/
 
+namespace Nfs {
+
 RecordSection::~RecordSection()
 {
 
 }
+
+} // namespace Nfs

@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLUpdateBlob : public SerialLogRecord
 {
 public:
@@ -38,5 +40,7 @@ public:
 	int			length;
 	int			sectionId;
 };
+
+} // namespace Nfs
 
 #endif

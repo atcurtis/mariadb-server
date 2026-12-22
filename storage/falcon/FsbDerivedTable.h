@@ -18,6 +18,8 @@
 
 #include "Fsb.h"
 
+namespace Nfs {
+
 class NSelect;
 
 class FsbDerivedTable : public Fsb  
@@ -34,5 +36,7 @@ public:
 	virtual const char* getType(void);
 	virtual void prettyPrint(int level, PrettyPrint* pp);
 };
+
+} // namespace Nfs
 
 #endif

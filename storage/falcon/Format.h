@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class Table;
 class ResultSet;
 
@@ -55,5 +57,7 @@ public:
 	Format		*hash;
 	bool		saved;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FORMAT_H__02AD6A4E_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

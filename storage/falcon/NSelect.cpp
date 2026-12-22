@@ -44,6 +44,8 @@
 #include "PrettyPrint.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -612,3 +614,5 @@ void NSelect::pushContexts()
 	for (int n = 0; n < numberContexts; ++n)
 		statement->pushContext (contexts [n]);
 }
+
+} // namespace Nfs

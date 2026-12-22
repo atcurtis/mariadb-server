@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class SyncWait  
 {
 public:
@@ -31,5 +33,7 @@ public:
 	virtual void print (const char *label) = 0;
 	virtual ~SyncWait() {};
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SYNCWAIT_H__7142F8D3_2099_11D6_B8FB_00E0180AC49E__INCLUDED_)

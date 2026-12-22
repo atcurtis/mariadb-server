@@ -26,6 +26,8 @@
 
 #include "Page.h"
 
+namespace Nfs {
+
 static const int PIP_BITS	= 16;
 
 class Dbb;
@@ -53,5 +55,7 @@ public:
 
 	short		freePages [1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PAGEINVENTORYPAGE_H__6A019C22_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

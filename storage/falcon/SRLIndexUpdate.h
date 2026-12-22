@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLIndexUpdate : public SerialLogRecord  
 {
 public:
@@ -34,5 +36,7 @@ public:
 	virtual ~SRLIndexUpdate();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLINDEXUPDATE_H__98E26FCA_0DAF_4E07_9F1C_DEB949727B83__INCLUDED_)

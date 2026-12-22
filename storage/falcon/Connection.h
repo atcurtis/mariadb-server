@@ -37,6 +37,8 @@
 #define SERVER_PRODUCT			"NetfraServer"
 #define SERVER_PRODUCT_UNITS	2
 
+namespace Nfs {
+
 static const int TRANSACTION_NONE			  = 0;	// Transactions are not supported. 
 static const int TRANSACTION_READ_UNCOMMITTED = 1;	// Dirty reads, non-repeatable reads and phantom reads can occur.
 static const int TRANSACTION_READ_COMMITTED   = 2;	// Dirty reads are prevented; non-repeatable reads and phantom reads can occur.
@@ -317,5 +319,7 @@ extern Connection*	createLocalConnection();
 extern void			generateDigest (const char *string, char *digest);
 extern void			addLogListener (int mask, Listener *logListener, void *arg);
 extern void			deleteLogListener (Listener *logListener, void *arg);
+
+} // namespace Nfs
 
 #endif // !defined(AFX_CONNECTION_H__02AD6A46_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

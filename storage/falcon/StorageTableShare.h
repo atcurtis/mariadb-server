@@ -23,6 +23,8 @@
 #define __int64			long long
 #endif
 
+namespace Nfs {
+
 typedef __int64			INT64;
 
 static const int MaxIndexSegments	= 16;
@@ -197,6 +199,8 @@ public:
 	bool				tempTable;
 	int getFieldId(const char* fieldName);
 };
+
+} // namespace Nfs
 
 #endif
 

@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 NExists::NExists(CompiledStatement *statement, Syntax *syntax) : NNode (statement, Exists)
 {
 	select = (NSelect*) statement->compile (syntax->getChild (0));
@@ -67,3 +69,5 @@ void NExists::prettyPrint(int level, PrettyPrint *pp)
 	pp->put ("Exists\n");
 	select->prettyPrint (level, pp);
 }
+
+} // namespace Nfs

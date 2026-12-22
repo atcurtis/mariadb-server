@@ -13,11 +13,17 @@
    along with this program; if not, write to the Free Software
    Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA */
 
-#include "mysql_priv.h"
+#include "my_global.h"
+#include "sql_priv.h"
+#include "sql_class.h"
+namespace Nfs {
+
 typedef longlong	int64;
 
+} // namespace Nfs
 #include "ScaledBinary.h"
 #include "BigInt.h"
+namespace Nfs {
 
 #define DIGITS_PER_INT			9
 #define BASE					1000000000
@@ -397,3 +403,5 @@ int64 ScaledBinary::scaleInt64(int64 number, int delta)
 	
 	return value;
 }
+
+} // namespace Nfs

@@ -29,6 +29,8 @@
 #include "Bitmap.h"
 #include "RecordScavenge.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -264,3 +266,5 @@ int RecordLeaf::chartActiveRecords(int *chart)
 
 	return count;
 }
+
+} // namespace Nfs

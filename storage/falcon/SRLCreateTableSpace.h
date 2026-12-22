@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class TableSpace;
 
 class SRLCreateTableSpace  : public SerialLogRecord   
@@ -50,5 +52,7 @@ public:
 	const char	*comment;
 	int			commentLength;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLCREATETABLESPACE_H__1D7C8978_EEA6_49B0_9A65_0BEFDDB9ABA8__INCLUDED_)

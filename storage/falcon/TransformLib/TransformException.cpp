@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 TransformException::TransformException(const char *txt, ...)
 {
 	va_list		args;
@@ -51,3 +53,5 @@ const char* TransformException::getText()
 {
 	return text;
 }
+
+} // namespace Nfs

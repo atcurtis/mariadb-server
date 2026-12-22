@@ -30,6 +30,8 @@
 
 #define ROLE_PRIV_SIZE		11
 
+namespace Nfs {
+
 class Privilege;
 class Database;
 class PrivilegeObject;
@@ -55,5 +57,7 @@ public:
 	Privilege	*privileges [ROLE_PRIV_SIZE];
 	SyncObject	syncObject;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ROLE_H__4BDA0346_6F6D_11D3_AB78_0000C01D2301__INCLUDED_)

@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Module::Module(const char *module, const char *schema)
 {
 	name = module;
@@ -41,3 +43,5 @@ Module::~Module()
 {
 
 }
+
+} // namespace Nfs

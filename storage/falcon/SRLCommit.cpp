@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLCommit::SRLCommit()
 {
 
@@ -79,3 +81,5 @@ void SRLCommit::commit()
 	SerialLogTransaction *srlTransaction = log->findTransaction(transactionId);
 	srlTransaction->setFinished();
 }
+
+} // namespace Nfs

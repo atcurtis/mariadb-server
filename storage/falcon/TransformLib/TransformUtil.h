@@ -26,6 +26,8 @@
 
 #include "JString.h"
 
+namespace Nfs {
+
 class TransformUtil  
 {
 public:
@@ -33,5 +35,7 @@ public:
 	static JString getString(Transform *transform);
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TRANSFORMUTIL_H__D404369F_F36F_44CD_83CA_C38B22066D87__INCLUDED_)

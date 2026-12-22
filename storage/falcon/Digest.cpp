@@ -33,6 +33,8 @@
 //////////////////////////////////////////////////////////////////////
 
 
+namespace Nfs {
+
 JString Digest::computeDigest(const char *text)
 {
 	EncryptTransform<StringTransform,SHATransform,Base64Transform>
@@ -47,3 +49,5 @@ void Digest::computeDigest(const char *text, int length, UCHAR *digest)
 		transform(length, (UCHAR*) text);
 	transform.get(DIGEST_LENGTH, digest);
 }
+
+} // namespace Nfs

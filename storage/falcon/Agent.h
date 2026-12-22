@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Agent  
 {
 public:
@@ -37,5 +39,7 @@ public:
 	JString		action;
 	bool		specialAgent;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_AGENT_H__7AB807D6_DA8A_4891_9F98_E0C6ADD160DE__INCLUDED_)

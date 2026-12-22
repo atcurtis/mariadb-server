@@ -90,7 +90,10 @@
 #define PATH_MAX			_MAX_PATH
 #endif
 
+namespace Nfs {
+
 #ifndef STORAGE_ENGINE
+} // namespace Nfs
 #include "Applications.h"
 #include "Application.h"
 #include "JavaVM.h"
@@ -102,13 +105,16 @@
 #include "Session.h"
 #include "SessionManager.h"
 #include "DataResourceLocator.h"
+namespace Nfs {
 #else
 extern unsigned int falcon_page_size;
 #endif
 
 #ifdef LICENSE
+} // namespace Nfs
 #include "LicenseManager.h"
 #include "LicenseProduct.h"
+namespace Nfs {
 #endif
 
 #ifdef _DEBUG
@@ -2815,3 +2821,5 @@ void Database::clearLowMemory(void)
 	lowMemory = false;
 }
 #endif	// ENABLE_BACKLOGING
+
+} // namespace Nfs

@@ -18,6 +18,8 @@
 
 #include "Stream.h"
 
+namespace Nfs {
+
 class Serialize : public Stream
 {
 public:
@@ -44,5 +46,7 @@ public:
 	UCHAR	*data;
 	UCHAR	*end;
 };
+
+} // namespace Nfs
 
 #endif

@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class Index;
 class IndexNode;
 class IndexKey;
@@ -52,5 +54,7 @@ public:
 	bool	equality;
 	bool	redundant;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NBITMAP_H__02AD6A63_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

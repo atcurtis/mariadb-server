@@ -26,6 +26,8 @@
 #include "Log.h"
 #include "PrettyPrint.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -75,3 +77,5 @@ void FsbExhaustive::prettyPrint(int level, PrettyPrint *pp)
 	pp->indent (level++);
 	pp->format ("Exhaustive %s.%s (%d)\n", table->getSchema(), table->getName(), contextId);
 }
+
+} // namespace Nfs

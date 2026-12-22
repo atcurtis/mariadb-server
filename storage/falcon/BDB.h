@@ -27,6 +27,8 @@
 #include "SyncObject.h"
 
 //#define COLLECT_BDB_HISTORY
+namespace Nfs {
+
 #if defined COLLECT_BDB_HISTORY
 	#define ADD_HISTORY          +1, __FILE__, __LINE__
 	#define COMMA_ADD_HISTORY   ,+1, __FILE__, __LINE__
@@ -114,5 +116,7 @@ public:
 	struct bdb_history		history[MAX_BDB_HISTORY];
 #endif
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BDB_H__6A019C1C_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

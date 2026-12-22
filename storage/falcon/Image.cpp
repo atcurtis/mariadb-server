@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Image::Image(const char *imageName, int imageWidth, int imageHeight, const char *imageAlias, Images *parent)
 {
 	name = imageName;
@@ -50,3 +52,5 @@ void Image::release()
 	if (INTERLOCKED_DECREMENT (useCount) == 0)
 		delete this;
 }
+
+} // namespace Nfs

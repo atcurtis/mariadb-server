@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLSectionPage::SRLSectionPage()
 {
 
@@ -126,3 +128,5 @@ void SRLSectionPage::print()
 	logPrint("SectionPage section %d/%d, parent %d, page %d, slot %d, sequence %d, level %d\n",
 			 sectionId, tableSpaceId, parentPage, pageNumber, sectionSlot, sequence, level);
 }
+
+} // namespace Nfs

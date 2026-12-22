@@ -33,6 +33,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 NBitmap::NBitmap(CompiledStatement *statement, Index *idx, int numberNodes, NNode **min, NNode **max) : NNode (statement, BitmapNode)
 {
 	minNodes = copyVector (numberNodes, min);
@@ -193,3 +195,5 @@ bool NBitmap::isUniqueIndex()
 
 	return true;
 }
+
+} // namespace Nfs

@@ -26,6 +26,8 @@
 
 #define QUERY_HASH_SIZE		11
 
+namespace Nfs {
+
 class Parameter;
 struct WCString;
 
@@ -48,5 +50,7 @@ public:
 	Parameter		*variables [QUERY_HASH_SIZE];
 	volatile INTERLOCK_TYPE	useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_QUERYSTRING_H__30CBCF61_B24B_11D2_AB5E_0000C01D2301__INCLUDED_)

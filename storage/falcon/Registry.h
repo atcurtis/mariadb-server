@@ -26,6 +26,8 @@
 
 #include "JString.h"
 
+namespace Nfs {
+
 class Registry  
 {
 public:
@@ -41,5 +43,7 @@ public:
 	virtual ~Registry();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_REGISTRY_H__ED96F5D0_B205_11D2_AB5D_0000C01D2301__INCLUDED_)

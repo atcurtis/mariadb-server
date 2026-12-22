@@ -28,6 +28,8 @@
 #include "Row.h"
 //#include "Value.h"
 
+namespace Nfs {
+
 class Fsb;
 
 class NDelete : public NNode, public Row 
@@ -47,5 +49,7 @@ public:
 	const char	*cursorName;
 	//Value		nullValue;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NDELETE_H__02AD6A5B_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

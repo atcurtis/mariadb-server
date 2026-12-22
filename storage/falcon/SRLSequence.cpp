@@ -29,6 +29,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLSequence::SRLSequence()
 {
 
@@ -63,3 +65,5 @@ void SRLSequence::print(void)
 {
 	logPrint("Sequence id %d, value " I64FORMAT "\n", sequenceId, sequence);
 }
+
+} // namespace Nfs

@@ -48,6 +48,8 @@
 #define NFSRECORD		"netfrastructure/sql/NfsRecord"
 #define SIG(sig)		"L" sig ";"
 
+namespace Nfs {
+
 static const char *ddl [] = {
 	//"drop table system.triggerclasses",
 	"upgrade table system.triggers (\n"
@@ -362,3 +364,5 @@ void Trigger::release()
 	if (--useCount ==0)
 		delete this;
 }
+
+} // namespace Nfs

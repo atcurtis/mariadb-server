@@ -29,6 +29,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLCreateTableSpace::SRLCreateTableSpace()
 {
 
@@ -112,3 +114,5 @@ void SRLCreateTableSpace::print(void)
 {
 	logPrint("Create Table Space %d, name %.*s, filename %.*s\n", tableSpaceId, nameLength, name, filenameLength, filename);
 }
+
+} // namespace Nfs

@@ -31,6 +31,8 @@
 #include "Blob.h"
 #include "Stream.h"
 
+namespace Nfs {
+
 class Dbb;
 class Section;
 
@@ -64,5 +66,7 @@ public:
 	int32		recordNumber;
 	bool		populated;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ASCIIBLOB_H__74F68A12_3271_11D4_98E1_0000C01D2301__INCLUDED_)

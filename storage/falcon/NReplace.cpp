@@ -34,6 +34,8 @@
 #include "ResultSet.h"
 #include "PrettyPrint.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -206,3 +208,4 @@ void NReplace::prettyPrint(int level, PrettyPrint *pp)
 		select->prettyPrint (level, pp);
 }
 
+} // namespace Nfs

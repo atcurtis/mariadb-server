@@ -59,6 +59,8 @@
 #include "LogStream.h"
 #endif // FALCONDB
 
+namespace Nfs {
+
 static const size_t guardBytes = sizeof(long); // * 2048;
 
 #ifndef ASSERT
@@ -1188,4 +1190,6 @@ static int MemMgr::blockSize(void *object)
 
 	return ABS(block->length);
 }
+
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1

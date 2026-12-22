@@ -22,6 +22,8 @@
 #include "atomicfast.h"
 #endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 
+namespace Nfs {
+
 class Thread;
 
 class PriorityScheduler
@@ -48,5 +50,7 @@ private:
 	int		count;
 #endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 };
+
+} // namespace Nfs
 
 #endif

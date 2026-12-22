@@ -26,11 +26,15 @@
 
 #include "Page.h"
 
+namespace Nfs {
+
 class SequencePage : public Page  
 {
 public:
 	int32	filler;			// gcc doesn't align quads
 	int64	sequences[1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SEQUENCEPAGE_H__52A2DA16_7937_11D4_98F0_0000C01D2301__INCLUDED_)

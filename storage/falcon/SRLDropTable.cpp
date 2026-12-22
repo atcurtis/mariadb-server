@@ -34,6 +34,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLDropTable::SRLDropTable()
 {
 
@@ -102,3 +104,5 @@ void SRLDropTable::commit(void)
 void SRLDropTable::rollback(void)
 {
 }
+
+} // namespace Nfs

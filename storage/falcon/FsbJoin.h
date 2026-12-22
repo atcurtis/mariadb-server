@@ -26,6 +26,8 @@
 
 #include "Fsb.h"
 
+namespace Nfs {
+
 class CompiledStatement;
 
 class FsbJoin : public Fsb  
@@ -46,5 +48,7 @@ public:
 	Fsb		**streams;
 	Row		*row;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBJOIN_H__02AD6A5E_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

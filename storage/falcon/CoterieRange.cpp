@@ -22,6 +22,8 @@
 #include "Coterie.h"
 #include "Socket.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -54,3 +56,5 @@ bool CoterieRange::validateAddress(int32 address)
 {
 	return address >= fromIPaddress && address <= toIPaddress;
 }
+
+} // namespace Nfs

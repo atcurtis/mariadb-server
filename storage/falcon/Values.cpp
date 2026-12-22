@@ -25,6 +25,8 @@
 #include "Value.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -72,3 +74,5 @@ Value& Values::operator [](int n)
 {
 	return values [n];
 }
+
+} // namespace Nfs

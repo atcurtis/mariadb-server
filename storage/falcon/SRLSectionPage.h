@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLSectionPage : public SerialLogRecord  
 {
 public:
@@ -46,5 +48,7 @@ public:
 	int		sectionId;
 	int		incarnation;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLSECTIONPAGE_H__435DFA97_3663_4A97_8427_364B8205CAAB__INCLUDED_)

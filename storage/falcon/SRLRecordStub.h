@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLRecordStub : public SerialLogRecord  
 {
 public:
@@ -41,5 +43,7 @@ public:
 	int32	recordId;
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLRECORDSTUB_H__A3F34C6B_9930_466F_BA0D_A0B426258BF6__INCLUDED_)

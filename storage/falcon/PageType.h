@@ -18,6 +18,8 @@
 
 // Page Types
 
+namespace Nfs {
+
 enum PageType {
 	PAGE_any,
 	PAGE_header			= 1,
@@ -34,6 +36,8 @@ enum PageType {
 	PAGE_sequences		= 12,
 	PAGE_max
 	};
+
+} // namespace Nfs
 
 #endif
 

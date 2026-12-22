@@ -27,6 +27,8 @@
 
 #define DIGEST_LENGTH	20
 
+namespace Nfs {
+
 class Digest  
 {
 public:
@@ -38,5 +40,7 @@ public:
 	//virtual ~Digest();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DIGEST_H__7B440227_38F1_4E65_AED2_654612D6AF5D__INCLUDED_)

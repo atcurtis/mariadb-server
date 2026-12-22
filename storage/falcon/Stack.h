@@ -28,6 +28,8 @@
 #define END_FOR						 }}
 
 
+namespace Nfs {
+
 class Stack {
     public:
 	    bool isMember (void *object);
@@ -54,6 +56,8 @@ class Stack {
 	Stack		*prior;
 	void		*object;
     };
+
+} // namespace Nfs
 
 #endif
 

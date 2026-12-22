@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 CollationCaseless::CollationCaseless()
 {
 	for (int n = 0; n < 256; ++n)
@@ -164,3 +166,5 @@ int CollationCaseless::truncate(Value *value, int partialLength)
 	value->truncateString(partialLength);
 	return value->getStringLength();
 }
+
+} // namespace Nfs

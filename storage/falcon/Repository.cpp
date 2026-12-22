@@ -37,6 +37,8 @@
 #include "Dbb.h"
 #include "Sync.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -498,3 +500,5 @@ void Repository::close()
 		for (RepositoryVolume *volume = volumes [n]; volume; volume = volume->collision)
 			volume->close();
 }
+
+} // namespace Nfs

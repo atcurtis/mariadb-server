@@ -99,6 +99,8 @@
 */
 
 
+namespace Nfs {
+
 class Transform  
 {
 public:
@@ -107,5 +109,7 @@ public:
 	virtual unsigned int getLength() = 0;
 	virtual void reset() = 0;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TRANSFORM_H__C476BAAD_19F9_4BFD_ACF5_C9F9B82A8E93__INCLUDED_)

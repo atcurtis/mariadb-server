@@ -22,6 +22,8 @@
 #include "Statement.h"
 #include "Stream.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -66,3 +68,5 @@ bool NParameter::equiv(NNode *node)
 
 	return true;
 }
+
+} // namespace Nfs

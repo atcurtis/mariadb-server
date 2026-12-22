@@ -26,6 +26,8 @@
 
 #include "Page.h"
 
+namespace Nfs {
+
 class Dbb;
 class Bdb;
 class Validation;
@@ -51,5 +53,7 @@ public:
 	short		flags;
 	int32		pages [1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SECTIONPAGE_H__6A019C24_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 class NullTransform : public Transform  
 {
 public:
@@ -39,5 +41,7 @@ public:
 
 	Transform	*source;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NULLTRANSFORM_H__00B6D6D6_CA4A_4FC4_8525_2E84D9A79EE0__INCLUDED_)

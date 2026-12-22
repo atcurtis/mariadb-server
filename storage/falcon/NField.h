@@ -27,6 +27,8 @@
 #include "NNode.h"
 //#include "Types.h"	// Added by ClassView
 
+namespace Nfs {
+
 class Context;
 
 
@@ -54,5 +56,7 @@ public:
 	int		contextId;
 	int		valueSlot;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NFIELD_H__02AD6A59_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

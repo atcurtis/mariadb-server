@@ -21,6 +21,8 @@
 #include "Dbb.h"
 #include "SerialLogControl.h"
 
+namespace Nfs {
+
 SRLSectionLine::SRLSectionLine(void)
 {
 }
@@ -83,3 +85,5 @@ void SRLSectionLine::print(void)
 {
 	logPrint("SectionLine: locator page %d/%d, data page %d\n", pageNumber, tableSpaceId, dataPageNumber);
 }
+
+} // namespace Nfs

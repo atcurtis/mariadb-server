@@ -36,6 +36,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Index2Node::Index2Node()
 {
 
@@ -80,3 +82,5 @@ Btn* Index2Node::insert(Btn *where, int offst, int len, UCHAR *fullKey, int32 re
 	
 	return nextNode;
 }
+
+} // namespace Nfs

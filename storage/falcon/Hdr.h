@@ -27,6 +27,8 @@
 #include "Page.h"
 #include "HdrState.h"
 
+namespace Nfs {
+
 enum HdrVariable {
 	hdrEnd = 0,
 	hdrRepositoryName,
@@ -86,5 +88,7 @@ public:
 	UCHAR		haveIndexVersionNumber;
 	UCHAR		defaultIndexVersionNumber;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_HDR_H__6A019C21_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

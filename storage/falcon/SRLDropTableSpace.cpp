@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLDropTableSpace::SRLDropTableSpace()
 {
 
@@ -83,3 +85,5 @@ void SRLDropTableSpace::commit()
 void SRLDropTableSpace::redo()
 {
 }
+
+} // namespace Nfs

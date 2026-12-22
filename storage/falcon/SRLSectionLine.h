@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLSectionLine : public SerialLogRecord
 {
 public:
@@ -34,5 +36,7 @@ public:
 	int32	pageNumber;
 	int32	dataPageNumber;
 };
+
+} // namespace Nfs
 
 #endif

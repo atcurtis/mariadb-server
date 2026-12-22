@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLWordUpdate : public SerialLogRecord  
 {
 public:
@@ -34,5 +36,7 @@ public:
 	virtual ~SRLWordUpdate();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLWORDUPDATE_H__0604EAA4_084B_456C_A170_F4BB8B0B0A54__INCLUDED_)

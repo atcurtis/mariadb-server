@@ -27,6 +27,8 @@
 #include "NNode.h"
 #include "Row.h"
 
+namespace Nfs {
+
 class Fsb;
 class Table;
 
@@ -47,5 +49,7 @@ public:
 	const char	*cursorName;
 	Context		*context;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NUPDATE_H__02AD6A5A_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

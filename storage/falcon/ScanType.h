@@ -16,6 +16,8 @@
 #ifndef _ScanType_
 #define _ScanType_
 
+namespace Nfs {
+
 enum ScanType {
     Simple,
 	Required,
@@ -23,6 +25,8 @@ enum ScanType {
 	//Phrase,
 	Tail,
 	};
+
+} // namespace Nfs
 
 #endif
 

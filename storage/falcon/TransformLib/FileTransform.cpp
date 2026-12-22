@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 FileTransform::FileTransform()
 {
 	file = NULL;
@@ -106,3 +108,5 @@ void FileTransform::setString(unsigned int length, const UCHAR *data, bool flag)
 	fileName[length] = 0;
 	setString(fileName, flag);
 }
+
+} // namespace Nfs

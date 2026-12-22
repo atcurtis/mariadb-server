@@ -30,6 +30,8 @@
 #include "Synchronize.h"
 #include "Thread.h"
 
+namespace Nfs {
+
 static const int EXTRA_TRANSACTIONS = 10;
 
 #ifdef _DEBUG
@@ -515,3 +517,5 @@ void TransactionManager::printBlocking(Transaction* transaction, int level)
 		if (trans->getState() == Active && trans->transactionState->waitingFor == transaction->transactionState)
 			trans->printBlocking(level);
 }
+
+} // namespace Nfs

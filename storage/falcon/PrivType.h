@@ -27,6 +27,8 @@
 #define GRANT_SHIFT			10
 #define GRANT_MASK(priv)	(1 << (priv + GRANT_SHIFT))
 
+namespace Nfs {
+
 enum PrivType {
 	PrivSelect = 1,
 	PrivInsert,
@@ -48,5 +50,7 @@ enum PrivObject {
 
 #define ALL_PRIVILEGES		-1
 
+
+} // namespace Nfs
 
 #endif

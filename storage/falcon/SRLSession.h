@@ -19,6 +19,8 @@
 #include "SerialLogRecord.h"
 
 
+namespace Nfs {
+
 class SRLSession : public SerialLogRecord
 {
 public:
@@ -34,5 +36,7 @@ public:
 	virtual void pass2(void);
 	virtual void redo(void);
 };
+
+} // namespace Nfs
 
 #endif

@@ -26,6 +26,8 @@
 
 #include "JString.h"
 
+namespace Nfs {
+
 class TransformException  
 {
 public:
@@ -35,5 +37,7 @@ public:
 
 	JString	text;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TRANSFORMEXCEPTION_H__D3DD55B1_F4A6_4715_B5E7_95FEE12533ED__INCLUDED_)

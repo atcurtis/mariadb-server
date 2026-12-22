@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 CLASS(Statement);
 class Context;
 class NNode;
@@ -43,5 +45,7 @@ public:
 	Fsb();
 	virtual ~Fsb();
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSB_H__02AD6A5D_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

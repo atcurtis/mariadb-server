@@ -30,6 +30,8 @@
 
 #define SESSION_HASH_SIZE	101
 
+namespace Nfs {
+
 class Database;
 class User;
 class QueryString;
@@ -108,5 +110,7 @@ public:
 	_jmethodID	*queryStringInit;
 	//_jmethodID	*streamInit;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SESSIONMANAGER_H__E4859522_3879_11D3_AB77_0000C01D2301__INCLUDED_)

@@ -21,6 +21,9 @@
 #include "SyncObject.h"
 //#define SYNC_TEST_VERIFY_CORRECT 1
 
+namespace Nfs {
+
+
 class SyncTest : public Thread
 {
 public:
@@ -45,5 +48,7 @@ public:
 	SyncTest	*parent;
 	SyncObject	syncObject;
 };
+
+} // namespace Nfs
 
 #endif

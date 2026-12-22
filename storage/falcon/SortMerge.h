@@ -26,6 +26,8 @@
 
 #include "SortStream.h"
 
+namespace Nfs {
+
 struct SortParameters;
 
 class SortMerge : public SortStream  
@@ -42,5 +44,7 @@ public:
 	SortRecord		*record1;
 	SortRecord		*record2;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SORTMERGE_H__CDE71282_956A_11D4_98F4_0000C01D2301__INCLUDED_)

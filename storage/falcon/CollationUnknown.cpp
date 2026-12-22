@@ -18,6 +18,8 @@
 #include "CollationManager.h"
 #include "SQLError.h"
 
+namespace Nfs {
+
 CollationUnknown::CollationUnknown(CollationManager *collationManager, const char *collationName)
 {
 	name = collationName;
@@ -96,3 +98,5 @@ int CollationUnknown::truncate(Value *value, int partialLength)
 	
 	return collation->truncate(value, partialLength);
 }
+
+} // namespace Nfs

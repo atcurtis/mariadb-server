@@ -18,6 +18,8 @@
 #define SRL_TABLESPACES_H
 
 #include "SerialLogRecord.h"
+namespace Nfs {
+
 class TableSpaceManager;
 
 class SRLTableSpaces : public SerialLogRecord
@@ -33,5 +35,7 @@ public:
 	// found in serialLog
 	static TableSpaceManager *getTableSpaceManager();
 };
+
+} // namespace Nfs
 
 #endif

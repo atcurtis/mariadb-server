@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLBlobDelete : public SerialLogRecord
 {
 public:
@@ -35,5 +37,7 @@ public:
 	int32	dataPage;
 	int		dataLine;
 };
+
+} // namespace Nfs
 
 #endif

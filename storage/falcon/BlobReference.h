@@ -32,6 +32,8 @@
 #define __int64			long long
 #endif
 
+namespace Nfs {
+
 typedef __int64				QUAD;
 typedef unsigned char		UCHAR;
 
@@ -63,5 +65,7 @@ public:
 	Repository	*repository;
 	bool		dataUnset;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_BLOBREFERENCE_H__5F7BB0F4_7817_44E5_8A1F_16CE6148A3A4__INCLUDED_)

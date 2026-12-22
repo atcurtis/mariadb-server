@@ -27,6 +27,8 @@
 #include "Page.h"
 #include "Btn.h"
 
+namespace Nfs {
+
 class Dbb;
 class Bdb;
 class Bitmap;
@@ -73,5 +75,7 @@ public:
 	short	length;
 	Btn		nodes [1];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INDEXPAGE_H__5DD7F231_A406_11D2_AB5B_0000C01D2301__INCLUDED_)

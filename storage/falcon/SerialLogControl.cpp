@@ -32,6 +32,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SerialLogControl::SerialLogControl(SerialLog *serialLog)
 {
 	log = serialLog;
@@ -448,3 +450,5 @@ bool SerialLogControl::isPostFlush(void)
 {
 	return inputBlock->blockNumber > lastCheckpoint;
 }
+
+} // namespace Nfs

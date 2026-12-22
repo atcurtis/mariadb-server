@@ -20,6 +20,8 @@
 #include "SerialLogRecord.h"
 #include "Dbb.h"
 
+namespace Nfs {
+
 class SRLInventoryPage : public SerialLogRecord
 {
 public:
@@ -32,4 +34,6 @@ public:
 	int32	pageNumber;
 
 };
+} // namespace Nfs
+
 #endif

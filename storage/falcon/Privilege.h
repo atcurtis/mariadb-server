@@ -26,6 +26,8 @@
 
 #include "PrivType.h"
 
+namespace Nfs {
+
 class PrivilegeObject;
 
 class Privilege  
@@ -39,5 +41,7 @@ public:
 	PrivilegeObject	*object;
 	Privilege		*collision;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PRIVILEGE_H__4BDA0349_6F6D_11D3_AB78_0000C01D2301__INCLUDED_)

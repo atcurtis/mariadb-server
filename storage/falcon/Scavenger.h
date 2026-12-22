@@ -26,6 +26,8 @@
 
 #include "Schedule.h"
 
+namespace Nfs {
+
 enum ScavengerType {
 	scvRecords,
 	scvJava,
@@ -45,5 +47,7 @@ protected:
 	Database		*database;
 	ScavengerType	type;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCAVENGER_H__9E139FC3_1F3E_11D3_AB74_0000C01D2301__INCLUDED_)

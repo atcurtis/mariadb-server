@@ -28,6 +28,8 @@
 #include "Page.h"
 #include "Bitmap.h"
 
+namespace Nfs {
+
 class Dbb;
 class Bdb;
 
@@ -59,5 +61,7 @@ public:
 	int			errors;
 	int			pageCounts [(int) PAGE_max];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_VALIDATION_H__937C6961_D016_11D3_98C6_0000C01D2301__INCLUDED_)

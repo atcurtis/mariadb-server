@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 LogStream::LogStream()
 {
 
@@ -48,3 +50,5 @@ void LogStream::format(const char *pattern, ...)
 	va_start	(args, pattern);
 	Log::log (LogLog, pattern, args);
 }
+
+} // namespace Nfs

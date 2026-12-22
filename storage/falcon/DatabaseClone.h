@@ -18,6 +18,8 @@
 
 #include "DatabaseCopy.h"
 
+namespace Nfs {
+
 class IO;
 class Hdr;
 class Bdb;
@@ -39,6 +41,8 @@ public:
 	IO			*shadow;
 	void clone(void);
 };
+
+} // namespace Nfs
 
 #endif
 

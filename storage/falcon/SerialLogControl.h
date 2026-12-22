@@ -67,6 +67,8 @@
 
 #define LOW_BYTE_FLAG	0x80
 
+namespace Nfs {
+
 class SerialLogControl  
 {
 public:
@@ -142,5 +144,7 @@ public:
 	SRLInventoryPage	inventoryPage;
 	SRLTableSpaces		tableSpaces;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERIALLOGCONTROL_H__77229761_E146_4AE4_8BBC_2114F6A0FC93__INCLUDED_)

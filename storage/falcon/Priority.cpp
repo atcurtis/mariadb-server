@@ -17,6 +17,8 @@
 #include "Priority.h"
 #include "PriorityScheduler.h"
 
+namespace Nfs {
+
 Priority::Priority(PriorityScheduler *priorityScheduler)
 {
 	scheduler = priorityScheduler;
@@ -40,3 +42,5 @@ void Priority::finished(void)
 	scheduler->finished(priority);
 	priority = 0;
 }
+
+} // namespace Nfs

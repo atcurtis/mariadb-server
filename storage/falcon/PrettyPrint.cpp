@@ -32,6 +32,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 PrettyPrint::PrettyPrint(int flgs, Stream *strm)
 {
 	flags = flgs;
@@ -86,3 +88,5 @@ void PrettyPrint::format(const char *pattern, ...)
 
 	put (temp);
 }
+
+} // namespace Nfs

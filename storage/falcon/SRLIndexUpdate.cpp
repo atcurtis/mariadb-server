@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLIndexUpdate::SRLIndexUpdate()
 {
 
@@ -38,3 +40,5 @@ void SRLIndexUpdate::read()
 {
 
 }
+
+} // namespace Nfs

@@ -16,6 +16,8 @@
 #ifndef _HdrState_
 #define _HdrState_
 
+namespace Nfs {
+
 enum HdrState {
 	HdrOpen,			// Database has not been closed
 	HdrClosed,			// Database was normally closed
@@ -28,6 +30,8 @@ enum FileType {
 	HdrTableSpace		= 2,
 	};
 
+
+} // namespace Nfs
 
 #endif
 

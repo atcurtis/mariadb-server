@@ -46,6 +46,8 @@
 #include "Gopher.h"
 #include "ErrorInjector.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -1839,3 +1841,5 @@ void SerialLog::setWriteError(int sqlCode, const char* errorText)
 
 	writeError = true;
 }
+
+} // namespace Nfs

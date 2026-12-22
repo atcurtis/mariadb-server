@@ -28,6 +28,8 @@
 
 #define SYMBOL_HASH_SIZE		503
 
+namespace Nfs {
+
 struct Symbol {
 	Symbol		*collision;
 	char		symbol [1];
@@ -56,5 +58,7 @@ public:
 	char			*next;
 	SyncObject		syncObject;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SYMBOLMANAGER_H__E0895BC1_FD2A_11D4_990D_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 template <class Source, class Encrypt, class Encode>
 class EncryptTransform : public Transform  
 {
@@ -74,5 +76,7 @@ public:
 	Encrypt	encrypt;
 	Encode	encode;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ENCRYPTTRANSFORM_H__5C655B30_36DF_4B2B_8C23_F534B3BD2092__INCLUDED_)

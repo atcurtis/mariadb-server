@@ -18,6 +18,8 @@
 
 #include <memory.h>
 
+namespace Nfs {
+
 template <typename T, uint width> class SparseArray
 {
 #ifdef _DEBUG
@@ -150,5 +152,7 @@ protected:
 	uint	counts[10];
 	void	**tree;
 };
+
+} // namespace Nfs
 
 #endif

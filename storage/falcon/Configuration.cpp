@@ -47,6 +47,8 @@
 #define ULL(a)		((uint64) a)
 #endif
 
+namespace Nfs {
+
 #ifdef STORAGE_ENGINE
 #define CONFIG_FILE	"falcon.conf"
 
@@ -436,3 +438,5 @@ void Configuration::setRecordMemoryMax(uint64 value)
 	falcon_record_memory_max = recordMemoryMax;
 #endif
 }
+
+} // namespace Nfs

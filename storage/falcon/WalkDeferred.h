@@ -19,6 +19,8 @@
 #include "IndexWalker.h"
 #include "DeferredIndexWalker.h"
 
+namespace Nfs {
+
 class WalkDeferred : public IndexWalker
 {
 public:
@@ -31,5 +33,7 @@ public:
 	DINode					*node;
 	DeferredIndex			*deferredIndex;
 };
+
+} // namespace Nfs
 
 #endif

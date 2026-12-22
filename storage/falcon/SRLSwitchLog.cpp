@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLSwitchLog::SRLSwitchLog()
 {
 
@@ -38,3 +40,5 @@ void SRLSwitchLog::read()
 {
 
 }
+
+} // namespace Nfs

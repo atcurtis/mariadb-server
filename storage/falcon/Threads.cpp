@@ -29,6 +29,8 @@
 #define ASSERT(arg)
 #endif
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -339,3 +341,4 @@ Thread* Threads::startWhenever(const char *desc, void (fn)(void *), void *arg, T
 	return NULL;
 }
 
+} // namespace Nfs

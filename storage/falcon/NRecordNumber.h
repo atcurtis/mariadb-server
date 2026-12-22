@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class Context;
 
 class NRecordNumber : public NNode  
@@ -41,5 +43,7 @@ public:
 	int		contextId;
 	int		valueSlot;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NRECORDNUMBER_H__84FD1982_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

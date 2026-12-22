@@ -37,6 +37,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 int TimeStamp::getString(int length, char * buffer)
 {
 	//return DateTime::getString ("%Y-%m-%d %H:%M", length, buffer);
@@ -95,3 +97,5 @@ void TimeStamp::setDate(DateTime value)
 	date = value.getMilliseconds();
 	nanos = 0;
 }
+
+} // namespace Nfs

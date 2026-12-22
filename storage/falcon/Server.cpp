@@ -51,6 +51,8 @@
 
 #define	LOG_TIMEOUT			10000
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -1596,3 +1598,5 @@ void Server::notInStorageEngine()
 {
 	throw SQLError(FEATURE_NOT_YET_IMPLEMENTED, "feature not implemented in storage engine");
 }
+
+} // namespace Nfs

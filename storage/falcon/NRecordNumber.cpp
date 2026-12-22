@@ -26,6 +26,8 @@
 #include "Value.h"
 #include "SQLError.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -74,3 +76,5 @@ const char* NRecordNumber::getName()
 {
 	return "RECORD_NUMBER";
 }
+
+} // namespace Nfs

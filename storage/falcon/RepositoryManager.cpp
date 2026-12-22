@@ -31,6 +31,8 @@
 
 #define HASH(address,size)				(int)(((UIPTR) address >> 2) % size)
 
+namespace Nfs {
+
 static const char *schedule = "7 1,6,11,16,21,26,31,36,41,46,51,56";
 
 #ifdef _DEBUG
@@ -173,3 +175,5 @@ void RepositoryManager::close()
 		for (Repository *repository = repositories [n]; repository; repository = repository->collision)
 			repository->close();
 }
+
+} // namespace Nfs

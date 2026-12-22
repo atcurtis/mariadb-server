@@ -26,6 +26,8 @@
 #include "SyncObject.h"
 #include "Sync.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -188,3 +190,5 @@ int RecoveryObjects::getCurrentState(int objectNumber, int tableSpaceId)
 	
 	return (object) ? object->state : objUnknown;
 }
+
+} // namespace Nfs

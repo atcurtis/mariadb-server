@@ -34,6 +34,8 @@
 #include "Format.h"
 #include "Serialize.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -494,3 +496,5 @@ Transaction* RecordVersion::findTransaction(void)
 {
 	return format->table->database->transactionManager->findTransaction(transactionState->transactionId);
 }
+
+} // namespace Nfs

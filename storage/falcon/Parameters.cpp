@@ -25,6 +25,8 @@
 #include "Parameters.h"
 #include "Parameter.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -135,3 +137,5 @@ void Parameters::setValue(const char *name, const char *value)
 
 	putValue (name, value);
 }
+
+} // namespace Nfs

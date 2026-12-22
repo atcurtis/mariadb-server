@@ -39,6 +39,8 @@
 #define TERM					(WHITE | PUNCT)
 #define MULTI_CHAR				4
 
+namespace Nfs {
+
 enum TokenType {
 	 PUNCTUATION_CHAR,
 	 NAME,
@@ -177,5 +179,7 @@ public:
 	LinkedList	tables;
 	Syntax* parseIndexFields(void);
 };
+
+} // namespace Nfs
 
 #endif

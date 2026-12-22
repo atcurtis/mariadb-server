@@ -26,6 +26,8 @@
 
 #define NETFRASERVER		"NetfraServer"
 
+namespace Nfs {
+
 class ResultSet;
 class Connection;
 
@@ -62,5 +64,7 @@ public:
 	int			useCount;
 	int32		handle;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DATABASEMETADATA_H__C3220BA1_0199_11D3_AB6F_0000C01D2301__INCLUDED_)

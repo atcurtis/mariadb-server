@@ -28,6 +28,8 @@
 // Using a negative record number, that is not
 // END_BUCKET (-1) or END_LEVEL (-2) which are defined
 // in Page.h
+namespace Nfs {
+
 static const int32 INITIAL_LAST_RECORD_NUMBER = -3;		
 
 IndexWalker::IndexWalker(Index *idx, Transaction *trans, int flags)
@@ -582,3 +584,5 @@ void IndexWalker::corrupt(const char *text)
 {
 	ASSERT(false);
 }
+
+} // namespace Nfs

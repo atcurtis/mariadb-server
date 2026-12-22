@@ -20,6 +20,8 @@
 #include "Dbb.h"
 #include "Stream.h"
 
+namespace Nfs {
+
 SRLUpdateBlob::SRLUpdateBlob(void)
 {
 }
@@ -80,3 +82,5 @@ void SRLUpdateBlob::print(void)
 	logPrint("UpdateBlob trans %d, section %d, record %d, length %d \n",
 			transactionId, sectionId, recordNumber, length);
 }
+
+} // namespace Nfs

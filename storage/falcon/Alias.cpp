@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Alias::Alias(JString keyString, JString valueString)
 {
 	key = keyString;
@@ -34,3 +36,5 @@ Alias::~Alias()
 {
 
 }
+
+} // namespace Nfs

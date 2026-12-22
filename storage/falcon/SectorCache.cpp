@@ -22,6 +22,8 @@
 
 #define SECTOR_BUFFER_ALIGNMENT	= 4096;
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -129,3 +131,5 @@ void SectorCache::writePage(Bdb* bdb)
 			return;
 			}
 }
+
+} // namespace Nfs

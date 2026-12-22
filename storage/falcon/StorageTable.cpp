@@ -32,6 +32,8 @@
 #include "MySQLCollation.h"
 #include "Log.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -688,3 +690,5 @@ void StorageTable::clearStatement(void)
 	indexWalker = NULL;
 	historyIndex = 0;
 }
+
+} // namespace Nfs

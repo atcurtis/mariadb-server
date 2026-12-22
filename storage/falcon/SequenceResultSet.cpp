@@ -30,6 +30,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SequenceResultSet::SequenceResultSet(ResultSet *source) : MetaDataResultSet (source)
 {
 	sequenceManager = resultSet->database->sequenceManager;
@@ -57,3 +59,5 @@ bool SequenceResultSet::next()
 
 	return true;
 }
+
+} // namespace Nfs

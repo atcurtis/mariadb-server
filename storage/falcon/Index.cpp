@@ -50,6 +50,8 @@
 #define SEGMENT_BYTE(segment,count)		((indexVersion >= INDEX_VERSION_1) ? count - segment : segment)
 #define PAD_BYTE(field)					((indexVersion >= INDEX_VERSION_1) ? field->indexPadByte : 0)
 
+namespace Nfs {
+
 static const char *tables[] = {
 	"Indexes",
 	"IndexFields",
@@ -1232,3 +1234,5 @@ void Index::scanDIHash(IndexKey* scanKey, int searchFlags, Bitmap *bitmap)
 			}
 		}
 }
+
+} // namespace Nfs

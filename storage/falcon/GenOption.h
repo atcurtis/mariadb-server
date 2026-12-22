@@ -16,11 +16,15 @@
 #ifndef _GenOption_
 #define _GenOption_
 
+namespace Nfs {
+
 enum GenOption {
 	genHeader,
 	genPrototypes,
 	genBody,
 	genExternal,
 	};
+
+} // namespace Nfs
 
 #endif

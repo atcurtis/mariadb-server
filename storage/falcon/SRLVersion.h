@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 static const int srlVersion0		= 0;
 static const int srlVersion1		= 1;	// Added length and data to SRLIndexPage
 static const int srlVersion2		= 2;	// Added transactionId to SRLCreateIndex
@@ -58,5 +60,7 @@ public:
 
 	int version;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLVERSION_H__E60E0DD2_7FDC_40EF_BC8B_7B30DAB5744F__INCLUDED_)

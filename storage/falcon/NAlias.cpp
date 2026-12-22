@@ -24,6 +24,8 @@
 #include "Stream.h"
 #include "PrettyPrint.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -112,3 +114,5 @@ void NAlias::prettyPrint(int level, PrettyPrint* pp)
 	pp->put ("Alias\n");
 	expr->prettyPrint (level, pp);
 }
+
+} // namespace Nfs

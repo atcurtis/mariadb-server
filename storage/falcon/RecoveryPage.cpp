@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 RecoveryPage::RecoveryPage(int objNumber, int tblSpaceId)
 {
 	objectNumber = objNumber;
@@ -37,3 +39,5 @@ RecoveryPage::~RecoveryPage()
 {
 
 }
+
+} // namespace Nfs

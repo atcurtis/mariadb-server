@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 ValueSet::ValueSet(Index *idx)
 {
 	index = idx;
@@ -60,3 +62,5 @@ void ValueSet::reset()
 {
 
 }
+
+} // namespace Nfs

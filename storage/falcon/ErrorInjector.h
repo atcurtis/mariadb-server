@@ -15,6 +15,8 @@
 #ifndef ErrorInjector_H
 #define ErrorInjector_H
 
+namespace Nfs {
+
 enum InjectorEventType{
 	InjectorSerialLogAppend = 0,
 	InjectorRecoveryPhase1 = 1,
@@ -58,5 +60,7 @@ public:
 #define ERROR_INJECTOR_EVENT(type, param)
 #define ERROR_INJECTOR_PARSE(type, param)
 #endif
+
+} // namespace Nfs
 
 #endif

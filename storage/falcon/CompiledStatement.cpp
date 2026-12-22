@@ -66,6 +66,8 @@
 #include "Log.h"
 #include "Interlock.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -602,7 +604,7 @@ Fsb* CompiledStatement::compileStream(Context * context, LinkedList & conjuncts,
 
 	if (count > 0)
 		{
-		NNode *boolean = false;
+		NNode *boolean = NULL;
 
 		if (count > 1)
 			boolean = new NNode (this, And, count);
@@ -1266,3 +1268,5 @@ JString CompiledStatement::getNameString(Syntax *syntax)
 
 	return JString(temp, (int) (p - temp));
 }
+
+} // namespace Nfs

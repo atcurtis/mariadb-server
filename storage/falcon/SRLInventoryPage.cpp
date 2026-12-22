@@ -24,6 +24,8 @@
 #include "Log.h"
 
 // Recreate inventory page 
+namespace Nfs {
+
 void SRLInventoryPage::pass2()
 {
 	if (control->isPostFlush())
@@ -61,3 +63,4 @@ SRLInventoryPage::~SRLInventoryPage()
 {
 }
 
+} // namespace Nfs

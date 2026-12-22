@@ -26,6 +26,8 @@
 
 #define IMAGE_HASH_SIZE		101
 
+namespace Nfs {
+
 class Database;
 class Image;
 class ImageManager;
@@ -59,5 +61,7 @@ public:
 	Images		*primary;
 	ImageManager *manager;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_IMAGES_H__42BED353_8E56_11D3_AB7E_0000C01D2301__INCLUDED_)

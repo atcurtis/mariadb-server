@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLRollback::SRLRollback()
 {
 
@@ -71,3 +73,5 @@ void SRLRollback::rollback()
 	SerialLogTransaction *transaction = log->findTransaction(transactionId);
 	transaction->setFinished();		
 }
+
+} // namespace Nfs

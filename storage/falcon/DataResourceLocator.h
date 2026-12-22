@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class PreparedStatement;
 class ResultSet;
 class Stream;
@@ -49,5 +51,7 @@ public:
 	virtual ~DataResourceLocator();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_DATARESOURCELOCATOR_H__31E372B3_B24B_11D2_AB5E_0000C01D2301__INCLUDED_)

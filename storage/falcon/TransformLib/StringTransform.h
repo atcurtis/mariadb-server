@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 class StringTransform : public Transform  
 {
 public:
@@ -43,5 +45,7 @@ public:
 	const UCHAR	*end;
 	UCHAR		*data;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_STRINGTRANSFORM_H__7F8C2F45_EAAE_4ADD_A439_01ED8CE60FC7__INCLUDED_)

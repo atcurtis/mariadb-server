@@ -27,6 +27,8 @@
 #include "NNode.h"
 #include "Value.h"
 
+namespace Nfs {
+
 class NConstant : public NNode  
 {
 public:
@@ -43,5 +45,7 @@ public:
 
 	Value	value;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NCONSTANT_H__02AD6A5C_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

@@ -18,6 +18,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLSectionPromotion : public SerialLogRecord
 {
 public:
@@ -37,5 +39,7 @@ public:
 	const UCHAR	*data;
 	virtual void print(void);
 };
+
+} // namespace Nfs
 
 #endif

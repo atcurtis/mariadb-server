@@ -32,6 +32,8 @@
 #include "Configuration.h"
 #include "SerialLogWindow.h"
 
+namespace Nfs {
+
 static const uint MIDPOINT = DEFERRED_INDEX_FANOUT / 2;
 static char printable[256];
 
@@ -871,3 +873,4 @@ void DeferredIndex::release()
 		delete this;
 }
 
+} // namespace Nfs

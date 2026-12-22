@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Database;
 
 class Schema  
@@ -42,5 +44,7 @@ public:
 	int			systemId;
 	int			sequenceInterval;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCHEMA_H__3F08D185_DFEF_4312_BBD0_0E37A0156EE0__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "EncodedDataStream.h"
 
+namespace Nfs {
+
 class Transaction;
 class Table;
 class Record;
@@ -44,5 +46,7 @@ public:
 	Transaction	*transaction;
 	int			itemCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ENCODEDRECORD_H__3472AE47_92A9_4A28_8B30_503BA48C86B1__INCLUDED_)

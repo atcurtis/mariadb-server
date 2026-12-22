@@ -20,6 +20,8 @@
 #include "TableSpace.h"
 #include "Database.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -105,3 +107,5 @@ void SRLTableSpaces::print()
 			tableSpace->name.getString(), tableSpace->tableSpaceId, tableSpace->filename.getString());
 		}
 }
+
+} // namespace Nfs

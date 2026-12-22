@@ -32,6 +32,8 @@
 #include "Sync.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -221,3 +223,5 @@ void SQLError::setObject(const char *schema, const char *name)
 	objectName = name;
 	objectSchema = schema;
 }
+
+} // namespace Nfs

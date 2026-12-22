@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Row::Row()
 {
 
@@ -43,3 +45,5 @@ int Row::getNumberValues()
 {
 	return 0;
 }
+
+} // namespace Nfs

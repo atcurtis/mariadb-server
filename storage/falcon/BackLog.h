@@ -20,6 +20,8 @@
 
 #define BACKLOG_FILE		"_falcon_backlog.fts"
 
+namespace Nfs {
+
 class Database;
 class Dbb;
 class Section;
@@ -48,5 +50,7 @@ public:
 	int			priorBacklogged;
 	int			priorReconstituted;
 };
+
+} // namespace Nfs
 
 #endif

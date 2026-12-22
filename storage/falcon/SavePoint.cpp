@@ -25,6 +25,8 @@
 #include "RecordVersion.h"
 #include "Format.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -70,3 +72,5 @@ void SavePoint::backlogRecord(RecordVersion* record)
 	
 	record->format->table->backlogRecord(record, backloggedRecords);
 }
+
+} // namespace Nfs

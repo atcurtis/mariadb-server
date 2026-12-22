@@ -25,6 +25,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLCreateIndex : public SerialLogRecord  
 {
 public:
@@ -43,5 +45,7 @@ public:
 	int			indexVersion;
 	int32		pageNumber;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLCREATEINDEX_H__4044BC3E_E422_4CB3_B61F_316DD6ED5B96__INCLUDED_)

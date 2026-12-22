@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Stream;
 
 static const int FullTree	= 1;
@@ -42,5 +44,7 @@ public:
 	int		flags;
 	Stream	*stream;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PRETTYPRINT_H__8416D515_0540_11D6_B8F7_00E0180AC49E__INCLUDED_)

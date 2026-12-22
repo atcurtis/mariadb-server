@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 FilterDifferences::FilterDifferences(InversionFilter *leave, InversionFilter *stay)
 {
 	leaving = leave;
@@ -56,3 +58,5 @@ InversionWord* FilterDifferences::getWord()
 
 	return NULL;
 }
+
+} // namespace Nfs

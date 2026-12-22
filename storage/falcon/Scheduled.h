@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class Scheduled  
 {
 public:
@@ -32,5 +34,7 @@ public:
 	virtual ~Scheduled();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCHEDULED_H__9E13C6D3_1F3E_11D3_AB74_0000C01D2301__INCLUDED_)

@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 PrivilegeObject::PrivilegeObject(Database *db)
 {
 	database = db;
@@ -55,3 +57,5 @@ bool PrivilegeObject::isNamed(const char *objectSchema, const char *objectName)
 {
 	return !strcmp (objectSchema, schemaName) && !strcmp (objectName, name);
 }
+
+} // namespace Nfs

@@ -27,6 +27,8 @@
 #define MAX_INV_KEY		128
 #define MAX_INV_WORD	100
 
+namespace Nfs {
+
 class InversionWord  
 {
 public:
@@ -42,5 +44,7 @@ public:
 	ULONG	wordNumber;
 	int		wordLength;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INVERSIONWORD_H__EB3207E3_D03A_11D4_98FF_0000C01D2301__INCLUDED_)

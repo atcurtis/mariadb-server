@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Value;
 class Index;
 CLASS(Field);
@@ -40,5 +42,7 @@ public:
 	Index	*index;
 	Field	*field;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_VALUESET_H__D0D35F0F_BD7A_4D21_A33F_EB355F5D7F97__INCLUDED_)

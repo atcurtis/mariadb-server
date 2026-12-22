@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 UnTable::UnTable(const char *schema, const char *tableName)
 {
 	name = tableName;
@@ -34,3 +36,5 @@ UnTable::~UnTable()
 {
 
 }
+
+} // namespace Nfs

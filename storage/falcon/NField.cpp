@@ -32,6 +32,8 @@
 #include "Log.h"
 #include "PrettyPrint.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -152,3 +154,5 @@ Collation* NField::getCollation()
 {
 	return field->collation;
 }
+
+} // namespace Nfs

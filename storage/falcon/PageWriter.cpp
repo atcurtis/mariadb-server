@@ -29,6 +29,8 @@
 #include "Transaction.h"
 #include "IOx.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -424,3 +426,5 @@ void PageWriter::validate()
 		ASSERT(hit);
 		}
 }
+
+} // namespace Nfs

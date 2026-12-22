@@ -18,6 +18,8 @@
 
 #include "IndexKey.h"
 
+namespace Nfs {
+
 class Index;
 class Transaction;
 class Record;
@@ -63,5 +65,7 @@ public:
 	bool			first;
 	bool			firstRecord;
 };
+
+} // namespace Nfs
 
 #endif

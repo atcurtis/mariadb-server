@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class Role;
 
 class UserRole  
@@ -39,5 +41,7 @@ public:
 	bool		defaultRole;
 	int			mask;	
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_USERROLE_H__5327FF01_B89E_11D3_98BF_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #define FILTERSETS_HASH_SIZE		101
 
+namespace Nfs {
+
 class Database;
 class FilterSet;
 
@@ -42,5 +44,7 @@ public:
 	Database	*database;
 	FilterSet	*filterSets [FILTERSETS_HASH_SIZE];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FILTERSETMANAGER_H__1F63A283_9414_11D5_899A_CC4599000000__INCLUDED_)

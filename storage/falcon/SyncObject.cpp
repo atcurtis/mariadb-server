@@ -60,6 +60,8 @@
 
 #define BACKOFF_INTERVAL	(thread->random % 1000)
 
+namespace Nfs {
+
 #ifdef TRACE_SYNC_OBJECTS
 
 #define BUMP(counter)							++counter
@@ -1129,4 +1131,6 @@ void SyncObject::backoff(Thread* thread)
 	
 	thread->backoff += a;
 }
+
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 0

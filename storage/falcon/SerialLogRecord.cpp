@@ -30,6 +30,8 @@
 
 #define GET_BYTE	((control->input < control->inputEnd) ? *control->input++ : control->getByte())
 
+namespace Nfs {
+
 static const int FIXED_INT_LENGTH = 5;
 
 #define BYTES_POS(n)	((n < (1<<6)) ? 1 : \
@@ -319,3 +321,5 @@ void SerialLogRecord::logPrint(const char* text, ...)
 	else
 		printf("Log %s", temp);
 }
+
+} // namespace Nfs

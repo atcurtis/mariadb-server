@@ -36,6 +36,8 @@
 
 #define YEAR		5
 
+namespace Nfs {
+
 static const int maxValues [SCHEDULE_ELEMENTS+1] = { 60, 60, 24, 32, 12, 2100 };
 
 #ifdef _DEBUG
@@ -268,3 +270,5 @@ int Schedule::validateSchedule(const char* scheduleString)
 		return false;
 		}
 }
+
+} // namespace Nfs

@@ -31,6 +31,8 @@
 #include "Queue.h"
 #include "Bitmap.h"
 
+namespace Nfs {
+
 static const unsigned int altLogFlag	= 0x80000000;
 static const int srlSignature			= 123456789;
 static const int SLT_HASH_SIZE			= 1001;
@@ -250,5 +252,7 @@ public:
 private:
 	Thread *volatile	writer;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SERIALLOG_H__D2A71E6B_A3B0_41C8_9C73_628DA067F722__INCLUDED_)

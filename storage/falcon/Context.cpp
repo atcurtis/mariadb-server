@@ -30,6 +30,8 @@
 #include "Connection.h"
 #include "CycleLock.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -254,3 +256,5 @@ void Context::checkRecordLimits(Statement *statement)
 		++statement->stats.records >= connection->maxRecords)
 		throw SQLEXCEPTION (RUNTIME_ERROR, "max statement records (%d) exceeded\n", connection->maxRecords);
 }
+
+} // namespace Nfs

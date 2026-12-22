@@ -36,6 +36,8 @@
 			(recordNumber < SHIFT(20)) ? 3 :	\
 			(recordNumber < SHIFT(27)) ? 4 : 5)
 			
+namespace Nfs {
+
 class IndexPage;
 
 class IndexNode
@@ -158,5 +160,7 @@ inline bool IndexNode::isEnd(void)
 {
 	return nextNode == NULL || number == END_BUCKET || number == END_LEVEL;
 }
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INDEXNODE_H__F25B47A4_C0C8_11D4_98FC_0000C01D2301__INCLUDED_)

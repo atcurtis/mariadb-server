@@ -26,6 +26,8 @@
 
 #include "Value.h"
 
+namespace Nfs {
+
 CLASS(Statement);
 
 class Row  
@@ -39,5 +41,7 @@ public:
 
 	Value	nullValue;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_ROW_H__12A51DD1_B381_11D6_B914_00E0180AC49E__INCLUDED_)

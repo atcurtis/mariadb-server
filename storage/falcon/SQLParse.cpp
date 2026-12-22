@@ -36,6 +36,8 @@
 //#define DEBUG
 #define DIGIT(c)			(c >= '0' && c <= '9')
 
+namespace Nfs {
+
 static char		characters [256];
 
 typedef struct priv {
@@ -3308,3 +3310,5 @@ Syntax* SQLParse::parseCreateTableSpace(SyntaxType nodeType)
 		
 	return makeNode(nodeType, name, fileName, makeNode(options));
 }
+
+} // namespace Nfs

@@ -19,6 +19,8 @@
 #include "MemControl.h"
 #include "MemMgr.h"
 
+namespace Nfs {
+
 MemControl::MemControl(void)
 {
 	count = 0;
@@ -120,4 +122,6 @@ uint64 MemControl::getCurrentMemory(int poolMask)
 	
 	return inUse;
 }
+
+} // namespace Nfs
 #endif // PERFORMANCE_TREE_USE_MEMORY_ALLOCATOR_VERSION --- version 1

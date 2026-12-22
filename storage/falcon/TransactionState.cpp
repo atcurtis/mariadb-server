@@ -18,6 +18,8 @@
 #include "Interlock.h"
 #include "Sync.h"
 
+namespace Nfs {
+
 extern uint		falcon_lock_wait_timeout;
 
 TransactionState::TransactionState()
@@ -56,3 +58,5 @@ bool TransactionState::committedBefore(TransId transactionId)
 {
 	return commitId && commitId < transactionId;
 }
+
+} // namespace Nfs

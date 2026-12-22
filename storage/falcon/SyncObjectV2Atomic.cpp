@@ -43,6 +43,8 @@
 #  include "Sync.h"
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_DEBUG >= 1
 
+namespace Nfs {
+
 /*********************************************************************/
 /****************************** Defines  *****************************/
 /*********************************************************************/
@@ -1051,5 +1053,7 @@ void SyncObject::ignoreThreadTracking(void)
 	ThreadLockTracking = 0;
 }
 #endif // PERFORMANCE_TREE_THREAD_MAX_TRACKED_LOCKS > 0
+
+} // namespace Nfs
 
 #endif // PERFORMANCE_TREE_SYNC_OBJECT_VERSION == 1

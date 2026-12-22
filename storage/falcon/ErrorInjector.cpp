@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+namespace Nfs {
+
 ErrorInjector::ErrorInjector():
 	iterations(-1),type(InjectorTypeMax),param(0)
 {
@@ -62,3 +64,5 @@ void ErrorInjector::processEvent(InjectorEventType eventType , int eventParam)
 		if (--iterations <= 0)
 			FATAL("Crash due to error injection");
 }
+
+} // namespace Nfs

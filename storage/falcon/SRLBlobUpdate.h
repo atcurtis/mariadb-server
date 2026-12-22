@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLBlobUpdate : public SerialLogRecord  
 {
 public:
@@ -45,5 +47,7 @@ public:
 	int32		dataPage;
 	int			dataLine;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLBLOBUPDATE_H__7E4768DE_57C2_43B3_9F54_18044725A897__INCLUDED_)

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class CoterieRange  
 {
 public:
@@ -38,5 +40,7 @@ public:
 	int32			fromIPaddress;
 	int32			toIPaddress;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_COTERIERANGE_H__8416D513_0540_11D6_B8F7_00E0180AC49E__INCLUDED_)

@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class MemoryResultSetColumn  
 {
 public:
@@ -37,5 +39,7 @@ public:
 	int			scale;
 	int			type;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_MEMORYRESULTSETCOLUMN_H__E4CF0404_0ECC_11D3_AB71_0000C01D2301__INCLUDED_)

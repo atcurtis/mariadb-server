@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Value;
 class IndexKey;
 
@@ -50,5 +52,7 @@ public:
 	Collation	*collision;
 	int			useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_COLLATION_H__1F63A286_9414_11D5_899A_CC4599000000__INCLUDED_)

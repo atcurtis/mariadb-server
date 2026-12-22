@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 Privilege::Privilege(PrivObject type, PrivilegeObject *obj, int32 mask)
 {
 	objectType = type;
@@ -35,3 +37,5 @@ Privilege::~Privilege()
 {
 
 }
+
+} // namespace Nfs

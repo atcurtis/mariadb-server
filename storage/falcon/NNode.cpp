@@ -40,6 +40,8 @@
 
 #define SIGNATURE	0xabcdef01
 
+namespace Nfs {
+
 static const char *nodeNames [] = {
 	"Nothing",
 	"Insert",
@@ -1146,3 +1148,5 @@ bool NNode::isUniqueIndex()
 {
 	return false;
 }
+
+} // namespace Nfs

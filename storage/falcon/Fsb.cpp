@@ -18,17 +18,21 @@
 //////////////////////////////////////////////////////////////////////
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
 #endif
 
+} // namespace Nfs
 #include <stdio.h>
 #include "Engine.h"
 #include "Fsb.h"
 #include "Log.h"
 #include "Stream.h"
 #include "NNode.h"
+namespace Nfs {
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -75,3 +79,5 @@ int Fsb::getStreamIndex(Statement *statement)
 {
 	return 0;
 }
+
+} // namespace Nfs

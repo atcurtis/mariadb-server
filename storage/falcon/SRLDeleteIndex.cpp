@@ -31,6 +31,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLDeleteIndex::SRLDeleteIndex()
 {
 
@@ -108,3 +110,5 @@ void SRLDeleteIndex::commit(void)
 
 	IndexRootPage::deleteIndex(dbb, indexId, transactionId);
 }
+
+} // namespace Nfs

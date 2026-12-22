@@ -26,6 +26,8 @@
 
 #include "SynchronizationObject.h"
 
+namespace Nfs {
+
 class LinkedList;
 
 class Sync
@@ -53,5 +55,7 @@ public:
 	void mark(const char* text);
 #endif // PERFORMANCE_TREE_THREAD_IMPLEMENT_MARKING
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SYNC_H__59333A55_BC53_11D2_AB5E_0000C01D2301__INCLUDED_)

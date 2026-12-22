@@ -26,6 +26,8 @@
 
 #include "ResultSet.h"
 
+namespace Nfs {
+
 class MetaDataResultSet : public ResultSet  
 {
 public:
@@ -40,5 +42,7 @@ public:
 
 	ResultSet *resultSet;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_METADATARESULTSET_H__C3220BA2_0199_11D3_AB6F_0000C01D2301__INCLUDED_)

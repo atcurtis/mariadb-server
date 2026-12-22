@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Configuration  
 {
 public:
@@ -65,5 +67,7 @@ public:
 	bool		useDeferredIndexHash;
 	uint64		maxMemoryAddress;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_CONFIGURATION_H__FE192389_82EE_4E37_BA07_19A71BCFF487__INCLUDED_)

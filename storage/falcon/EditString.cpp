@@ -27,6 +27,8 @@
 #define DECIMAL_POINT		'.'
 #define NUMERIC_SEPARATOR	','
 
+namespace Nfs {
+
 extern const char *months [];
 extern const char *weekDays [];
 
@@ -416,7 +418,7 @@ char* EditString::formatDate(DateTime date, char *to)
 	struct tm	stuff, *time = &stuff;
 	date.getLocalTime (&stuff);
 	int 		month = time->tm_mon + 1;
-	const char	*monthString = ::months [month - 1];
+	const char	*monthString = Nfs::months [month - 1];
 	const char	*zoneString = DateTime::getTimeZone();
 	int 		year = time->tm_year + 1900;
 	int 		day = time->tm_mday;
@@ -424,7 +426,7 @@ char* EditString::formatDate(DateTime date, char *to)
 	int			minute = time->tm_min;
 	int			second = time->tm_sec;
 	int			julian = time->tm_yday + 1;
-	const char	*dayString = ::weekDays [time->tm_wday];
+	const char	*dayString = Nfs::weekDays [time->tm_wday];
 	int 		dayPos = 0, monthPos = 0, yearPos = 0, weekPos = 0, nPos = 0;
 	int			hourPos = 0, minutePos = 0, secondPos = 0, julianPos = 0;
 	int			tpos = 0, zonePos = 0;
@@ -573,3 +575,5 @@ char* EditString::format(const char * str, char * output)
 
 	return format (&value, output);
 }
+
+} // namespace Nfs

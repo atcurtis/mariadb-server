@@ -33,6 +33,8 @@
 #include "Database.h"
 #include "RecordLocatorPage.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -257,3 +259,5 @@ int Debug::getPageId(Page* page)
 			return 0;
 		}
 }
+
+} // namespace Nfs

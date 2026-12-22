@@ -27,6 +27,8 @@
 #include "Section.h"
 #include "IndexPage.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -206,3 +208,5 @@ void SectionPage::backup(EncodedDataStream* stream)
 void SectionPage::restore(EncodedDataStream* stream)
 {
 }
+
+} // namespace Nfs

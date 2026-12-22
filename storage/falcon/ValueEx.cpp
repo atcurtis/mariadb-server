@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 ValueEx::ValueEx()
 {
 	temp = NULL;
@@ -46,3 +48,5 @@ ValueEx::ValueEx(Record * record, int fieldId)
 	temp = NULL;
 	record->getValue (fieldId, this);
 }
+
+} // namespace Nfs

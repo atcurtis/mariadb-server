@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 FsbOuterJoin::FsbOuterJoin(CompiledStatement *statement, int numberStreams, Row *rowSource) : FsbJoin (statement, numberStreams, rowSource)
 {
 	stateSlot = statement->getGeneralSlot();
@@ -78,3 +80,5 @@ Value* FsbOuterJoin::getValue(Statement *statement, int index)
 	return &nullValue;
 }
 ***/
+
+} // namespace Nfs

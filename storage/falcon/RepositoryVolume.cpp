@@ -46,6 +46,8 @@
 #define VOLUME_INDEX_VERSION	0
 #define VOLUME_SECTION_ID		0
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -575,3 +577,5 @@ void RepositoryVolume::reportStatistics()
 {
 	dbb->reportStatistics();
 }
+
+} // namespace Nfs

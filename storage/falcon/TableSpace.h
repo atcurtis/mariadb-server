@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 static const int TABLESPACE_TYPE_TABLESPACE		= 0;
 static const int TABLESPACE_TYPE_REPOSITORY		= 1;
 
@@ -68,5 +70,7 @@ public:
 	
 	JString		comment;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TABLESPACE_H__FAD68264_27D0_4E8B_B19C_911F9DC25A89__INCLUDED_)

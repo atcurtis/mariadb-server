@@ -31,6 +31,8 @@
 #endif
 
 
+namespace Nfs {
+
 enum SqlCode {
 	SYNTAX_ERROR				= -1,
 	FEATURE_NOT_YET_IMPLEMENTED = -2,
@@ -85,5 +87,7 @@ public:
 	virtual const char	*getObjectName()	{ return NULL; };
 	virtual ~SQLException() {};
     };
+
+} // namespace Nfs
 
 #endif

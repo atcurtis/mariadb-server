@@ -26,6 +26,8 @@
 
 #include "NNode.h"
 
+namespace Nfs {
+
 class NStat : public NNode  
 {
 public:
@@ -40,5 +42,7 @@ public:
 	bool	distinct;
 	int		countSlot;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NSTAT_H__3C895E42_F564_11D3_98D9_0000C01D2301__INCLUDED_)

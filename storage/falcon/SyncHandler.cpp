@@ -25,6 +25,8 @@
 #include "Thread.h"
 #include "Dbb.h"
 
+namespace Nfs {
+
 extern uint64		falcon_initial_allocation;
 
 #ifdef USE_FALCON_SYNC_HANDLER
@@ -790,3 +792,5 @@ void SyncHandler::showPossibleDeadlockStack(DeadlockInfo *dli, int showOrder)
 		showLocationStack(sampleLsi2);
 }
 #endif
+
+} // namespace Nfs

@@ -29,6 +29,8 @@
 #include "Dbb.h"
 #include "Log.h"
 
+namespace Nfs {
+
 SRLUpdateIndex::SRLUpdateIndex(void)
 {
 }
@@ -346,3 +348,5 @@ void SRLUpdateIndex::thaw(DeferredIndex* deferredIndex)
 	control->fini();
 	window->deactivateWindow();
 }
+
+} // namespace Nfs

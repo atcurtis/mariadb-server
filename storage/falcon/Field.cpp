@@ -28,6 +28,8 @@
 #include "Value.h"
 #include "Repository.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -400,3 +402,5 @@ bool Field::isString()
 		}
 
 }
+
+} // namespace Nfs

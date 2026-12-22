@@ -26,6 +26,8 @@
 
 #include "Row.h"
 
+namespace Nfs {
+
 class Value;
 class Record;
 class Collation;
@@ -52,5 +54,7 @@ public:
 	Record	**object;
 	Row		*row;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SORTRECORD_H__84FD1962_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

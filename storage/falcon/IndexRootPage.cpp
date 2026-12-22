@@ -39,6 +39,8 @@
 #include "SRLUpdateIndex.h"
 #include "WalkIndex.h"
 
+namespace Nfs {
+
 static IndexKey dummyKey;
 
 #ifdef _DEBUG
@@ -1095,3 +1097,5 @@ void IndexRootPage::repositionIndex(Dbb* dbb, int indexId, WalkIndex* walkIndex)
 	walkIndex->setNodes(page->nextPage, page->length - OFFSET(IndexPage*, nodes), page->nodes);
 	bdb->release(REL_HISTORY);
 }
+
+} // namespace Nfs

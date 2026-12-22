@@ -21,6 +21,8 @@
 #include "Dbb.h"
 #include "Section.h"
 
+namespace Nfs {
+
 SRLBlobDelete::SRLBlobDelete(void)
 {
 }
@@ -84,3 +86,5 @@ void SRLBlobDelete::print(void)
 	logPrint("BlobDelete locator page %d/%d, line %d, blob page %d/%d\n",
 			 locatorPage, tableSpaceId, locatorLine, dataPage, dataLine);
 }
+
+} // namespace Nfs

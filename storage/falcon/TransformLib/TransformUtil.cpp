@@ -26,6 +26,8 @@
 //////////////////////////////////////////////////////////////////////
 
 
+namespace Nfs {
+
 JString TransformUtil::getString(Transform *transform)
 {
 	JString string;
@@ -45,3 +47,5 @@ bool TransformUtil::compareDigests(Transform *transform1, Transform *transform2)
 
 	return memcmp(hash1, hash2, sizeof(hash2)) == 0;
 }
+
+} // namespace Nfs

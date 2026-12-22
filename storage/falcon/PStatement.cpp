@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 PStatement::PStatement()
 {
 	statement = NULL;
@@ -55,3 +57,5 @@ void PStatement::close()
 
 	statement = NULL;
 }
+
+} // namespace Nfs

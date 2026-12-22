@@ -16,6 +16,8 @@
 #ifndef _PRIORITY_H_
 #define _PRIORITY_H_
 
+namespace Nfs {
+
 static const int PRIORITY_LOW		= 1;
 static const int PRIORITY_MEDIUM	= 2;
 static const int PRIORITY_HIGH		= 3;
@@ -35,5 +37,7 @@ public:
 	PriorityScheduler	*scheduler;
 	int					priority;
 };
+
+} // namespace Nfs
 
 #endif

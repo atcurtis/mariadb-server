@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Session;
 
 
@@ -39,5 +41,7 @@ public:
 	Session		*first;
 	Session		*last;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SESSIONQUEUE_H__02DBE360_7484_11D4_88AC_1C1AD6000000__INCLUDED_)

@@ -30,6 +30,8 @@
 #define SEARCHABLE			2
 #define CASE_INSENSITIVE	4
 
+namespace Nfs {
+
 class Table;
 class ForeignKey;
 class Transaction;
@@ -39,7 +41,6 @@ class Repository;
 
 enum JdbcType;
 
-START_NAMESPACE
 class Field
 {
 public:
@@ -81,6 +82,7 @@ public:
 	int			flags;
 	char		indexPadByte;
 };
-END_NAMESPACE
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FIELD_H__02AD6A43_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

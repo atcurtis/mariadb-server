@@ -26,6 +26,8 @@
 
 #include "Transform.h"
 
+namespace Nfs {
+
 class HexTransform : public Transform  
 {
 public:
@@ -39,5 +41,7 @@ public:
 	bool		encode;
 	Transform	*source;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_HEXTRANSFORM_H__B6757056_14F5_4D74_81D7_D6A16ED3E0C3__INCLUDED_)

@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SearchHit::SearchHit()
 {
 	hits = 0;
@@ -62,3 +64,5 @@ void SearchHit::setWordMask(int wordMask)
 	score += boost;
 	wordScore = count;
 }
+
+} // namespace Nfs

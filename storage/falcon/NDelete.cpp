@@ -30,6 +30,8 @@
 #include "Privilege.h"
 
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -138,3 +140,4 @@ Value* NDelete::getValue(Statement *statement, int index)
 }
 ***/
 
+} // namespace Nfs

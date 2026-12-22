@@ -29,6 +29,8 @@
 #include "SQLError.h"
 #include "IndexKey.h"
 
+namespace Nfs {
+
 static const int INDEX_VERSION_0		= 0;
 static const int INDEX_VERSION_1		= 1;
 static const int INDEX_VERSION_2		= 2;
@@ -170,5 +172,7 @@ private:
 			throw SQLError (INDEX_OVERFLOW, "maximum index key length exceeded");
 	}
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INDEX_H__02AD6A44_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

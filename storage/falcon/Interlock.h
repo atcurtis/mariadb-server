@@ -30,8 +30,12 @@
 #define INTERLOCKED_EXCHANGE(ptr, value)	interlockedExchange(ptr, value)
 #define INTERLOCKED_ADD(ptr, value)			interlockedAdd(ptr, value)
 
+namespace Nfs {
+
 #ifdef _WIN32
+} // namespace Nfs
 #include <windows.h>
+namespace Nfs {
 
 #define COMPARE_EXCHANGE(target,compare,exchange)\
 	(InterlockedCompareExchange(target,exchange,compare)==compare)
@@ -47,7 +51,9 @@
 */
 #ifdef _M_IX86
 #if (_MSC_VER >= 1400)
+} // namespace Nfs
 #include <intrin.h>
+namespace Nfs {
 #else
 /* Visual Studio 2003 and earlier do not have prototypes for atomic intrinsics */
 extern "C" 
@@ -446,5 +452,7 @@ inline INTERLOCK_TYPE interlockedExchange(volatile INTERLOCK_TYPE* addend,
 #endif
 }
 
+
+} // namespace Nfs
 
 #endif

@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLCheckpoint : public SerialLogRecord  
 {
 public:
@@ -39,5 +41,7 @@ public:
 
 	int64		blockNumber;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLCHECKPOINT_H__25D283BD_7C68_49FC_83C7_A3ABC49AA34E__INCLUDED_)

@@ -29,6 +29,8 @@
 
 #define FIXED_SEGMENT_SIZE		1024
 
+namespace Nfs {
+
 struct Segment
     {
 	int		length;
@@ -93,5 +95,7 @@ public:
 	Segment *current;
 	void indent(int spaces);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_STREAM_H__02AD6A53_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

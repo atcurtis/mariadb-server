@@ -28,6 +28,8 @@
 #include "Value.h"
 //#include "DateTime.h"	// Added by ClassView
 
+namespace Nfs {
+
 class Trigger;
 class Record;
 class Transaction;
@@ -122,5 +124,7 @@ public:
 	char		*temp;
 	Value		value;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TRIGGERRECORD_H__EF5109C4_B340_11D4_98FA_0000C01D2301__INCLUDED_)

@@ -26,6 +26,8 @@
 
 #include "MetaDataResultSet.h"
 
+namespace Nfs {
+
 class SequenceManager;
 
 class SequenceResultSet : public MetaDataResultSet  
@@ -37,5 +39,7 @@ public:
 
 	SequenceManager	*sequenceManager;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SEQUENCERESULTSET_H__52A2DA18_7937_11D4_98F0_0000C01D2301__INCLUDED_)

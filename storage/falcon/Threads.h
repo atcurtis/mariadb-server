@@ -28,6 +28,8 @@
 #include "Synchronize.h"
 #include "ThreadQueue.h"
 
+namespace Nfs {
+
 class Thread;
 
 struct ThreadPending
@@ -74,5 +76,7 @@ protected:
 	int				threadsActive;
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_THREADS_H__84FD1987_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

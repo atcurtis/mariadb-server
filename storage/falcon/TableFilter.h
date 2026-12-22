@@ -24,6 +24,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
+namespace Nfs {
+
 class Table;
 class Syntax;
 class NNode;
@@ -46,5 +48,7 @@ public:
 	TableFilter	*collision;
 	int			useCount;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_TABLEFILTER_H__1F63A281_9414_11D5_899A_CC4599000000__INCLUDED_)

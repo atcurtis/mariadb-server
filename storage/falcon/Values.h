@@ -27,6 +27,8 @@
 #pragma once
 #endif // _MSC_VER >= 1000
 
+namespace Nfs {
+
 class Value;
 
 
@@ -42,5 +44,7 @@ public:
 	int		count;
 	Value	*values;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_VALUES_H__02AD6A4C_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

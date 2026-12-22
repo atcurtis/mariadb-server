@@ -26,6 +26,8 @@
 
 #include "SerialLogRecord.h"
 
+namespace Nfs {
+
 class SRLSequence : public SerialLogRecord  
 {
 public:
@@ -39,5 +41,7 @@ public:
 	int64		sequence;
 	virtual void print(void);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SRLSEQUENCE_H__9B8F854C_A159_4185_B0FC_C51C2C092868__INCLUDED_)

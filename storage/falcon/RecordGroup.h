@@ -26,6 +26,8 @@
 
 #include "RecordSection.h"
 
+namespace Nfs {
+
 class RecordGroup : public RecordSection  
 {
 public:
@@ -45,5 +47,7 @@ public:
 	
 	RecordSection   *records [RECORD_SLOTS];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_RECORDGROUP_H__02AD6A55_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

@@ -27,8 +27,12 @@
 #endif
 
 
+namespace Nfs {
+
 #ifdef _LEAKS
+} // namespace Nfs
 #include <AFX.h>
+namespace Nfs {
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
 #endif
@@ -42,17 +46,7 @@ const char SEPARATOR = '/';
 class Stream;
 class InfoTable;
 
-#ifdef NAMESPACE
-namespace NAMESPACE{}		// declare namespace before use
-using namespace NAMESPACE;
-#define START_NAMESPACE		namespace NAMESPACE {
-#define CLASS(cls)			namespace NAMESPACE { class cls; };
-#define END_NAMESPACE		}
-#else
-#define START_NAMESPACE
 #define CLASS(cls)			class cls;
-#define END_NAMESPACE
-#endif
 
 #ifndef NULL
 #define NULL		0
@@ -139,14 +133,22 @@ typedef int64				RecordId;
 #include "PerfTreeOptions.h"
 
 #ifdef MEMORY_MANAGER
+} // namespace Nfs
 #include "MemoryManager.h"
+namespace Nfs {
 #endif
 
 #ifdef FALCONDB
+} // namespace Nfs
 #include "Error.h"
+namespace Nfs {
 #endif
 
+} // namespace Nfs
 #include "JString.h"
+namespace Nfs {
 
+
+} // namespace Nfs
 
 #endif

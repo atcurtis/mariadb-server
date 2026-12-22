@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 NCast::NCast(CompiledStatement *statement, Syntax *syntax) : NNode (statement, Cast, 1)
 {
 	children [0] = statement->compile (syntax->getChild (0));
@@ -47,3 +49,5 @@ Value* NCast::eval(Statement *statement)
 
 	return value;
 }
+
+} // namespace Nfs

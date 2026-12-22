@@ -26,6 +26,8 @@
 
 #include "JString.h"
 
+namespace Nfs {
+
 class ScheduleElement;
 class Scheduler;
 
@@ -56,5 +58,7 @@ private:
 public:
 	static int validateSchedule(const char* scheduleString);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCHEDULE_H__9E13C6D2_1F3E_11D3_AB74_0000C01D2301__INCLUDED_)

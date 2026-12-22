@@ -30,6 +30,8 @@
 //#define FUDGE_CASE(string)		(string)
 #define FUDGE_CASE(string)		JString::upcase(string)
 
+namespace Nfs {
+
 static const char versionString[] = VERSION_STRING;
 
 #ifdef _DEBUG
@@ -672,3 +674,5 @@ ResultSet* DatabaseMetaData::getSchemaParameters()
 
 	return resultSet;
 }
+
+} // namespace Nfs

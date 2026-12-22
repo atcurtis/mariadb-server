@@ -28,6 +28,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 BlobReference::BlobReference()
 {
 	repository = NULL;
@@ -159,3 +161,5 @@ int BlobReference::getReference(int size, UCHAR *buffer)
 
 	return (int)(q - buffer);
 }
+
+} // namespace Nfs

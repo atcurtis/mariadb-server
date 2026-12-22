@@ -23,6 +23,8 @@
 
 #define STACK_SIZE	512
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -151,3 +153,5 @@ void SortRun::prepare()
 {
 
 }
+
+} // namespace Nfs

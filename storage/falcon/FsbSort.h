@@ -26,6 +26,8 @@
 
 #include "Fsb.h"
 
+namespace Nfs {
+
 enum SortType {
 	order,					// Sort with explicit sort order
 	distinct,				// Get rid of duplicates
@@ -58,5 +60,7 @@ public:
 	int			numberContexts;
 	int			contextIds [32];
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_FSBSORT_H__02AD6A5F_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

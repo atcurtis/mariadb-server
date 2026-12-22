@@ -70,6 +70,8 @@
 
 #define DEFAULT_BUFFER_SIZE		2048
 
+namespace Nfs {
+
 static int foo = Socket::initialize();
 
 #ifdef FALCONDB
@@ -732,3 +734,5 @@ void Socket::setWriteTimeout(int milliseconds)
 		throw SQLEXCEPTION (NETWORK_ERROR, "setsockopt SO_SNDTIMEO failed with %d\n",
 							getSocketError());
 }
+
+} // namespace Nfs

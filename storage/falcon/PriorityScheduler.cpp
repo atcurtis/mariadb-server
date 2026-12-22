@@ -19,6 +19,8 @@
 #include "Sync.h"
 #include "Thread.h"
 
+namespace Nfs {
+
 PriorityScheduler::PriorityScheduler(void) : mutex("PriorityScheduler::mutex")
 {
 	currentPriority = 0;
@@ -270,3 +272,5 @@ void PriorityScheduler::finished(int priority)
 			}			
 #endif // PERFORMANCE_TREE_PRIORITY_VERSION == 1
 }
+
+} // namespace Nfs

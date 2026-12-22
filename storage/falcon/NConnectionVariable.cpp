@@ -26,6 +26,8 @@
 #include "Connection.h"
 #include "PrettyPrint.h"
 
+namespace Nfs {
+
 #ifdef _DEBUG
 #undef THIS_FILE
 static const char THIS_FILE[]=__FILE__;
@@ -74,3 +76,5 @@ void NConnectionVariable::prettyPrint(int level, PrettyPrint *pp)
 	pp->indent (level++);
 	pp->format ("Connection Variable %s\n", name);
 }
+
+} // namespace Nfs

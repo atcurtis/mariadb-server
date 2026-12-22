@@ -26,6 +26,8 @@
 
 #include "Statement.h"
 
+namespace Nfs {
+
 #ifndef __ENGINE_H
 typedef __int64			int64;
 #endif
@@ -73,5 +75,7 @@ protected:
 	virtual ~PreparedStatement();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_PREPAREDSTATEMENT_H__02AD6A45_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

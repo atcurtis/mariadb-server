@@ -27,6 +27,8 @@
 #include "NNode.h"
 #include "Row.h"
 
+namespace Nfs {
+
 struct NSelectEnv {
     LinkedList	*sourceContexts;
 	LinkedList	*tables;
@@ -79,5 +81,7 @@ public:
 	bool		statistical;
 	CompiledStatement *compiledStatement;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NSELECT_H__02AD6A57_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

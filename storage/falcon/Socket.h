@@ -36,6 +36,8 @@
 #include <netinet/in.h>
 #endif
 
+namespace Nfs {
+
 #ifndef int64
 #ifdef _WIN32
 typedef __int64				int64;
@@ -127,5 +129,7 @@ public:
 	bool		shutdownInProgress;
 	bool		swap;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SOCKET_H__84FD1984_A97F_11D2_AB5C_0000C01D2301__INCLUDED_)

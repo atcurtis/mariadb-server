@@ -29,6 +29,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLBlobUpdate::SRLBlobUpdate()
 {
 
@@ -106,3 +108,5 @@ void SRLBlobUpdate::print()
 	logPrint("Blob tid %d, locator page %d/%d, line %d, blob page %d/%d\n",
 			transactionId, locatorPage, tableSpaceId, locatorLine, dataPage, dataLine);
 }
+
+} // namespace Nfs

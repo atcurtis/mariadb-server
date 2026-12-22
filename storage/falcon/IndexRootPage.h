@@ -28,6 +28,8 @@
 #include "IndexPage.h"
 #include "SynchronizationObject.h"
 
+namespace Nfs {
+
 class Dbb;
 class Bdb;
 class Bitmap;
@@ -63,5 +65,7 @@ public:
 	static void		redoIndexDelete(Dbb* dbb, int indexId);
 	static void		redoCreateIndex(Dbb* dbb, int indexId, int pageNumber);
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_INDEXROOTPAGE_H__6A019C27_A340_11D2_AB5A_0000C01D2301__INCLUDED_)

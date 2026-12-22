@@ -4,6 +4,8 @@
 #include "CycleManager.h"
 #include "Thread.h"
 
+namespace Nfs {
+
 CycleLock::CycleLock(Database *database)
 {
 	cycleManager = database->cycleManager;
@@ -76,3 +78,5 @@ bool CycleLock::isLocked(void)
 	
 	return thread->cycleLock->locked;
 }
+
+} // namespace Nfs

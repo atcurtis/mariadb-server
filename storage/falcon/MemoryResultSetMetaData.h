@@ -27,6 +27,8 @@
 #include "ResultSetMetaData.h"
 //#include "Types.h"	// Added by ClassView
 
+namespace Nfs {
+
 class MemoryResultSetMetaData : public ResultSetMetaData  
 {
 public:
@@ -39,5 +41,7 @@ public:
 	virtual ~MemoryResultSetMetaData();
 
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_MEMORYRESULTSETMETADATA_H__E1F54F74_8A1E_11D6_B911_00E0180AC49E__INCLUDED_)

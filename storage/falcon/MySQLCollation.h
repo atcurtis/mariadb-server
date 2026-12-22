@@ -21,6 +21,8 @@
 
 // Entrypoints in the Falcon storage handler to collation handling
 
+namespace Nfs {
+
 extern int falcon_strnxfrm (void *cs, 
 							const char *dst, uint dstlen, int nweights,
 							const char *src, uint srclen);
@@ -77,5 +79,7 @@ public:
 		return 0;
 		}
 };
+
+} // namespace Nfs
 
 #endif

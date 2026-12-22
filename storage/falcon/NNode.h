@@ -31,6 +31,8 @@
 #define NULL_BOOLEAN		-1
 //#define INDENT				2
 
+namespace Nfs {
+
 CLASS(Statement);
 class CompiledStatement;
 class Syntax;
@@ -167,5 +169,7 @@ public:
 	Collation	*collation;
 	CompiledStatement	*statement;
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_NNODE_H__02AD6A48_A433_11D2_AB5B_0000C01D2301__INCLUDED_)

@@ -33,6 +33,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 NRepair::NRepair(CompiledStatement *statement, Syntax *syntax) : NDelete (statement, syntax, Repair)
 {
 }
@@ -68,3 +70,5 @@ void NRepair::evalStatement(Statement *statement)
 
 	return;
 }
+
+} // namespace Nfs

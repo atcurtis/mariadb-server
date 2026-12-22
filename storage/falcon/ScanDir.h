@@ -34,6 +34,8 @@
 #endif
 
 
+namespace Nfs {
+
 class ScanDir  
 {
 public:
@@ -58,5 +60,7 @@ public:
 	dirent			*data;
 #endif
 };
+
+} // namespace Nfs
 
 #endif // !defined(AFX_SCANDIR_H__D3AE9FF3_1295_11D6_B8F7_00E0180AC49E__INCLUDED_)

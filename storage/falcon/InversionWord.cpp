@@ -25,6 +25,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 InversionWord::InversionWord()
 {
 
@@ -90,3 +92,5 @@ bool InversionWord::isEqual(InversionWord *word2)
 
 	return true;
 }
+
+} // namespace Nfs

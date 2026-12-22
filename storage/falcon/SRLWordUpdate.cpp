@@ -24,6 +24,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLWordUpdate::SRLWordUpdate()
 {
 
@@ -38,3 +40,5 @@ void SRLWordUpdate::read()
 {
 
 }
+
+} // namespace Nfs

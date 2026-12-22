@@ -38,6 +38,8 @@ A million repetitions of "a"
 
 
 
+namespace Nfs {
+
 void SHA1Transform(uint32 state[5], UCHAR buffer[64], UCHAR workspace[64]);
 void SHA1Init(SHA1_CTX* context);
 void SHA1Update(SHA1_CTX* context, UCHAR* data, unsigned int len, UCHAR workspace[64]);
@@ -261,3 +263,5 @@ void SHATransform::reset()
 	offset = 0;
 	source->reset();
 }
+
+} // namespace Nfs

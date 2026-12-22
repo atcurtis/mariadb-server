@@ -27,6 +27,8 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
+namespace Nfs {
+
 SRLInversionPage::SRLInversionPage()
 {
 
@@ -91,3 +93,5 @@ void SRLInversionPage::print()
 {
 	logPrint("Inversion page %d, parent %d, prior %d, next %d\n", pageNumber, parent, prior, next);
 }
+
+} // namespace Nfs
