@@ -37,7 +37,6 @@ BEGIN NOT ATOMIC LANGUAGE Perl (n INT = 5) AS $$ BEGIN { $main::c++ } return [[ 
 # A compile error fails the PREPARE
 PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Perl AS $$ return ( $$ END';
 ERROR HY000: Perl: syntax error at AS line 2, at EOF
-Execution of AS aborted due to compilation errors.
 EXECUTE e;
 ERROR HY000: Unknown prepared statement handler (e) given to EXECUTE
 # compile() gets the names at PREPARE; the values come at EXECUTE

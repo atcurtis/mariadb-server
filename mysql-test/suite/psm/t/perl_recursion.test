@@ -46,7 +46,8 @@ SET max_sp_recursion_depth= 2;
 CALL ping1('pong1 ping1', 5);
 SELECT b FROM t1 ORDER BY a;
 TRUNCATE TABLE t1;
---replace_regex / at [^ ]*( line [0-9]*\.?)?//
+# Some versions of DBD::MariaDB leave a space at the end
+--replace_regex / at [^ ]*( line [0-9]*\.?)?// / +$//
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 CALL ping1('pong1 ping1', 6);
 TRUNCATE TABLE t1;

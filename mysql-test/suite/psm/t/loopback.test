@@ -1,6 +1,8 @@
---source suite/psm/include/have_deep_thought.inc
+# Skips first: a test that skips after installing Deep_Thought leaves it
+# installed for the next
 --source include/have_innodb.inc
 --source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
 # The routine writes down packets, not the rows of a protocol
 --disable_cursor_protocol
 --disable_ps2_protocol

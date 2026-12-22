@@ -176,6 +176,12 @@ struct st_mysql_psmcallbacks
   int (*seconds_to_time)(MYSQL_PSM_CONTEXT, long long seconds,
                          unsigned long microseconds,
                          struct st_mysql_time *ltime);
+  /*
+    The session's SERVER_STATUS_xxx flags as an OK packet would carry them
+    now: autocommit, a transaction open, and the like. They are those of the
+    session, which the routine's own SQL may have changed since the call.
+  */
+  unsigned int (*session_status)(MYSQL_PSM_CONTEXT);
 };
 
 
@@ -266,6 +272,8 @@ public:
   inline int seconds_to_time(long long seconds, unsigned long microseconds,
                              struct st_mysql_time *ltime)
   { return cb->seconds_to_time(this, seconds, microseconds, ltime); }
+  inline unsigned int session_status()
+  { return cb->session_status(this); }
 #endif
 };
 

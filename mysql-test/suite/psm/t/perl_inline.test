@@ -15,6 +15,8 @@ AS $perl$ return join('$$', @_); $perl$;
 SELECT cat2('x', 'y');
 
 --echo # A Perl syntax error fails CREATE
+# Perl from 5.38 adds a line to the message
+--replace_regex /[[:space:]]*Execution of AS aborted due to compilation errors[.]//
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Perl AS $$ return ( $$;
 --error ER_SP_DOES_NOT_EXIST

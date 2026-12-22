@@ -55,6 +55,10 @@ struct Fmp_session
   std::string server_version, db;
   bool no_db;
   uint64 thread_id;
+  /*
+    The session's status, session_status(): from EXECUTE, and after each
+    SQL_COMMAND, as well as from SQL_OPEN for the client library
+  */
   uint32 server_status;
   /* The session variables as the server knows them, "--name=value" */
   std::vector<std::string> known;

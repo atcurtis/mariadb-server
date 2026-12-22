@@ -369,9 +369,9 @@ DROP PROCEDURE test.get_value0;
 # Things go wrong
 #
 CALL test.get_value('not_xml');
-ERROR HY000: Error when executing command XMLRPC: not valid XML: Start tag expected, '<' not found
+ERROR HY000: Error when executing command XMLRPC: not valid XML: (libxml2's words)
 CALL test.get_value('cut');
-ERROR HY000: Error when executing command XMLRPC: not valid XML: Premature end of data in tag params line 1
+ERROR HY000: Error when executing command XMLRPC: not valid XML: (libxml2's words)
 # A value which can not be stored
 CALL test.get_value('bad_date');
 ARRAY
@@ -657,7 +657,7 @@ NULL	NULL	NULL	NULL
 SELECT * FROM TABLE(test.people('row')) AS p;
 ERROR HY000: Error when executing command XMLRPC: wrong number of columns for the table
 SELECT * FROM TABLE(test.people('not_xml')) AS p;
-ERROR HY000: Error when executing command XMLRPC: not valid XML: Start tag expected, '<' not found
+ERROR HY000: Error when executing command XMLRPC: not valid XML: (libxml2's words)
 DROP FUNCTION test.people;
 CREATE FUNCTION test.numbers(a TEXT) RETURNS TABLE(n INT) NO SQL
 LANGUAGE XMLRPC EXTERNAL NAME 'URL;test.get';
