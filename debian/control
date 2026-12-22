@@ -32,6 +32,7 @@ Build-Depends:
  liblz4-dev,
  liblzma-dev,
  liblzo2-dev,
+ libmariadb-java,
  libncurses-dev,
  libnuma-dev [linux-any],
  libpam0g-dev,
@@ -1365,13 +1366,16 @@ Package: mariadb-plugin-psm-java
 Architecture: any
 Depends:
  default-jre-headless,
+ libmariadb-java,
  mariadb-server (= ${server:Version}),
  ${misc:Depends},
  ${shlibs:Depends},
 Description: Java stored routines for MariaDB
  Stored procedures and functions of MariaDB can be written in Java, as static
  methods of a class (LANGUAGE Java EXTERNAL NAME). The server starts a Java
- virtual machine when the plugin is loaded.
+ virtual machine when the plugin is loaded. A routine runs SQL in the
+ caller's session with JDBC, jdbc:default:connection, through MariaDB
+ Connector/J.
 
 Package: mariadb-plugin-psm-quickjs
 Architecture: any

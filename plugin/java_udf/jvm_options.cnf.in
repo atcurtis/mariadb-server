@@ -1,2 +1,2 @@
 -Djava.awt.headless=true
--Djava.class.path=@PSMJAVA_DIR@/java_udf.jar
+-Djava.class.path=@PSMJAVA_DIR@/java_udf.jar@PSMJAVA_CONNECTORJ_PATH@

@@ -37,6 +37,10 @@ SELECT * FROM t1;
 CREATE PROCEDURE j_rows(INOUT r TEXT) READS SQL DATA
   LANGUAGE Java EXTERNAL NAME 'PsmJdbc.rows';
 DELETE FROM t1;
+# With a transaction open, a SELECT through the view protocol's view keeps
+# the view's metadata lock, and the protocol's DROP VIEW on its other
+# connection waits for it for ever
+--disable_view_protocol
 BEGIN;
 INSERT INTO t1 VALUES (1);
 SET @r= '';
@@ -53,6 +57,7 @@ SELECT @r AS `rows:autocommit:in_transaction:getAutoCommit`, @@autocommit,
        @@in_transaction;
 ROLLBACK;
 SET autocommit= 1;
+--enable_view_protocol
 
 --echo # The session's settings are as they were
 SET @mode= @@sql_mode, @cs= @@character_set_client,
@@ -94,6 +99,7 @@ SELECT j_two();
 --echo # Closing the connection leaves the caller's transaction open
 CREATE PROCEDURE j_close(INOUT r TEXT) READS SQL DATA
   LANGUAGE Java EXTERNAL NAME 'PsmJdbc.closeInTransaction';
+--disable_view_protocol
 SET autocommit= 0;
 INSERT INTO t1 VALUES (3);
 CALL j_close(@r);
@@ -101,6 +107,7 @@ SELECT @r, COUNT(*), @@in_transaction FROM t1;
 ROLLBACK;
 SELECT COUNT(*) FROM t1;
 SET autocommit= 1;
+--enable_view_protocol
 
 --echo # Over 16 MB, a result and a parameter (max_allowed_packet is 64 MB)
 CREATE FUNCTION j_big_result(n INT) RETURNS BIGINT READS SQL DATA
