@@ -37,6 +37,19 @@ CREATE FUNCTION conn() RETURNS BIGINT UNSIGNED
 SELECT conn() = CONNECTION_ID();
 DROP FUNCTION conn;
 
+# Bytes in the binary character set, which a VECTOR takes
+CREATE FUNCTION vec(h TEXT) RETURNS VECTOR(3)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT VEC_ToText(vec(HEX(VEC_FromText('[1,2,3]'))));
+--echo # The field still checks them
+--error ER_TRUNCATED_WRONG_VALUE
+SELECT vec('0000');
+CREATE FUNCTION bytes_of(h TEXT) RETURNS VARBINARY(10)
+  LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT HEX(bytes_of('00ff41'));
+DROP FUNCTION vec;
+DROP FUNCTION bytes_of;
+
 DROP PROCEDURE sig;
 DROP FUNCTION tz;
 DROP FUNCTION untz;

@@ -43,6 +43,21 @@ SELECT conn() = CONNECTION_ID();
 conn() = CONNECTION_ID()
 1
 DROP FUNCTION conn;
+CREATE FUNCTION vec(h TEXT) RETURNS VECTOR(3)
+LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT VEC_ToText(vec(HEX(VEC_FromText('[1,2,3]'))));
+VEC_ToText(vec(HEX(VEC_FromText('[1,2,3]'))))
+[1,2,3]
+# The field still checks them
+SELECT vec('0000');
+ERROR 22007: Incorrect vector value: '\x00\x00' for column ``.``.`vec('0000')` at row 0
+CREATE FUNCTION bytes_of(h TEXT) RETURNS VARBINARY(10)
+LANGUAGE Deep_Thought EXTERNAL NAME 'bytes';
+SELECT HEX(bytes_of('00ff41'));
+HEX(bytes_of('00ff41'))
+00FF41
+DROP FUNCTION vec;
+DROP FUNCTION bytes_of;
 DROP PROCEDURE sig;
 DROP FUNCTION tz;
 DROP FUNCTION untz;

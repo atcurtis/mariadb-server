@@ -175,6 +175,11 @@ struct st_mysql_psmcontext
   char no_sql;                  /* the routine was declared NO SQL */
   const struct charset_info_st *latin1; /* for store_string() */
   /*
+    For store_string() of bytes: a type which holds only bytes, such as
+    VECTOR, takes no other character set
+  */
+  const struct charset_info_st *binary;
+  /*
     db.name as the server's messages give it, the name in lower case; utf8,
     zero terminated; "" for a block
   */

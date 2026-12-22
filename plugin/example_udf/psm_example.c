@@ -90,6 +90,7 @@ static int test_tz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_untz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -119,7 +120,8 @@ static const struct
   {"tz", test_tz},
   {"untz", test_untz},
   {"name", test_name},
-  {"connection", test_connection}
+  {"connection", test_connection},
+  {"bytes", test_bytes}
 };
 
 
@@ -607,6 +609,29 @@ static int test_connection(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 {
   return context->cb->store_integer(context, -1,
                                     (long long) context->connection_id, 1);
+}
+
+
+/* bytes(hex): the bytes the hex digits give, in the binary character set */
+static int test_bytes(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  char hex[256], bytes[128];
+  size_t i, length;
+
+  if (param_text(context, 0, hex, sizeof(hex)))
+    return -1;
+  length= strlen(hex) / 2;
+  for (i= 0; i < length; i++)
+  {
+    unsigned int byte;
+    if (sscanf(hex + 2 * i, "%2x", &byte) != 1)
+      return context->cb->set_error(context, ER_WRONG_ARGUMENTS, "HY000",
+                                    "bytes: not hex digits");
+    bytes[i]= (char) byte;
+  }
+  return context->cb->store_string(context, -1, bytes, length,
+                                   context->binary);
 }
 
 

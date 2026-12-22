@@ -760,6 +760,7 @@ struct st_mysql_psmcontext
   char is_function;
   char no_sql;
   const struct charset_info_st *latin1;
+  const struct charset_info_st *binary;
   const char *routine_name;
   unsigned long long connection_id;
 public:
