@@ -129,6 +129,62 @@ CREATE FUNCTION result_set() RETURNS TEXT
 --error ER_SP_NO_RETSET
 SELECT result_set();
 
+--echo # JSON is decoded for the routine and encoded from it
+CREATE FUNCTION keys_of(a JSON) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_keys';
+CREATE FUNCTION json_kind(a JSON) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_kind';
+CREATE FUNCTION kind_of_text(a TEXT) RETURNS TEXT
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_kind';
+CREATE FUNCTION json_same(a JSON) RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::same';
+CREATE FUNCTION json_person(a INT) RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::person';
+CREATE FUNCTION json_true() RETURNS JSON
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_true';
+CREATE PROCEDURE json_grow(INOUT a JSON)
+  LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::json_grow';
+SELECT keys_of('{"b": 1, "a": [2]}') AS k;
+SELECT json_kind('[1]') AS a, json_kind('"x"') AS b, json_kind('null') AS c,
+       json_kind(NULL) AS d, kind_of_text('[1]') AS e;
+SELECT json_same('{"b": [1, {"c": null}], "a": "\\u00fc"}') AS j;
+SELECT json_person(42) AS j, json_true() AS t, json_same(NULL) AS n;
+SET @a= '[0]';
+CALL json_grow(@a);
+CALL json_grow(@a);
+SELECT @a;
+--replace_regex / at .* line [0-9]+// /'Perl'.*: /'Perl': /
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT json_kind('[1') AS bad;
+DROP FUNCTION keys_of;
+DROP FUNCTION json_kind;
+DROP FUNCTION kind_of_text;
+DROP FUNCTION json_same;
+DROP FUNCTION json_person;
+DROP FUNCTION json_true;
+DROP PROCEDURE json_grow;
+
+--echo # Numbers of SQL are numbers of Perl: integers exactly, unsigned too,
+--echo # FLOAT and DOUBLE; DECIMAL a Math::BigFloat, so no digit is lost, and
+--echo # JSON has it as a number
+CREATE FUNCTION nums(a INT, b BIGINT UNSIGNED, c BIGINT, d DECIMAL(10,2),
+                     e DOUBLE, f FLOAT, g YEAR, h BIT(8), i DECIMAL(30,10),
+                     j TEXT, k TINYINT) RETURNS TEXT NO SQL LANGUAGE Perl
+AS $$ return JSON::PP->new->allow_bignum->encode([@_]); $$;
+SELECT nums(42, 18446744073709551615, -9223372036854775808, 12.50, 1.5e300,
+            1.1, 2026, b'101', 12345678901234567890.1234567890, '42', NULL)
+  AS j;
+SELECT nums(-1, 0, 0, -0.05, -2.5, 0, 1999, b'11111111', 0.5, '', -128) AS j;
+CREATE FUNCTION add_one(a DECIMAL(30,10)) RETURNS DECIMAL(30,10) NO SQL
+  LANGUAGE Perl AS $$ return $_[0] + 1; $$;
+SELECT add_one(1.25), add_one(-0.5), add_one(12345678901234567890.1234567890);
+CREATE FUNCTION dec_kind(a DECIMAL(5,2)) RETURNS TEXT NO SQL
+  LANGUAGE Perl AS $$ return ref $_[0]; $$;
+SELECT dec_kind(1.5);
+DROP FUNCTION dec_kind;
+DROP FUNCTION nums;
+DROP FUNCTION add_one;
+
 --echo # Errors
 CREATE FUNCTION fail(a TEXT) RETURNS TEXT
   LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::fail';

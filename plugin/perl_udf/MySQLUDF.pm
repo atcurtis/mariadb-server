@@ -30,6 +30,9 @@ use 5.008008;
 use strict;
 use warnings;
 use Symbol qw(delete_package);
+use B ();
+use JSON::PP ();
+use Math::BigFloat ();
 
 require Exporter;
 
@@ -66,6 +69,44 @@ BEGIN
 
 our %Cache;
 our %Stat;
+
+# JSON values are Perl data: decoded for the routine, encoded from it. Keys
+# in order, so the same data gives the same text.
+our $JSON= JSON::PP->new->allow_nonref->allow_bignum->canonical;
+
+# The SQL type of a parameter or result is JSON
+sub is_json($)
+{
+  my $type= shift;
+  return defined $type && $type eq 'json';
+}
+
+# What kind of number the SQL type is, as SHOW CREATE writes it: 'signed',
+# 'unsigned', 'double' or 'decimal'; undef for any other type
+sub number_kind($)
+{
+  my $type= shift;
+  return undef if !defined $type;
+  return 'unsigned' if $type =~ /^(year|bit)\b/ ||
+    ($type =~ /^(tinyint|smallint|mediumint|int|bigint)\b/ &&
+     $type =~ /\bunsigned\b/);
+  return 'signed' if $type =~ /^(tinyint|smallint|mediumint|int|bigint)\b/;
+  return 'double' if $type =~ /^(float|double)\b/;
+  return 'decimal' if $type =~ /^decimal\b/;
+  return undef;
+}
+
+# An argument of a number type: from the server's number, not from its
+# text. A DECIMAL is digits in the server, so a Math::BigFloat of them, which
+# keeps every digit; it goes back as its digits.
+sub number_arg($$$)
+{
+  my ($context, $idx, $kind)= @_;
+  return $context->val_integer($idx) if $kind eq 'signed';
+  return $context->val_unsigned($idx) if $kind eq 'unsigned';
+  return $context->val_double($idx) if $kind eq 'double';
+  return Math::BigFloat->new($context->val_string($idx));
+}
 
 # Preloaded methods go here.
 
@@ -155,7 +196,7 @@ sub find_udf_routine
 
 sub get_args
 {
-  my $context= shift;
+  my ($context, $types)= @_;
   my @values= ();
   
   my $arg_count= $context->get_arg_count();
@@ -164,7 +205,19 @@ sub get_args
   for ($idx= 0; $idx < $arg_count; $idx++)
   {  
     my $arg= undef;
-    $arg= $context->val_string($idx) if !($context->val_null($idx));
+    if (!($context->val_null($idx)))
+    {
+      my $kind= number_kind($types->[$idx]);
+      if ($kind)
+      {
+        $arg= number_arg($context, $idx, $kind);
+      }
+      else
+      {
+        $arg= $context->val_string($idx);
+        $arg= $JSON->decode($arg) if is_json($types->[$idx]);
+      }
+    }
     push @values, $arg;
   }
   return @values;
@@ -242,13 +295,34 @@ sub make_args
   return \@parameters;
 }
 
-sub send_elem($$;$)
+sub send_elem($$;$$)
 {
-  my ($context,$elem,$idx)= @_;
+  my ($context,$elem,$idx,$type)= @_;
   $idx=-1 if !defined $idx;
+  if (is_json($type))
+  {
+    # The data as it is: \1 and \0 are true and false in JSON
+    return $context->store_null($idx) if !defined $elem;
+    return $context->store_string($idx, $JSON->encode($elem));
+  }
   $elem= $$elem while 'SCALAR' eq ref $elem;
-  return $context->store_string($idx,"$elem") if defined $elem;
-  return $context->store_null($idx);
+  return $context->store_null($idx) if !defined $elem;
+  # A number of Perl goes to the server as a number, not as its text
+  if (!ref $elem)
+  {
+    my $flags= B::svref_2object(\$elem)->FLAGS;
+    if (!($flags & B::SVf_POK))
+    {
+      if ($flags & B::SVf_IOK)
+      {
+        return $context->store_unsigned($idx, $elem)
+          if $flags & B::SVf_IVisUV;
+        return $context->store_integer($idx, $elem);
+      }
+      return $context->store_double($idx, $elem) if $flags & B::SVf_NOK;
+    }
+  }
+  return $context->store_string($idx,"$elem");
 }
 
 sub send_row
@@ -325,7 +399,7 @@ sub exec_udf_routine
   die "undefined context" if !defined $context;
   die "undefined function" if !defined $func;
 
-  my @arguments= get_args($context);
+  my @arguments= get_args($context, $func->[2]);
   my $result= undef;
   
   if (defined $func->[1]) 
@@ -340,10 +414,11 @@ sub exec_udf_routine
     
     foreach (@references)
     {
+      # [array, index] for \@, else a reference to the scalar for \$
       my $value= $arguments[$_];
-      $value= $value->[0]->[$value->[1]] if 'ARRAY' eq ref $value;
+      $value= 'ARRAY' eq ref $value ? $value->[0]->[$value->[1]] : $$value;
       die "Failed to store back parameter $_" if
-      send_elem($context, $value, $_);
+      send_elem($context, $value, $_, $func->[2]->[$_]);
     }
   }
   else
@@ -353,7 +428,12 @@ sub exec_udf_routine
     $result= $func->[0]->(@arguments);
   }
 
-  if (defined $result)
+  # A JSON result is the data, also when it is a reference
+  if ($context->is_function() && is_json($func->[3]))
+  {
+    die "Unable to store result" if send_elem($context, $result, -1, 'json');
+  }
+  elsif (defined $result)
   {
     if ('HASH' eq ref $result)
     {
