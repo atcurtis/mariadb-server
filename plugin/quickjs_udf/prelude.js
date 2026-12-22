@@ -382,7 +382,162 @@
     getOption(name) { return this.#options[name]; }
   }
 
-  /* The session of the caller, which the routine's SQL runs in */
+  /* A name for SQL: in backquotes, a backquote in it doubled */
+  const quoteName = (name) => "`" + String(name).replace(/`/g, "``") + "`";
+
+  /*
+    The statements the API runs itself: their results are never passed on
+    to the caller, whatever the routine set.
+  */
+  function internal(query, params) {
+    const options = withOptions(currentOptions(), { passResultToClient: false });
+    const statement = new PreparedStatement(query, options);
+    try {
+      return statement.bind(...(params || [])).execute();
+    } finally {
+      statement.deallocate();
+    }
+  }
+
+  /* The first value of the first row, or undefined without a row */
+  function value(query, params) {
+    const result = internal(query, params);
+    try {
+      const row = result.fetchOne();
+      return row === undefined ? undefined : row[0];
+    } finally {
+      result.close();
+    }
+  }
+
+  /* All the first values */
+  function values(query, params) {
+    const result = internal(query, params);
+    try {
+      return result.fetchAll().map((row) => row[0]);
+    } finally {
+      result.close();
+    }
+  }
+
+  /*
+    An OUT or INOUT argument of a procedure, made only by mariadb.arg():
+    val is what goes in, and what came out after the call.
+  */
+  const args = new WeakSet();
+  function arg(val) {
+    const made = Object.seal({ val });
+    args.add(made);
+    return made;
+  }
+
+  /*
+    A routine of a schema, called as a JavaScript function. An argument of
+    mariadb.arg() goes through a session variable of its own, set before
+    the call and read after it; the name has the number of the call of the
+    routine which made it, which no routine it calls shares.
+  */
+  let argCount = 0;
+  function routine(schema, name, isProcedure) {
+    const target = quoteName(schema) + "." + quoteName(name);
+    let closed = false;
+    function call(...values) {
+      if (closed)
+        throw new TypeError(`${schema}.${name} is closed`);
+      const names = values.map((v) =>
+        args.has(v) ? quoteName(`_js_arg_${native.call()}_${++argCount}`) : null);
+      const markers = names.map((n) => n === null ? "?" : "@" + n).join(", ");
+      const params = values.filter((v, i) => names[i] === null);
+      names.forEach((n, i) => {
+        if (n !== null)
+          internal(`SET @${n} = ?`, [values[i].val]).close();
+      });
+      try {
+        if (!isProcedure)
+          return value(`SELECT ${target}(${markers})`, params);
+        const statement = new PreparedStatement(`CALL ${target}(${markers})`);
+        try {
+          return statement.bind(...params).execute();
+        } finally {
+          statement.deallocate();
+        }
+      } finally {
+        names.forEach((n, i) => {
+          if (n !== null) {
+            if (isProcedure)
+              values[i].val = value(`SELECT @${n}`);
+            internal(`SET @${n} = NULL`).close();
+          }
+        });
+      }
+    }
+    call.close = function () {
+      if (closed)
+        throw new TypeError(`${schema}.${name} is already closed`);
+      closed = true;
+    };
+    return Object.freeze(call);
+  }
+
+  /* A table or view of a schema */
+  class Table {
+    #schema;
+    #name;
+    constructor(schema, name) { this.#schema = schema; this.#name = String(name); }
+    getName() { return this.#name; }
+    getSchema() { return this.#schema; }
+    getSession() { return sessionProxy; }
+    existsInDatabase() {
+      return value("SELECT COUNT(*) FROM information_schema.TABLES " +
+                   "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
+                   [this.#schema.getName(), this.#name]) > 0;
+    }
+    isView() {
+      return value("SELECT COUNT(*) FROM information_schema.TABLES " +
+                   "WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND " +
+                   "TABLE_TYPE = 'VIEW'",
+                   [this.#schema.getName(), this.#name]) > 0;
+    }
+    count() {
+      return value(`SELECT COUNT(*) FROM ${quoteName(this.#schema.getName())}.` +
+                   quoteName(this.#name));
+    }
+  }
+
+  /* A schema of the server */
+  class Schema {
+    #name;
+    constructor(name) { this.#name = String(name); }
+    getName() { return this.#name; }
+    getSchema() { return this; }
+    getSession() { return sessionProxy; }
+    existsInDatabase() {
+      return value("SELECT COUNT(*) FROM information_schema.SCHEMATA " +
+                   "WHERE SCHEMA_NAME = ?", [this.#name]) > 0;
+    }
+    getTable(name) { return new Table(this, name); }
+    getTables() {
+      return values("SELECT TABLE_NAME FROM information_schema.TABLES " +
+                    "WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME", [this.#name])
+             .map((name) => new Table(this, name));
+    }
+    getFunction(name) { return routine(this.#name, String(name), false); }
+    getProcedure(name) { return routine(this.#name, String(name), true); }
+  }
+
+  /* A savepoint without a name gets one, for the rest of the call */
+  let savepoints = 0;
+  function savepointName(name) {
+    if (typeof name !== "string" || name.length === 0)
+      throw new TypeError("a savepoint has a name");
+    return quoteName(name);
+  }
+
+  /*
+    The session of the caller, which the routine's SQL runs in. Any other
+    name is a session variable: reading it reads the variable, setting it
+    sets the variable.
+  */
   const session = {
     sql(query, options) { return new SqlExecute(query, options); },
     prepare(query, options) { return new PreparedStatement(query, options); },
@@ -400,20 +555,93 @@
       }
     },
     setOptions(options) { sessionOptions = withOptions(currentOptions(), options); },
-    getOption(name) { return currentOptions()[name]; }
+    getOption(name) { return currentOptions()[name]; },
+    quoteName,
+    getDefaultSchema() {
+      const name = value("SELECT DATABASE()");
+      return name === null ? null : new Schema(name);
+    },
+    getSchema(name) {
+      const schema = new Schema(name);
+      if (!schema.existsInDatabase())
+        throw new SqlError("42000", `Unknown database '${schema.getName()}'`, 1049);
+      return schema;
+    },
+    getSchemas() {
+      return values("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA " +
+                    "ORDER BY SCHEMA_NAME").map((name) => new Schema(name));
+    },
+    createSchema(name) {
+      internal(`CREATE DATABASE ${quoteName(name)}`).close();
+      return new Schema(name);
+    },
+    dropSchema(name) { internal(`DROP DATABASE ${quoteName(name)}`).close(); },
+    startTransaction() { internal("START TRANSACTION").close(); },
+    commit() { internal("COMMIT").close(); },
+    rollback() { internal("ROLLBACK").close(); },
+    setSavepoint(name) {
+      if (name === undefined)
+        name = `js_savepoint_${++savepoints}`;
+      internal(`SAVEPOINT ${savepointName(name)}`).close();
+      return name;
+    },
+    releaseSavepoint(name) {
+      internal(`RELEASE SAVEPOINT ${savepointName(name)}`).close();
+    },
+    rollbackTo(name) {
+      internal(`ROLLBACK TO SAVEPOINT ${savepointName(name)}`).close();
+    },
+    /* Without a value, whether autocommit is on, as 1 or 0 */
+    autocommit(on) {
+      if (on === undefined)
+        return Number(value("SELECT @@autocommit"));
+      internal("SET autocommit = ?", [on ? 1 : 0]).close();
+    }
+  };
+  for (const member of Object.values(session))
+    Object.freeze(member);
+  Object.freeze(session);
+  const sessionProxy = new Proxy(session, {
+    get(target, key, receiver) {
+      if (typeof key !== "string" || key in target)
+        return Reflect.get(target, key, receiver);
+      const v = value(`SELECT @${quoteName(key)}`);
+      return v === undefined ? null : v;
+    },
+    set(target, key, v) {
+      if (typeof key !== "string" || key in target)
+        return false;
+      internal(`SET @${quoteName(key)} = ?`, [v]).close();
+      return true;
+    }
+  });
+
+  /* As MySQL's IS_UUID(): 1, 0, or null for null */
+  const uuid = /^(\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$/i;
+
+  const mariadb = {
+    SQLError: SqlError, Type, IntegerType, DecimalType, arg,
+    rand: () => value("SELECT RAND()"),
+    sleep: (seconds) => value("SELECT SLEEP(?)", [seconds]),
+    uuid: () => value("SELECT UUID()"),
+    isUUID(v) {
+      if (v === null || v === undefined)
+        return null;
+      return uuid.test(String(v)) ? 1 : 0;
+    }
   };
 
-  const mariadb = { SQLError: SqlError, Type, IntegerType, DecimalType };
-
   for (const cls of [SqlError, Column, Row, SqlResult, SqlExecute,
-                     PreparedStatement]) {
+                     PreparedStatement, Table, Schema]) {
     Object.freeze(cls.prototype);
     Object.freeze(cls);
   }
   Object.freeze(rowHandler);
   for (const [name, value] of [["console", console], ["mariadb", mariadb],
-                               ["session", session], ["SqlError", SqlError]]) {
-    if (typeof value === "object") {
+                               ["session", sessionProxy],
+                               ["SqlError", SqlError]]) {
+    /* The session's members were frozen with it */
+    if (typeof value === "object" && value !== sessionProxy) {
       for (const member of Object.values(value))
         Object.freeze(member);
       Object.freeze(value);
