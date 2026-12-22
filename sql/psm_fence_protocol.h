@@ -36,6 +36,7 @@
 #include <my_global.h>
 #include <mysql_time.h>
 #include <violite.h>
+#include <functional>
 #include <string>
 #include <mutex>
 
@@ -253,8 +254,16 @@ class Psm_fence_channel
   Vio *m_vio;
   /* Not a mysql_mutex_t: mariadbfmp has no performance schema */
   std::mutex m_send_lock;
+  std::function<bool()> m_stop;
 public:
   explicit Psm_fence_channel(Vio *vio) :m_vio(vio) {}
+  /*
+    For the server's end, whose other end may stop answering in the middle
+    of a message: a read or write waits in steps of a second, and gives up
+    when stop() returns true. Without it, as in mariadbfmp, they wait as
+    long as it takes. Returns true for an error.
+  */
+  bool set_stop(std::function<bool()> stop);
   /* Returns true if the message could not be written; several threads can */
   bool send(Psm_fence_msg type, uint64 call_id, const Psm_fence_writer &body);
   /*
@@ -275,6 +284,9 @@ public:
 bool psm_fence_pair(Vio **parent, my_socket *child);
 
 #ifndef _WIN32
+/* socketpair(AF_UNIX, SOCK_STREAM) of sockets which are close-on-exec */
+int psm_fence_socketpair(int fd[2]);
+
 /*
   A file descriptor passed on a Unix socket, with one byte, as the leader
   gives the server a new process's socket. send returns true after an

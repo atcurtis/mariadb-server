@@ -398,11 +398,17 @@ int fmp_wait_reply(std::string *body)
 /*
   The descriptors which the server had open, other than the socket, are not
   for this process. The server closes them at the start where the C library
-  can, else they are closed here.
+  can, else they are closed here: with closefrom() where there is one, else
+  those the system lists.
 */
 static void close_inherited()
 {
+#ifdef HAVE_CLOSEFROM
+  closefrom(4);
+#else
   DIR *dir= opendir("/proc/self/fd");
+  if (!dir)
+    dir= opendir("/dev/fd");
   if (!dir)
     return;
   std::vector<int> fds;
@@ -415,6 +421,7 @@ static void close_inherited()
   closedir(dir);
   for (int fd : fds)
     close(fd);
+#endif
 }
 
 

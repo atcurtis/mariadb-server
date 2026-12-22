@@ -68,8 +68,8 @@ connection default;
 --let FENCE_PID= $old_pid
 --perl
 my $pid= $ENV{FENCE_PID};
-for (1..40) { last unless -d "/proc/$pid"; select(undef, undef, undef, 0.1); }
-print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+for (1..40) { last unless kill(0, $pid); select(undef, undef, undef, 0.1); }
+print kill(0, $pid) ? "the process is still there\n" : "the process is gone\n";
 EOF
 let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err;
 let SEARCH_PATTERN= The fence process $old_pid of Deep_Thought did not end;
@@ -103,8 +103,8 @@ connection default;
 --let FENCE_PID= $old_pid
 --perl
 my $pid= $ENV{FENCE_PID};
-for (1..20) { last unless -d "/proc/$pid"; select(undef, undef, undef, 0.1); }
-print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+for (1..20) { last unless kill(0, $pid); select(undef, undef, undef, 0.1); }
+print kill(0, $pid) ? "the process is still there\n" : "the process is gone\n";
 EOF
 let SEARCH_PATTERN= The fence process $old_pid of Deep_Thought did not end;
 --replace_result $old_pid PID
@@ -152,7 +152,7 @@ let $old_pid= `SELECT @old`;
 --let FENCE_PID= $old_pid
 --perl
 my $pid= $ENV{FENCE_PID};
-print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+print kill(0, $pid) ? "the process is still there\n" : "the process is gone\n";
 EOF
 SHOW STATUS LIKE 'Psm_fence_processes';
 SELECT test.pid() > 0 AS ran;

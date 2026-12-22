@@ -47,12 +47,22 @@ TARGET_INCLUDE_DIRECTORIES(mariadbfmp PRIVATE
 TARGET_LINK_LIBRARIES(mariadbfmp psm_fence_protocol vio mysys strings
   ${CMAKE_DL_LIBS} ${CMAKE_THREAD_LIBS_INIT})
 ADD_DEPENDENCIES(mariadbfmp GenError)
-# With libbsd, the processes' command lines say what they are, as their
-# names do (fmp_set_title()); without it, only their names do
+# With setproctitle(), of the C library (the BSDs) or of libbsd, the
+# processes' command lines say what they are, as their names do
+# (fmp_set_title()); without it, only their names do
 INCLUDE(CheckSymbolExists)
-SET(CMAKE_REQUIRED_LIBRARIES bsd)
-CHECK_SYMBOL_EXISTS(setproctitle "bsd/unistd.h" HAVE_BSD_SETPROCTITLE)
-UNSET(CMAKE_REQUIRED_LIBRARIES)
+CHECK_SYMBOL_EXISTS(setproctitle "unistd.h" HAVE_SETPROCTITLE)
+IF(HAVE_SETPROCTITLE)
+  TARGET_COMPILE_DEFINITIONS(mariadbfmp PRIVATE HAVE_SETPROCTITLE)
+ELSE()
+  SET(CMAKE_REQUIRED_LIBRARIES bsd)
+  CHECK_SYMBOL_EXISTS(setproctitle "bsd/unistd.h" HAVE_BSD_SETPROCTITLE)
+  UNSET(CMAKE_REQUIRED_LIBRARIES)
+ENDIF()
+CHECK_SYMBOL_EXISTS(closefrom "unistd.h" HAVE_CLOSEFROM)
+IF(HAVE_CLOSEFROM)
+  TARGET_COMPILE_DEFINITIONS(mariadbfmp PRIVATE HAVE_CLOSEFROM)
+ENDIF()
 IF(HAVE_BSD_SETPROCTITLE)
   TARGET_COMPILE_DEFINITIONS(mariadbfmp PRIVATE HAVE_BSD_SETPROCTITLE)
   TARGET_LINK_LIBRARIES(mariadbfmp bsd)

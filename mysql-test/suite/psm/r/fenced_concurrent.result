@@ -1,0 +1,118 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET @max= @@psm_fence_max_processes;
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= 2;
+SET GLOBAL psm_fence_max_processes= 3;
+CREATE FUNCTION f_answer() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_crash() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+CREATE PROCEDURE p(crash BOOL)
+BEGIN
+DECLARE i INT DEFAULT 0;
+DECLARE right_answers INT DEFAULT 0;
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+WHILE i < 20 DO
+IF crash AND i = 10 THEN
+SET @c= f_crash();
+END IF;
+IF f_answer() = 'Forty-Two' THEN
+SET right_answers= right_answers + 1;
+END IF;
+SET i= i + 1;
+END WHILE;
+SELECT right_answers;
+END|
+# Six sessions, three processes: those without one wait for one
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connection con1;
+right_answers
+20
+disconnect con1;
+connection con2;
+right_answers
+20
+disconnect con2;
+connection con3;
+right_answers
+20
+disconnect con3;
+connection con4;
+right_answers
+20
+disconnect con4;
+connection con5;
+right_answers
+20
+disconnect con5;
+connection con6;
+right_answers
+20
+disconnect con6;
+connection default;
+# Room for all of them, and the process of one crashes: the rest of
+# its calls have a new one
+SET GLOBAL psm_fence_max_processes= 6;
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(1);
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connect  con$n,localhost,root;
+CALL p(0);
+connection con1;
+right_answers
+20
+disconnect con1;
+connection con2;
+right_answers
+20
+disconnect con2;
+connection con3;
+right_answers
+20
+disconnect con3;
+connection con4;
+right_answers
+20
+disconnect con4;
+connection con5;
+right_answers
+20
+disconnect con5;
+connection con6;
+right_answers
+20
+disconnect con6;
+connection default;
+connection default;
+SELECT VARIABLE_VALUE <= 6 AS in_bounds FROM information_schema.GLOBAL_STATUS
+WHERE VARIABLE_NAME = 'Psm_fence_processes';
+in_bounds
+1
+SELECT f_answer();
+f_answer()
+Forty-Two
+SET GLOBAL psm_fence_max_processes= @max;
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP PROCEDURE p;
+DROP FUNCTION f_answer;
+DROP FUNCTION f_crash;
+UNINSTALL PLUGIN Deep_Thought;

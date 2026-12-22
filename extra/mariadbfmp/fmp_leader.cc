@@ -41,8 +41,10 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-#ifdef __linux__
+#if defined(__linux__)
 #include <sys/prctl.h>
+#elif defined(__FreeBSD__)
+#include <sys/procctl.h>
 #endif
 #ifdef HAVE_BSD_SETPROCTITLE
 #include <bsd/unistd.h>
@@ -65,15 +67,15 @@ static std::map<pid_t, Fmp_child> children;
 
 
 /*
-  What ps and top show: the process's name, and with libbsd its command
-  line too, which a child would otherwise have as the leader's: the name and
+  What ps and top show: the process's name, and with setproctitle() (of
+  libbsd, or of the C library on the BSDs) its command line too, which a child would otherwise have as the leader's: the name and
   the plugin, if it has one. A title shorter than the program's argv[0] is
   padded with spaces, as libbsd would otherwise end it with a '.'.
 */
 static void fmp_set_title(const char *name, const char *plugin)
 {
   my_thread_set_name(name);
-#ifdef HAVE_BSD_SETPROCTITLE
+#if defined(HAVE_BSD_SETPROCTITLE) || defined(HAVE_SETPROCTITLE)
   std::string title(name);
   if (plugin)
     title.append(" ").append(plugin);
@@ -151,7 +153,7 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
   int fd[2];
   if (r->bytes(&library, &library_length) ||
       r->bytes(&plugin, &plugin_length) ||
-      socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fd))
+      psm_fence_socketpair(fd))
   {
     w.u32(1);
     control->send(PSM_FENCE_REPLY, id, w);
@@ -170,9 +172,16 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
       _exit(1);
     close(fd[0]);
     close(fd[1]);
-#ifdef __linux__
-    /* It ends with the leader, as the leader ends with the server */
+    /*
+      It ends with the leader, as the leader ends with the server. Where
+      there is no such call, as on macOS, it ends when the server's end of
+      its socket closes, at its next read.
+    */
+#if defined(__linux__)
     prctl(PR_SET_PDEATHSIG, SIGKILL);
+#elif defined(__FreeBSD__)
+    int death= SIGKILL;
+    procctl(P_PID, 0, PROC_PDEATHSIG_CTL, &death);
 #endif
     if (getppid() != leader)
       _exit(1);

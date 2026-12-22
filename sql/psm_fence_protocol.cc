@@ -23,6 +23,8 @@
 #include <string.h>
 #ifndef _WIN32
 #include <sys/socket.h>
+#include <fcntl.h>
+#include <poll.h>
 #endif
 
 /*
@@ -203,11 +205,21 @@ bool Psm_fence_reader::value(Psm_fence_value *value)
 }
 
 
-static bool write_all(Vio *vio, const uchar *buf, size_t length)
+/* After a timeout, whether to wait on: see Psm_fence_channel::set_stop() */
+static bool wait_on(Vio *vio, const std::function<bool()> &stop)
+{
+  return stop && vio_was_timeout(vio) && !stop();
+}
+
+
+static bool write_all(Vio *vio, const uchar *buf, size_t length,
+                      const std::function<bool()> &stop)
 {
   while (length)
   {
     size_t written= vio_write(vio, buf, length);
+    if (written == (size_t) -1 && wait_on(vio, stop))
+      continue;
     if (written == (size_t) -1 || written == 0)
       return true;
     buf+= written;
@@ -217,17 +229,27 @@ static bool write_all(Vio *vio, const uchar *buf, size_t length)
 }
 
 
-static bool read_all(Vio *vio, uchar *buf, size_t length)
+static bool read_all(Vio *vio, uchar *buf, size_t length,
+                     const std::function<bool()> &stop)
 {
   while (length)
   {
     size_t got= vio_read(vio, buf, length);
+    if (got == (size_t) -1 && wait_on(vio, stop))
+      continue;
     if (got == (size_t) -1 || got == 0)
       return true;
     buf+= got;
     length-= got;
   }
   return false;
+}
+
+
+bool Psm_fence_channel::set_stop(std::function<bool()> stop)
+{
+  m_stop= std::move(stop);
+  return vio_timeout(m_vio, 0, 1) || vio_timeout(m_vio, 1, 1);
 }
 
 
@@ -255,11 +277,11 @@ bool Psm_fence_channel::send(Psm_fence_msg type, uint64 call_id,
     memcpy(message, head, header_length);
     memcpy(message + header_length, buf.data(), buf.size());
     std::lock_guard<std::mutex> guard(m_send_lock);
-    return write_all(m_vio, message, header_length + buf.size());
+    return write_all(m_vio, message, header_length + buf.size(), m_stop);
   }
   std::lock_guard<std::mutex> guard(m_send_lock);
-  return write_all(m_vio, head, header_length) ||
-         write_all(m_vio, (const uchar *) buf.data(), buf.size());
+  return write_all(m_vio, head, header_length, m_stop) ||
+         write_all(m_vio, (const uchar *) buf.data(), buf.size(), m_stop);
 }
 
 
@@ -275,7 +297,7 @@ int Psm_fence_channel::receive(Psm_fence_msg *type, uint64 *call_id,
     if (ready < 0)
       return -1;
   }
-  if (read_all(m_vio, head, header_length))
+  if (read_all(m_vio, head, header_length, m_stop))
     return -1;
   size_t length= uint4korr(head);
   if (length < header_length - 4 || length > max_message_length)
@@ -283,10 +305,38 @@ int Psm_fence_channel::receive(Psm_fence_msg *type, uint64 *call_id,
   *type= (Psm_fence_msg) head[4];
   *call_id= uint8korr(head + 5);
   body->resize(length - (header_length - 4));
-  if (body->size() && read_all(m_vio, (uchar *) &(*body)[0], body->size()))
+  if (body->size() &&
+      read_all(m_vio, (uchar *) &(*body)[0], body->size(), m_stop))
     return -1;
   return 0;
 }
+
+
+#ifndef _WIN32
+#if !defined(SOCK_CLOEXEC) || !defined(MSG_CMSG_CLOEXEC)
+/* Where SOCK_CLOEXEC and MSG_CMSG_CLOEXEC are not, as on macOS */
+static void set_cloexec(int fd)
+{
+  int flags= fcntl(fd, F_GETFD);
+  if (flags >= 0)
+    fcntl(fd, F_SETFD, flags | FD_CLOEXEC);
+}
+#endif
+
+
+int psm_fence_socketpair(int fd[2])
+{
+#ifdef SOCK_CLOEXEC
+  return socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fd);
+#else
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, fd))
+    return -1;
+  set_cloexec(fd[0]);
+  set_cloexec(fd[1]);
+  return 0;
+#endif
+}
+#endif
 
 
 bool psm_fence_pair(Vio **parent, my_socket *child)
@@ -295,7 +345,7 @@ bool psm_fence_pair(Vio **parent, my_socket *child)
   return true;
 #else
   int fd[2];
-  if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fd))
+  if (psm_fence_socketpair(fd))
     return true;
   if (!(*parent= vio_new(fd[0], VIO_TYPE_SOCKET, 0)))
   {
@@ -357,9 +407,25 @@ int psm_fence_receive_fd(my_socket socket)
   message.msg_iovlen= 1;
   message.msg_control= control.buffer;
   message.msg_controllen= sizeof(control.buffer);
-  do
+  /* The socket may be one which doesn't block: the server's end */
+  for (int waited= 0;;)
+  {
+#ifdef MSG_CMSG_CLOEXEC
     got= recvmsg(socket, &message, MSG_CMSG_CLOEXEC);
-  while (got < 0 && errno == EINTR);
+#else
+    got= recvmsg(socket, &message, 0);
+#endif
+    if (got >= 0 || errno == EINTR)
+    {
+      if (got >= 0)
+        break;
+      continue;
+    }
+    if ((errno != EAGAIN && errno != EWOULDBLOCK) || waited++ >= 10)
+      break;
+    struct pollfd ready= { socket, POLLIN, 0 };
+    poll(&ready, 1, 1000);
+  }
   if (got != 1)
     return -1;
   for (struct cmsghdr *c= CMSG_FIRSTHDR(&message); c;
@@ -367,6 +433,10 @@ int psm_fence_receive_fd(my_socket socket)
     if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
         c->cmsg_len == CMSG_LEN(sizeof(int)))
       memcpy(&fd, CMSG_DATA(c), sizeof(int));
+#ifndef MSG_CMSG_CLOEXEC
+  if (fd >= 0)
+    set_cloexec(fd);
+#endif
   return fd;
 }
 #endif

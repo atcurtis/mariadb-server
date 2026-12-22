@@ -1,0 +1,48 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION f_answer() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_crash() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+CREATE FUNCTION f_pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE PROCEDURE p()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+SET @a= f_answer();
+SET @c= f_crash();
+SET @d= f_answer();
+SET @p= f_pid();
+SET @b= f_answer();
+END|
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 5 % 2;
+CALL p();
+SELECT @a, @d, @b, @p IS NOT NULL AS has_pid;
+@a	@d	@b	has_pid
+Forty-Two	Forty-Two	Forty-Two	1
+SET GLOBAL psm_fence_pool_size= 4 % 2;
+CALL p();
+SELECT @a, @d, @b, @p IS NOT NULL AS has_pid;
+@a	@d	@b	has_pid
+Forty-Two	Forty-Two	Forty-Two	1
+SET GLOBAL psm_fence_pool_size= 3 % 2;
+CALL p();
+SELECT @a, @d, @b, @p IS NOT NULL AS has_pid;
+@a	@d	@b	has_pid
+Forty-Two	Forty-Two	Forty-Two	1
+SET GLOBAL psm_fence_pool_size= 2 % 2;
+CALL p();
+SELECT @a, @d, @b, @p IS NOT NULL AS has_pid;
+@a	@d	@b	has_pid
+Forty-Two	Forty-Two	Forty-Two	1
+SET GLOBAL psm_fence_pool_size= 1 % 2;
+CALL p();
+SELECT @a, @d, @b, @p IS NOT NULL AS has_pid;
+@a	@d	@b	has_pid
+Forty-Two	Forty-Two	Forty-Two	1
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP PROCEDURE p;
+DROP FUNCTION f_answer;
+DROP FUNCTION f_crash;
+DROP FUNCTION f_pid;
+UNINSTALL PLUGIN Deep_Thought;

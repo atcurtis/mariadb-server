@@ -42,6 +42,11 @@
 #include <mysql/plugin_psm.h>
 #include <string>
 #include <vector>
+#if defined(__FreeBSD__)
+#include <sys/sysctl.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 
 READ_ONLY_SYSVAR my_bool psm_fence;
 READ_ONLY_SYSVAR char *psm_fence_program;
@@ -72,6 +77,7 @@ void psm_fence_end() {}
 
 #include "psm_fence_protocol.h"
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -110,13 +116,15 @@ public:
   uint depth;
   /* It gets no more requests: it ended, broke the protocol or was killed */
   bool dead;
+  /* The statement whose request waits for it: a KILL of it stops the wait */
+  THD *waiting;
   Psm_fence_process *next;      // in the pool
   /* No other process has it: a handle is good only in the one which gave it */
   ulonglong serial;
 
   Psm_fence_process()
    :pid(0), vio(NULL), channel(NULL), call_id(0), depth(0), dead(false),
-    next(NULL), serial(++last_serial) {}
+    waiting(NULL), next(NULL), serial(++last_serial) {}
   static std::atomic<ulonglong> last_serial;
   int request(THD *thd, uint64 session_id, Psm_fence_msg type,
               const Psm_fence_writer &w, MYSQL_PSM_CONTEXT context,
@@ -164,6 +172,23 @@ static bool fence_available;
 
 /* How long a new leader has to answer HELLO, in milliseconds */
 static const int leader_hello_timeout= 10000;
+
+/*
+  A leader which doesn't answer is let go, as one which ended: after
+  leader_hello_timeout, or after a second if the statement which asks was
+  killed (to let it go sooner would end every session's processes for one
+  KILL, as they are its children).
+*/
+static std::chrono::steady_clock::time_point leader_asked;
+static THD *leader_asker;
+
+static bool leader_gives_up()
+{
+  auto waited= std::chrono::steady_clock::now() - leader_asked;
+  return waited > std::chrono::milliseconds(leader_hello_timeout) ||
+         (leader_asker && leader_asker->killed &&
+          waited > std::chrono::seconds(1));
+}
 
 
 static void stop_leader();
@@ -213,6 +238,12 @@ static int start_leader()
   }
   leader_vio= parent;
   leader= new Psm_fence_channel(parent);
+  leader_asked= std::chrono::steady_clock::now();
+  if (leader->set_stop(leader_gives_up))
+  {
+    stop_leader();
+    return -1;
+  }
 
   Psm_fence_writer hello;
   Psm_fence_msg type;
@@ -274,6 +305,7 @@ static bool ask_leader(Psm_fence_msg type, const Psm_fence_writer &w,
                        std::string *reply, int *fd, int *error)
 {
   std::lock_guard<std::mutex> guard(leader_lock);
+  leader_asker= current_thd;
   for (int tries= 0; tries < 2; tries++)
   {
     if (!leader)
@@ -289,8 +321,13 @@ static bool ask_leader(Psm_fence_msg type, const Psm_fence_writer &w,
     }
     Psm_fence_msg got;
     uint64 id;
-    if (!leader->send(type, 0, w) &&
-        !leader->receive(&got, &id, reply, -1) && got == PSM_FENCE_REPLY)
+    int received= -1;
+    leader_asked= std::chrono::steady_clock::now();
+    if (!leader->send(type, 0, w))
+      while ((received= leader->receive(&got, &id, reply, 100)) == 1 &&
+             !leader_gives_up())
+      {}
+    if (!received && got == PSM_FENCE_REPLY)
     {
       Psm_fence_reader r(*reply);
       uint32 rc;
@@ -299,7 +336,8 @@ static bool ask_leader(Psm_fence_msg type, const Psm_fence_writer &w,
         return false;
     }
     stop_leader();
-    if (type != PSM_FENCE_SPAWN)
+    /* Not again for a statement which was killed */
+    if (type != PSM_FENCE_SPAWN || (leader_asker && leader_asker->killed))
       return true;
   }
   return true;
@@ -732,9 +770,17 @@ int Psm_fence_process::request(THD *thd, uint64 session_id,
   if (!depth)
     call_id++;
   depth++;
+  THD *outer= waiting;
+  waiting= thd;
   int rc= -1;
+  /* One cut short by a KILL stops the process, as a KILL between messages */
   if (channel->send(type, call_id, w))
-    ended();
+  {
+    if (thd->killed)
+      stop(thd, session_id);
+    else
+      ended();
+  }
   while (!dead)
   {
     Psm_fence_msg got;
@@ -755,7 +801,10 @@ int Psm_fence_process::request(THD *thd, uint64 session_id,
       continue;
     if (wait < 0)
     {
-      ended();
+      if (thd->killed && !dead)
+        stop(thd, session_id);
+      else
+        ended();
       break;
     }
     if (got == PSM_FENCE_REPLY)
@@ -774,6 +823,7 @@ int Psm_fence_process::request(THD *thd, uint64 session_id,
     if (!context || serve(thd, got, body, context))
       failed("broke the protocol");
   }
+  waiting= outer;
   depth--;
   return dead ? -1 : rc;
 }
@@ -809,7 +859,10 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
   if (ask_leader(PSM_FENCE_SPAWN, spawn, &spawned, &fd, &error) || fd < 0)
   {
     delete process;
-    if (error)
+    /* The leader was let go for a statement which was killed */
+    if (thd->killed)
+      thd->send_kill_message();
+    else if (error)
       my_printf_error(ER_UNKNOWN_ERROR, "Can't start the fence program %s "
                       "(errno: %d)", MYF(0), psm_fence_program, error);
     else
@@ -829,6 +882,13 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
   }
   process->pid= (pid_t) pid;
   process->channel= new Psm_fence_channel(process->vio);
+  if (process->channel->set_stop([process]() {
+        return process->waiting && process->waiting->killed; }))
+  {
+    process->failed("did not start");
+    stop_process(process);
+    return NULL;
+  }
 
   Psm_fence_writer w;
   std::vector<std::string> globals;
@@ -1412,7 +1472,20 @@ void psm_fence_init()
   static char path[FN_REFLEN];
   if (psm_fence_program && *psm_fence_program)
     return;
-  ssize_t length= readlink("/proc/self/exe", path, sizeof(path) - 1);
+  ssize_t length= -1;
+#if defined(__linux__)
+  length= readlink("/proc/self/exe", path, sizeof(path) - 1);
+#elif defined(__FreeBSD__)
+  int name[4]= { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+  size_t size= sizeof(path) - 1;
+  if (!sysctl(name, 4, path, &size, NULL, 0) && size > 1)
+    length= (ssize_t) strlen(path);
+#elif defined(__APPLE__)
+  uint32_t size= sizeof(path) - 1;
+  if (!_NSGetExecutablePath(path, &size))
+    length= (ssize_t) strlen(path);
+#endif
+  /* Else as it was started, which is only right with a directory */
   if (length <= 0)
     length= (ssize_t) (strmake(path, my_progname, sizeof(path) - 1) - path);
   path[length]= 0;

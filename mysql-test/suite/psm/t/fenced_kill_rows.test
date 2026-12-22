@@ -43,8 +43,8 @@ reap;
 --perl
 my $pid= $ENV{ENDLESS_PID};
 # Its next row fails at once: a second is plenty
-for (1..10) { last unless -d "/proc/$pid"; select(undef, undef, undef, 0.1); }
-print -d "/proc/$pid" ? "the process is still there\n" : "the process is gone\n";
+for (1..10) { last unless kill(0, $pid); select(undef, undef, undef, 0.1); }
+print kill(0, $pid) ? "the process is still there\n" : "the process is gone\n";
 EOF
 DROP FUNCTION test.pid;
 SET GLOBAL psm_fence_kill_timeout= @kill_timeout;

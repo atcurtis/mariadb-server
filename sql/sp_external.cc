@@ -1314,6 +1314,8 @@ struct Psm_routine
   Psm_routine *owner;           // whose handle this is, NULL for its own
   bool is_inline;
   bool fenced;                  // run in a fence process, see psm_is_fenced()
+  /* Fenced: the process whose handle it is, see psm_fence_serial() */
+  ulonglong serial;
   /* in_process, or the session's fenced language, see psm_fence.h */
   Psm_language *impl;
   Psm_language_in_process in_process;
@@ -1323,6 +1325,42 @@ struct Psm_routine
 static bool same_text(const LEX_CSTRING &a, const LEX_CSTRING &b)
 {
   return a.length == b.length && !memcmp(a.str, b.str, a.length);
+}
+
+
+/*
+  A fenced routine whose session's process was replaced, by a crash or a
+  KILL, during the statement which keeps it: the routine is found, or
+  compiled, again in the new process. A handle of the old one must not be
+  used there, where it may be another routine's. One which shares the
+  handle of another (owner) has the same code, and takes that one's new
+  handle.
+*/
+static bool psm_find_again(THD *thd, Psm_routine *routine,
+                           const LEX_CSTRING &code, sp_head *sp,
+                           const st_mysql_psm_param *params, int count)
+{
+  Psm_routine *owner= routine->owner ? routine->owner : routine;
+  if (psm_fence_serial(owner->impl) != owner->serial)
+  {
+    /* The session's language, with a new process if it has none */
+    Psm_language *impl= psm_fence_language(thd, owner->plugin);
+    if (!impl)
+      return true;
+    owner->impl= impl;
+    owner->handle= NULL;
+    if (owner->is_inline ?
+        psm_compile(thd, owner->impl, &owner->handle, code, sp, params,
+                    count) :
+        owner->impl->find(thd, &owner->handle, code.str, code.length,
+                          params, count))
+      return true;
+    owner->serial= psm_fence_serial(owner->impl);
+  }
+  routine->impl= owner->impl;
+  routine->handle= owner->handle;
+  routine->serial= owner->serial;
+  return false;
 }
 
 
@@ -1361,6 +1399,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
   *key++= 0;
   memcpy(key, sp->m_defstr.str, sp->m_defstr.length);
 
+  Psm_routine *stale= NULL;
   for (routine= thd->psm_routines; routine; routine= routine->next)
   {
     if (routine->is_inline == is_inline &&
@@ -1368,8 +1407,21 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
         same_text(routine->language, language))
     {
       thd->psm_call->set_descriptor(routine->impl->sql_hook_descriptor());
-      DBUG_RETURN(routine);
+      if (!routine->fenced ||
+          psm_fence_serial(routine->impl) == routine->serial)
+        DBUG_RETURN(routine);
+      /* Its handle went with the process which gave it */
+      stale= routine;
+      break;
     }
+  }
+
+  if (stale)
+  {
+    if (!(params= psm_routine_params(thd, sp, &count)) ||
+        psm_find_again(thd, stale, code, sp, params, count))
+      DBUG_RETURN(NULL);
+    DBUG_RETURN(stale);
   }
 
   /* The statement's MEM_ROOT can be that of a call, which ends earlier */
@@ -1391,6 +1443,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
   routine->name= { name_copy, name.length };
   routine->handle= NULL;
   routine->owner= NULL;
+  routine->serial= 0;
   routine->is_inline= is_inline;
 
   if (!(routine->plugin= lock_language(NULL, &language)))
@@ -1424,6 +1477,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
       {
         routine->owner= other;
         routine->handle= other->handle;
+        routine->serial= other->serial;
         break;
       }
     }
@@ -1434,6 +1488,8 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
                                              code.str, code.length,
                                              params, count)))
       goto err_unlock;
+    if (!routine->owner)
+      routine->serial= routine->fenced ? psm_fence_serial(routine->impl) : 0;
   }
 
   routine->next= thd->psm_routines;

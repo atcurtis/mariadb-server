@@ -115,6 +115,7 @@ static int test_calls(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_crash(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_hang(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_wait_kill(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_stall(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -156,7 +157,8 @@ static const struct
   {"calls", test_calls},
   {"crash", test_crash},
   {"hang", test_hang},
-  {"wait_kill", test_wait_kill}
+  {"wait_kill", test_wait_kill},
+  {"stall", test_stall}
 };
 
 
@@ -905,6 +907,24 @@ static int test_hang(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 static int test_wait_kill(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
                           MYSQL_PSM_CONTEXT context)
 {
+  wait_for_kill(context->thd);
+  return -1;
+}
+
+
+/*
+  A fence process which stops in the middle of a message: two bytes of a
+  header on its socket (fd 3), then nothing until the KILL
+*/
+static int test_stall(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  if (only_fenced("stall"))
+    return -1;
+#ifndef _WIN32
+  if (write(3, "\x10\x00", 2) != 2)
+    return -1;
+#endif
   wait_for_kill(context->thd);
   return -1;
 }
