@@ -460,7 +460,8 @@ static int check_name(JSContext *ctx, const struct st_mysql_psm_param *param)
   }
   if (param->name_length && i == param->name_length &&
       !(param->name_length == 7 && !memcmp(param->name, "mariadb", 7)) &&
-      !(param->name_length == 7 && !memcmp(param->name, "console", 7)))
+      !(param->name_length == 7 && !memcmp(param->name, "console", 7)) &&
+      !(param->name_length == 5 && !memcmp(param->name, "mysql", 5)))
   {
     length= sizeof(prefix) - 1 + param->name_length + sizeof(suffix) - 1;
     if (!(source= (char *) malloc(length + 1)))

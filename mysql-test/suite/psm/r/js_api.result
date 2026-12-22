@@ -118,6 +118,15 @@ return 1;
 $$;
 SELECT js_commit();
 ERROR HY000: Explicit or implicit commit is not allowed in stored function or trigger
+# mysql is mariadb, for code written for MySQL
+CREATE FUNCTION js_alias() RETURNS TEXT NO SQL LANGUAGE JAVASCRIPT AS $$
+return [mysql === mariadb, Object.isFrozen(mysql),
+new mysql.SQLError('45000', 'x') instanceof SqlError].join(',');
+$$;
+SELECT js_alias();
+js_alias()
+true,true,true
+DROP FUNCTION js_alias;
 # rand(), sleep(), uuid() and isUUID()
 CREATE PROCEDURE js_misc(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
 const x = mariadb.rand();

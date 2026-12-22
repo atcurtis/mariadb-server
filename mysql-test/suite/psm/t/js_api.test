@@ -116,6 +116,14 @@ $$;
 --error ER_COMMIT_NOT_ALLOWED_IN_SF_OR_TRG
 SELECT js_commit();
 
+--echo # mysql is mariadb, for code written for MySQL
+CREATE FUNCTION js_alias() RETURNS TEXT NO SQL LANGUAGE JAVASCRIPT AS $$
+  return [mysql === mariadb, Object.isFrozen(mysql),
+          new mysql.SQLError('45000', 'x') instanceof SqlError].join(',');
+$$;
+SELECT js_alias();
+DROP FUNCTION js_alias;
+
 --echo # rand(), sleep(), uuid() and isUUID()
 CREATE PROCEDURE js_misc(OUT r TEXT) LANGUAGE JAVASCRIPT AS $$
   const x = mariadb.rand();

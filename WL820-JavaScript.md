@@ -138,8 +138,8 @@ $$;
   or `INOUT` parameter, is resolved before it is stored: its value is
   stored, its rejection is thrown, and one that never settles fails the
   call with "the code waits for a promise which is never settled".
-- A parameter's name must be a JavaScript name, and not `mariadb` or
-  `console`, which are the API's.
+- A parameter's name must be a JavaScript name, and not `mariadb`,
+  `mysql` or `console`, which are the API's.
 - The code is compiled at `CREATE`: a syntax error fails it with
   `ER_ERROR_WHEN_EXECUTING_COMMAND` and "JavaScript: SyntaxError: ...",
   with the line in the code.
@@ -260,7 +260,8 @@ each row.
 
 ### Where it differs from MySQL
 
-- The API is under `mariadb`.
+- The API is under `mariadb`; `mysql` is the same object, for code written
+  for MySQL.
 - On `Schema` and `Table`, the manual's second `getName()` (the name of
   the schema) is `getSchema()`.
 - `integerType` is `UNSAFE_STRING` by default: a `Number` when exact,

@@ -655,6 +655,9 @@
     Object.defineProperty(globalThis, name, {
       value, writable: false, enumerable: false, configurable: false });
   }
+  /* For code written for MySQL */
+  Object.defineProperty(globalThis, "mysql", {
+    value: mariadb, writable: false, enumerable: false, configurable: false });
 
   /* JSON without a Date in it; JSON.stringify() refuses a BigInt itself */
   function noDate(key, value) {

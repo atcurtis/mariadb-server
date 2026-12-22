@@ -99,6 +99,8 @@ CREATE FUNCTION js_rs(mariadb INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 
 ERROR HY000: JavaScript: the parameter `mariadb` can not be a variable of JavaScript
 CREATE FUNCTION js_rs(console INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
 ERROR HY000: JavaScript: the parameter `console` can not be a variable of JavaScript
+CREATE FUNCTION js_rs(mysql INT) RETURNS INT LANGUAGE JAVASCRIPT AS $$ return 1 $$;
+ERROR HY000: JavaScript: the parameter `mysql` can not be a variable of JavaScript
 CREATE FUNCTION js_ext() RETURNS INT LANGUAGE JAVASCRIPT EXTERNAL NAME 'x';
 SELECT js_ext();
 ERROR HY000: JavaScript: a routine has its code after AS, not an EXTERNAL NAME
