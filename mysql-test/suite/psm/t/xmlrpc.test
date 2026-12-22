@@ -151,8 +151,11 @@ DROP PROCEDURE test.get_value0;
 --echo #
 --echo # Things go wrong
 --echo #
+# libxml2's words for what is wrong change between its versions
+--replace_regex /not valid XML: .*/not valid XML: (libxml2's words)/
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 CALL test.get_value('not_xml');
+--replace_regex /not valid XML: .*/not valid XML: (libxml2's words)/
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 CALL test.get_value('cut');
 --echo # A value which can not be stored
@@ -394,6 +397,7 @@ eval CREATE FUNCTION test.people(a TEXT)
 SELECT * FROM TABLE(test.people('rows')) AS p;
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 SELECT * FROM TABLE(test.people('row')) AS p;
+--replace_regex /not valid XML: .*/not valid XML: (libxml2's words)/
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 SELECT * FROM TABLE(test.people('not_xml')) AS p;
 DROP FUNCTION test.people;

@@ -21,11 +21,11 @@ $ENV{PSMJAVA_PLUGIN_OPT} = '--plugin-maturity=experimental';
 $ENV{PSMJS_PLUGIN} = $ENV{PSM_QUICKJS_SO} || '';
 $ENV{PSMJS_PLUGIN_OPT} = '--plugin-maturity=experimental';
 
-# The fence program, beside mariadbd or where it was built; none on Windows
-$ENV{PSM_FENCE} = ::mtr_exe_maybe_exists(
-  "$::bindir/extra/mariadbfmp/mariadbfmp",
-  $::exe_mysqld ? File::Basename::dirname($::exe_mysqld) . "/mariadbfmp" : ())
-  || '';
+# The fence program, where it was built or where mariadbd is installed
+# (as find_mysqld() looks for that); none on Windows
+$ENV{PSM_FENCE} = My::Find::my_find_bin($::bindir,
+  ["extra/mariadbfmp", "sql", "libexec", "sbin", "bin"], ["mariadbfmp"],
+  My::Find::NOT_REQUIRED());
 # Fencing is off by default: the suite turns it on where there is mariadbfmp
 $ENV{PSM_FENCE_ON} = $ENV{PSM_FENCE} ? '--psm-fence' : '--skip-psm-fence';
 
