@@ -119,6 +119,74 @@ SELECT COUNT(*) FROM t1;
 COUNT(*)
 0
 SET autocommit= 1;
+# Over 16 MB, a result and a parameter (max_allowed_packet is 64 MB)
+CREATE FUNCTION j_big_result(n INT) RETURNS BIGINT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.bigResult';
+CREATE PROCEDURE j_big_parameter(n INT, url TEXT) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.bigParameter';
+SELECT j_big_result(17000000);
+j_big_result(17000000)
+17000000
+CREATE TABLE t3 (s LONGTEXT) ENGINE=InnoDB;
+CALL j_big_parameter(17000000, 'jdbc:default:connection');
+CALL j_big_parameter(17000001, 'jdbc:default:connection?useServerPrepStmts=true');
+SELECT LENGTH(s) FROM t3 ORDER BY 1;
+LENGTH(s)
+17000000
+17000001
+DROP TABLE t3;
+DROP PROCEDURE j_big_parameter;
+DROP FUNCTION j_big_result;
+# KILL QUERY ends a statement the routine waits for
+CREATE FUNCTION j_sleep(n INT) RETURNS INT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.sleep';
+connect  con1,localhost,root;
+SELECT j_sleep(100);
+connection default;
+KILL QUERY ID;
+connection con1;
+Got one of the listed errors
+# Ended within a minute: 1
+disconnect con1;
+connection default;
+DROP FUNCTION j_sleep;
+# A connection kept for a later call doesn't work there
+CREATE FUNCTION j_keep() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.keep';
+CREATE FUNCTION j_use_kept() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.useKept';
+SELECT j_keep();
+j_keep()
+kept: 1
+SELECT j_use_kept();
+j_use_kept()
+SQLException, then 1
+DROP FUNCTION j_use_kept;
+DROP FUNCTION j_keep;
+# A Java procedure which calls another through JDBC
+CREATE PROCEDURE j_inner(OUT x TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.inner';
+CREATE PROCEDURE j_outer(INOUT r TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.callInner';
+CALL j_outer(@r);
+SELECT @r;
+@r
+1:test:works
+DROP PROCEDURE j_outer;
+DROP PROCEDURE j_inner;
+# A function's SQL may not use tables (open item 27)
+CREATE FUNCTION j_tables() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.tableCount';
+SELECT j_tables();
+ERROR HY000: Java: ... SQL of an external routine with tables or routines
+DROP FUNCTION j_tables;
+# Any other URL is an ordinary connection, here to this server
+CREATE FUNCTION j_remote(u TEXT) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.remote';
+SELECT j_remote('jdbc:mariadb://127.0.0.1:PORT/test?user=root') AS remote;
+remote
+connection N as root@localhost, the caller's: null
+DROP FUNCTION j_remote;
 DROP PROCEDURE j_close;
 DROP FUNCTION j_two;
 DROP PROCEDURE j_text;
@@ -255,6 +323,74 @@ SELECT COUNT(*) FROM t1;
 COUNT(*)
 0
 SET autocommit= 1;
+# Over 16 MB, a result and a parameter (max_allowed_packet is 64 MB)
+CREATE FUNCTION j_big_result(n INT) RETURNS BIGINT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.bigResult';
+CREATE PROCEDURE j_big_parameter(n INT, url TEXT) MODIFIES SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.bigParameter';
+SELECT j_big_result(17000000);
+j_big_result(17000000)
+17000000
+CREATE TABLE t3 (s LONGTEXT) ENGINE=InnoDB;
+CALL j_big_parameter(17000000, 'jdbc:default:connection');
+CALL j_big_parameter(17000001, 'jdbc:default:connection?useServerPrepStmts=true');
+SELECT LENGTH(s) FROM t3 ORDER BY 1;
+LENGTH(s)
+17000000
+17000001
+DROP TABLE t3;
+DROP PROCEDURE j_big_parameter;
+DROP FUNCTION j_big_result;
+# KILL QUERY ends a statement the routine waits for
+CREATE FUNCTION j_sleep(n INT) RETURNS INT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.sleep';
+connect  con1,localhost,root;
+SELECT j_sleep(100);
+connection default;
+KILL QUERY ID;
+connection con1;
+Got one of the listed errors
+# Ended within a minute: 1
+disconnect con1;
+connection default;
+DROP FUNCTION j_sleep;
+# A connection kept for a later call doesn't work there
+CREATE FUNCTION j_keep() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.keep';
+CREATE FUNCTION j_use_kept() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.useKept';
+SELECT j_keep();
+j_keep()
+kept: 1
+SELECT j_use_kept();
+j_use_kept()
+SQLException, then 1
+DROP FUNCTION j_use_kept;
+DROP FUNCTION j_keep;
+# A Java procedure which calls another through JDBC
+CREATE PROCEDURE j_inner(OUT x TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.inner';
+CREATE PROCEDURE j_outer(INOUT r TEXT) READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.callInner';
+CALL j_outer(@r);
+SELECT @r;
+@r
+1:test:works
+DROP PROCEDURE j_outer;
+DROP PROCEDURE j_inner;
+# A function's SQL may not use tables (open item 27)
+CREATE FUNCTION j_tables() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.tableCount';
+SELECT j_tables();
+ERROR HY000: Java: ... SQL of an external routine with tables or routines
+DROP FUNCTION j_tables;
+# Any other URL is an ordinary connection, here to this server
+CREATE FUNCTION j_remote(u TEXT) RETURNS TEXT NO SQL
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.remote';
+SELECT j_remote('jdbc:mariadb://127.0.0.1:PORT/test?user=root') AS remote;
+remote
+connection N as root@localhost, the caller's: null
+DROP FUNCTION j_remote;
 DROP PROCEDURE j_close;
 DROP FUNCTION j_two;
 DROP PROCEDURE j_text;

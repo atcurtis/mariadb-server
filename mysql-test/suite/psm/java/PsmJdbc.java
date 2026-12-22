@@ -112,4 +112,78 @@ public class PsmJdbc {
         r[0] = first(c, "SELECT COUNT(*) FROM t1");
         c.close();
     }
+
+    /* The length of a result over 16 MB, as JDBC read it */
+    public static long bigResult(int n) throws SQLException {
+        try (Connection c = DriverManager.getConnection(URL)) {
+            return first(c, "SELECT REPEAT('x', " + n + ")").length();
+        }
+    }
+
+    /* A parameter over 16 MB into t3 */
+    public static void bigParameter(int n, String url) throws SQLException {
+        char[] text = new char[n];
+        java.util.Arrays.fill(text, 'y');
+        try (Connection c = DriverManager.getConnection(url);
+             PreparedStatement p = c.prepareStatement("INSERT INTO t3 VALUES (?)")) {
+            p.setString(1, new String(text));
+            p.executeUpdate();
+        }
+    }
+
+    /* A query that waits, until it is killed */
+    public static int sleep(int seconds) throws SQLException {
+        try (Connection c = DriverManager.getConnection(URL)) {
+            return Integer.parseInt(first(c, "SELECT SLEEP(" + seconds + ")"));
+        }
+    }
+
+    private static Connection kept;
+
+    public static String keep() throws SQLException {
+        kept = DriverManager.getConnection(URL);
+        return "kept: " + first(kept, "SELECT 1");
+    }
+
+    /* The kept connection fails; a new one works */
+    public static String useKept() throws SQLException {
+        String result;
+        try {
+            result = first(kept, "SELECT 1");
+        } catch (SQLException e) {
+            result = "SQLException";
+        }
+        try (Connection c = DriverManager.getConnection(URL)) {
+            return result + ", then " + first(c, "SELECT 1");
+        }
+    }
+
+    public static void inner(String[] x) throws SQLException {
+        x[0] = same();
+    }
+
+    /* A procedure that calls j_inner through JDBC, then goes on */
+    public static void callInner(String[] r) throws SQLException {
+        try (Connection c = DriverManager.getConnection(URL)) {
+            try (Statement s = c.createStatement()) {
+                s.execute("CALL j_inner(@x)");
+            }
+            r[0] = first(c, "SELECT @x") + ":" + first(c, "SELECT 'works'");
+        }
+    }
+
+    public static String tableCount() throws SQLException {
+        try (Connection c = DriverManager.getConnection(URL)) {
+            return first(c, "SELECT COUNT(*) FROM t1");
+        }
+    }
+
+    /* Another server, or this one over the network */
+    public static String remote(String url) throws SQLException {
+        try (Connection c = DriverManager.getConnection(url)) {
+            return "connection " + first(c, "SELECT CONNECTION_ID()") + " as "
+                + first(c, "SELECT USER()") + ", the caller's: "
+                + first(c, "SELECT CONNECTION_ID() = " + "@caller");
+        }
+    }
 }

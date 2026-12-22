@@ -4,6 +4,9 @@
 --source include/have_innodb.inc
 --source suite/psm/include/have_psm_fence.inc
 --source suite/psm/include/have_connectorj.inc
+# A new server after this test as well, so that a test run again starts
+# with no virtual machine in the server, which the fenced half checks
+--source include/force_restart.inc
 
 SET @fenced= @@psm_fenced;
 

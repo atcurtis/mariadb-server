@@ -102,6 +102,78 @@ ROLLBACK;
 SELECT COUNT(*) FROM t1;
 SET autocommit= 1;
 
+--echo # Over 16 MB, a result and a parameter (max_allowed_packet is 64 MB)
+CREATE FUNCTION j_big_result(n INT) RETURNS BIGINT READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.bigResult';
+CREATE PROCEDURE j_big_parameter(n INT, url TEXT) MODIFIES SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.bigParameter';
+SELECT j_big_result(17000000);
+CREATE TABLE t3 (s LONGTEXT) ENGINE=InnoDB;
+CALL j_big_parameter(17000000, 'jdbc:default:connection');
+CALL j_big_parameter(17000001, 'jdbc:default:connection?useServerPrepStmts=true');
+SELECT LENGTH(s) FROM t3 ORDER BY 1;
+DROP TABLE t3;
+DROP PROCEDURE j_big_parameter;
+DROP FUNCTION j_big_result;
+
+--echo # KILL QUERY ends a statement the routine waits for
+CREATE FUNCTION j_sleep(n INT) RETURNS INT READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.sleep';
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+let $start= `SELECT UNIX_TIMESTAMP()`;
+send SELECT j_sleep(100);
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND STATE = 'User sleep';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED,ER_ERROR_WHEN_EXECUTING_COMMAND
+reap;
+let $soon= `SELECT UNIX_TIMESTAMP() - $start < 60`;
+--echo # Ended within a minute: $soon
+disconnect con1;
+connection default;
+DROP FUNCTION j_sleep;
+
+--echo # A connection kept for a later call doesn't work there
+CREATE FUNCTION j_keep() RETURNS TEXT READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.keep';
+CREATE FUNCTION j_use_kept() RETURNS TEXT READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.useKept';
+SELECT j_keep();
+SELECT j_use_kept();
+DROP FUNCTION j_use_kept;
+DROP FUNCTION j_keep;
+
+--echo # A Java procedure which calls another through JDBC
+CREATE PROCEDURE j_inner(OUT x TEXT) READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.inner';
+CREATE PROCEDURE j_outer(INOUT r TEXT) READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.callInner';
+CALL j_outer(@r);
+SELECT @r;
+DROP PROCEDURE j_outer;
+DROP PROCEDURE j_inner;
+
+--echo # A function's SQL may not use tables (open item 27)
+CREATE FUNCTION j_tables() RETURNS TEXT READS SQL DATA
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.tableCount';
+--replace_regex /Java: .*(SQL of an external routine with tables or routines).*/Java: ... \1/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT j_tables();
+DROP FUNCTION j_tables;
+
+--echo # Any other URL is an ordinary connection, here to this server
+CREATE FUNCTION j_remote(u TEXT) RETURNS TEXT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmJdbc.remote';
+--replace_result $MASTER_MYPORT PORT
+--replace_regex /connection [0-9]+ /connection N /
+eval SELECT j_remote('jdbc:mariadb://127.0.0.1:$MASTER_MYPORT/test?user=root') AS remote;
+DROP FUNCTION j_remote;
+
 DROP PROCEDURE j_close;
 DROP FUNCTION j_two;
 DROP PROCEDURE j_text;
