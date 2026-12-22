@@ -30,7 +30,9 @@ use 5.008008;
 use strict;
 use warnings;
 use Symbol qw(delete_package);
+use B ();
 use JSON::PP ();
+use Math::BigFloat ();
 
 require Exporter;
 
@@ -70,13 +72,40 @@ our %Stat;
 
 # JSON values are Perl data: decoded for the routine, encoded from it. Keys
 # in order, so the same data gives the same text.
-our $JSON= JSON::PP->new->allow_nonref->canonical;
+our $JSON= JSON::PP->new->allow_nonref->allow_bignum->canonical;
 
 # The SQL type of a parameter or result is JSON
 sub is_json($)
 {
   my $type= shift;
   return defined $type && $type eq 'json';
+}
+
+# What kind of number the SQL type is, as SHOW CREATE writes it: 'signed',
+# 'unsigned', 'double' or 'decimal'; undef for any other type
+sub number_kind($)
+{
+  my $type= shift;
+  return undef if !defined $type;
+  return 'unsigned' if $type =~ /^(year|bit)\b/ ||
+    ($type =~ /^(tinyint|smallint|mediumint|int|bigint)\b/ &&
+     $type =~ /\bunsigned\b/);
+  return 'signed' if $type =~ /^(tinyint|smallint|mediumint|int|bigint)\b/;
+  return 'double' if $type =~ /^(float|double)\b/;
+  return 'decimal' if $type =~ /^decimal\b/;
+  return undef;
+}
+
+# An argument of a number type: from the server's number, not from its
+# text. A DECIMAL is digits in the server, so a Math::BigFloat of them, which
+# keeps every digit; it goes back as its digits.
+sub number_arg($$$)
+{
+  my ($context, $idx, $kind)= @_;
+  return $context->val_integer($idx) if $kind eq 'signed';
+  return $context->val_unsigned($idx) if $kind eq 'unsigned';
+  return $context->val_double($idx) if $kind eq 'double';
+  return Math::BigFloat->new($context->val_string($idx));
 }
 
 # Preloaded methods go here.
@@ -178,8 +207,16 @@ sub get_args
     my $arg= undef;
     if (!($context->val_null($idx)))
     {
-      $arg= $context->val_string($idx);
-      $arg= $JSON->decode($arg) if is_json($types->[$idx]);
+      my $kind= number_kind($types->[$idx]);
+      if ($kind)
+      {
+        $arg= number_arg($context, $idx, $kind);
+      }
+      else
+      {
+        $arg= $context->val_string($idx);
+        $arg= $JSON->decode($arg) if is_json($types->[$idx]);
+      }
     }
     push @values, $arg;
   }
@@ -270,6 +307,21 @@ sub send_elem($$;$$)
   }
   $elem= $$elem while 'SCALAR' eq ref $elem;
   return $context->store_null($idx) if !defined $elem;
+  # A number of Perl goes to the server as a number, not as its text
+  if (!ref $elem)
+  {
+    my $flags= B::svref_2object(\$elem)->FLAGS;
+    if (!($flags & B::SVf_POK))
+    {
+      if ($flags & B::SVf_IOK)
+      {
+        return $context->store_unsigned($idx, $elem)
+          if $flags & B::SVf_IVisUV;
+        return $context->store_integer($idx, $elem);
+      }
+      return $context->store_double($idx, $elem) if $flags & B::SVf_NOK;
+    }
+  }
   return $context->store_string($idx,"$elem");
 }
 

@@ -206,7 +206,7 @@ j
 {"a":"ü","b":[1,{"c":null}]}
 SELECT json_person(42) AS j, json_true() AS t, json_same(NULL) AS n;
 j	t	n
-{"id":"42","name":"Ford"}	true	NULL
+{"id":42,"name":"Ford"}	true	NULL
 SET @a= '[0]';
 CALL json_grow(@a);
 CALL json_grow(@a);
@@ -222,6 +222,34 @@ DROP FUNCTION json_same;
 DROP FUNCTION json_person;
 DROP FUNCTION json_true;
 DROP PROCEDURE json_grow;
+# Numbers of SQL are numbers of Perl: integers exactly, unsigned too,
+# FLOAT and DOUBLE; DECIMAL a Math::BigFloat, so no digit is lost, and
+# JSON has it as a number
+CREATE FUNCTION nums(a INT, b BIGINT UNSIGNED, c BIGINT, d DECIMAL(10,2),
+e DOUBLE, f FLOAT, g YEAR, h BIT(8), i DECIMAL(30,10),
+j TEXT, k TINYINT) RETURNS TEXT NO SQL LANGUAGE Perl
+AS $$ return JSON::PP->new->allow_bignum->encode([@_]); $$;
+SELECT nums(42, 18446744073709551615, -9223372036854775808, 12.50, 1.5e300,
+1.1, 2026, b'101', 12345678901234567890.1234567890, '42', NULL)
+AS j;
+j
+[42,18446744073709551615,-9223372036854775808,12.5,1.5e+300,1.10000002384186,2026,5,12345678901234567890.123456789,"42",null]
+SELECT nums(-1, 0, 0, -0.05, -2.5, 0, 1999, b'11111111', 0.5, '', -128) AS j;
+j
+[-1,0,0,-0.05,-2.5,0,1999,255,0.5,"",-128]
+CREATE FUNCTION add_one(a DECIMAL(30,10)) RETURNS DECIMAL(30,10) NO SQL
+LANGUAGE Perl AS $$ return $_[0] + 1; $$;
+SELECT add_one(1.25), add_one(-0.5), add_one(12345678901234567890.1234567890);
+add_one(1.25)	add_one(-0.5)	add_one(12345678901234567890.1234567890)
+2.2500000000	0.5000000000	12345678901234567891.1234567890
+CREATE FUNCTION dec_kind(a DECIMAL(5,2)) RETURNS TEXT NO SQL
+LANGUAGE Perl AS $$ return ref $_[0]; $$;
+SELECT dec_kind(1.5);
+dec_kind(1.5)
+Math::BigFloat
+DROP FUNCTION dec_kind;
+DROP FUNCTION nums;
+DROP FUNCTION add_one;
 # Errors
 CREATE FUNCTION fail(a TEXT) RETURNS TEXT
 LANGUAGE Perl NO SQL EXTERNAL NAME 'PsmTest::fail';

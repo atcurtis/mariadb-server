@@ -185,6 +185,8 @@ public:
   { return check(aTHX_ cb->store_double(this, idx, value, -1)); }
   int store_integer(pTHX_ int idx, long long value)
   { return check(aTHX_ cb->store_integer(this, idx, value, 0)); }
+  int store_unsigned(pTHX_ int idx, UV value)
+  { return check(aTHX_ cb->store_integer(this, idx, (long long) value, 1)); }
   int val_null(pTHX_ int idx)
   {
     int res= cb->val_null(this, idx);
@@ -193,6 +195,8 @@ public:
   }
   SV *val_string(pTHX_ int idx);
   long long val_integer(int idx) { return cb->val_integer(this, idx); }
+  /* The same 64 bits, for an UNSIGNED type */
+  UV val_unsigned(int idx) { return (UV) cb->val_integer(this, idx); }
   double val_double(int idx) { return cb->val_double(this, idx); }
   int row_field(pTHX_ const char *title, int type, int size, int precision)
   { return check(aTHX_ cb->row_field(this, title, type, size, precision)); }
@@ -1165,6 +1169,10 @@ MySQLCallback::store_integer( int idx, long long value )
     C_ARGS: aTHX_ idx, value
 
 int
+MySQLCallback::store_unsigned( int idx, UV value )
+    C_ARGS: aTHX_ idx, value
+
+int
 MySQLCallback::val_null( int idx )
     C_ARGS: aTHX_ idx
 
@@ -1174,6 +1182,9 @@ MySQLCallback::val_string( int idx )
 
 long long
 MySQLCallback::val_integer( int idx )
+
+UV
+MySQLCallback::val_unsigned( int idx )
 
 double
 MySQLCallback::val_double( int idx )
