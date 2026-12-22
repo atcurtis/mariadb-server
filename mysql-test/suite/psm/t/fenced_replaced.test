@@ -1,0 +1,39 @@
+# A routine found in the session's fence process is found again when that
+# process is replaced during the statement, in a new process: a handle of
+# the old process must not run in the new one, where it may be another
+# routine's
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+
+CREATE FUNCTION f_answer() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_crash() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+CREATE FUNCTION f_pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+DELIMITER |;
+CREATE PROCEDURE p()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+  SET @a= f_answer();
+  SET @c= f_crash();
+  SET @d= f_answer();
+  SET @p= f_pid();
+  SET @b= f_answer();
+END|
+DELIMITER ;|
+SET @pool= @@psm_fence_pool_size;
+let $n= 5;
+while ($n)
+{
+  eval SET GLOBAL psm_fence_pool_size= $n % 2;
+  CALL p();
+  SELECT @a, @d, @b, @p IS NOT NULL AS has_pid;
+  dec $n;
+}
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP PROCEDURE p;
+DROP FUNCTION f_answer;
+DROP FUNCTION f_crash;
+DROP FUNCTION f_pid;
+UNINSTALL PLUGIN Deep_Thought;

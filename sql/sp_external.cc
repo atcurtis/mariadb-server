@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sp_rcontext.h"
 #include "sp_external.h"
 #include "psm_client.h"
+#include "psm_fence.h"
 #include "sql_parse.h"
 #include "sql_prepare.h"
 #include "sql_db.h"
@@ -111,16 +112,61 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 }
 
 
+char *psm_fenced_languages;
+
+/* The server's side of psm_fence_service: this is not a fence process */
+
+extern "C" int psm_in_fence(void)
+{
+  return 0;
+}
+
+
 /*
-  Whether a routine of a language runs fenced, in a process of its own: as
-  the routine says, else as the language does by default. It is an error for
-  the routine to say what its language can't do.
+  Whether a language is in psm_fenced, a list of names separated by commas.
+  Case does not matter, and spaces around a name are ignored.
 */
 
-static bool psm_is_fenced(const st_sp_chistics &chistics,
-                          const st_mysql_psmlanguage *descriptor,
+static bool psm_in_fenced_list(const char *name)
+{
+  bool found= false;
+  size_t name_length= strlen(name);
+  mysql_mutex_lock(&LOCK_global_system_variables);
+  for (const char *p= psm_fenced_languages; p && *p && !found; )
+  {
+    const char *end= strchr(p, ',');
+    if (!end)
+      end= p + strlen(p);
+    const char *next= *end ? end + 1 : end;
+    while (p < end && my_isspace(system_charset_info, *p))
+      p++;
+    while (end > p && my_isspace(system_charset_info, end[-1]))
+      end--;
+    found= (size_t) (end - p) == name_length &&
+           !my_strnncoll(system_charset_info, (const uchar *) p, name_length,
+                         (const uchar *) name, name_length);
+    p= next;
+  }
+  mysql_mutex_unlock(&LOCK_global_system_variables);
+  return found;
+}
+
+
+/*
+  Whether a routine of a language runs fenced, in a process of its own: as
+  the routine says, else as the language does by default, which is fenced if
+  the language must be, or if it can be and is in psm_fenced. It is an error
+  for the routine to say what its language can't do. While fenced routines
+  are not available (psm_fence_available()), psm_fenced counts for nothing:
+  only a routine which says FENCED, or whose language must be, is fenced,
+  and its call fails.
+*/
+
+static bool psm_is_fenced(const st_sp_chistics &chistics, plugin_ref plugin,
                           bool *fenced)
 {
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
   ulong fence= descriptor->psm_flags & PSM_FLAGS_FENCE_MASK;
   switch (chistics.fence) {
   case SP_FENCED:
@@ -144,17 +190,11 @@ static bool psm_is_fenced(const st_sp_chistics &chistics,
   case SP_FENCE_DEFAULT:
     break;
   }
-  *fenced= (fence & PSM_FLAGS_FENCE_REQUIRED) != 0;
+  *fenced= (fence & PSM_FLAGS_FENCE_REQUIRED) ||
+           ((fence & PSM_FLAGS_FENCE_SUPPORTED) && psm_fence_available() &&
+            psm_in_fenced_list(descriptor->language ? descriptor->language :
+                               plugin_name(plugin)->str));
   return false;
-}
-
-
-/* Fenced routines can be declared, but not run yet */
-
-static bool psm_refuse_fenced()
-{
-  my_error(ER_NOT_SUPPORTED_YET, MYF(0), "FENCED");
-  return true;
 }
 
 
@@ -265,12 +305,12 @@ static st_mysql_psm_param *psm_routine_params(THD *thd, sp_head *sp,
 
 /* compile() of the language, with an error set if it failed */
 
-static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
+static bool psm_compile(THD *thd, Psm_language *language,
                         MYSQL_PSM_ROUTINE *handle, const LEX_CSTRING &code,
                         sp_head *sp, const st_mysql_psm_param *params,
                         int count)
 {
-  if (!descriptor->compile(thd, handle, code.str, code.length, params, count))
+  if (!language->compile(thd, handle, code.str, code.length, params, count))
     return false;
   /* A KILL can be why it failed: then its error, as for execute() */
   if (!thd->is_error() && !thd->check_killed())
@@ -280,14 +320,14 @@ static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
 }
 
 
-static bool psm_compile(THD *thd, const st_mysql_psmlanguage *descriptor,
+static bool psm_compile(THD *thd, Psm_language *language,
                         MYSQL_PSM_ROUTINE *handle, const LEX_CSTRING &code,
                         sp_head *sp)
 {
   int count;
   st_mysql_psm_param *params= psm_routine_params(thd, sp, &count);
   return !params ||
-         psm_compile(thd, descriptor, handle, code, sp, params, count);
+         psm_compile(thd, language, handle, code, sp, params, count);
 }
 
 
@@ -383,14 +423,33 @@ bool sp_external_block_compile(THD *thd, sp_head *sp)
   plugin_ref plugin= lock_language(NULL, &sp->chistics().language);
   if (!plugin)
     return true;
-  const st_mysql_psmlanguage *descriptor=
-    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  Psm_language_in_process language(plugin);
   MYSQL_PSM_ROUTINE handle= NULL;
   bool fenced;
-  if (psm_is_fenced(sp->chistics(), descriptor, &fenced) ||
-      (fenced && psm_refuse_fenced()) ||
-      (descriptor->close_session && psm_open_session(thd, plugin)) ||
-      psm_compile(thd, descriptor, &handle, instr->m_name, sp))
+  if (psm_is_fenced(sp->chistics(), plugin, &fenced))
+  {
+    plugin_unlock(NULL, plugin);
+    return true;
+  }
+  /*
+    A fenced block is compiled in the session's fence process, whose handle
+    it keeps as long as that process runs, see sp_instr_external::execute().
+    While fenced routines are not available this fails, as a run would.
+  */
+  if (fenced)
+  {
+    Psm_language *fence;
+    if (!(fence= psm_fence_language(thd, plugin)) ||
+        psm_compile(thd, fence, &handle, instr->m_name, sp))
+    {
+      plugin_unlock(NULL, plugin);
+      return true;
+    }
+    instr->m_block_fenced= true;
+    instr->m_block_serial= psm_fence_serial(fence);
+  }
+  else if ((language.has_sessions() && psm_open_session(thd, plugin)) ||
+           psm_compile(thd, &language, &handle, instr->m_name, sp))
   {
     plugin_unlock(NULL, plugin);
     return true;
@@ -406,8 +465,12 @@ sp_instr_external::~sp_instr_external()
 {
   if (m_block_handle)
   {
-    ((const st_mysql_psmlanguage *) plugin_decl(m_block_plugin)->info)->
-      release(m_block_thd, m_block_handle);
+    if (m_block_fenced)
+      psm_fence_release_kept(m_block_thd, m_block_plugin, m_block_serial,
+                             m_block_handle);
+    else
+      Psm_language_in_process(m_block_plugin).release(m_block_thd,
+                                                      m_block_handle);
     plugin_unlock(NULL, m_block_plugin);
   }
 }
@@ -431,29 +494,51 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   plugin_ref plugin= lock_language(thd, &chistics.language);
   if (!plugin)
     return true;
-  const st_mysql_psmlanguage *descriptor=
-    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  Psm_language_in_process language(plugin);
   bool fenced;
-  if (psm_is_fenced(chistics, descriptor, &fenced))
+  if (psm_is_fenced(chistics, plugin, &fenced))
     return true;
   const sp_instr_external *instr= external_instr(sp);
   if (!instr || !instr->m_inline)
     return false;
-  if (!descriptor->compile)
+  if (!language.can_compile())
   {
     my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
     return true;
   }
-  /* Fenced code is compiled in its fence process, at the call */
+  /*
+    Fenced code is compiled in the session's fence process to check it,
+    never in the server. While fenced routines are not available it isn't
+    checked, so that CREATE works, as from a dump or on a replica, and the
+    call fails; unless the language only runs fenced, which has no code
+    there to run.
+  */
   if (fenced)
+  {
+    MYSQL_PSM_ROUTINE handle= NULL;
+    Psm_language *fence;
+    if (!psm_fence_available())
+    {
+      if (!(((const st_mysql_psmlanguage *) plugin_decl(plugin)->info)->
+              psm_flags & PSM_FLAGS_FENCE_REQUIRED))
+        return false;
+      my_error(ER_OPTION_PREVENTS_STATEMENT, MYF(0), "--skip-psm-fence");
+      return true;
+    }
+    if (!(fence= psm_fence_language(thd, plugin)) ||
+        psm_compile(thd, fence, &handle, instr->m_name,
+                    const_cast<sp_head *>(sp)))
+      return true;
+    fence->release(thd, handle);
     return false;
+  }
   /* A compile error fails the CREATE */
   MYSQL_PSM_ROUTINE handle= NULL;
-  if ((descriptor->close_session && psm_open_session(thd, plugin)) ||
-      psm_compile(thd, descriptor, &handle, instr->m_name,
+  if ((language.has_sessions() && psm_open_session(thd, plugin)) ||
+      psm_compile(thd, &language, &handle, instr->m_name,
                   const_cast<sp_head *>(sp)))
     return true;
-  descriptor->release(thd, handle);
+  language.release(thd, handle);
   return false;
 }
 
@@ -1229,15 +1314,53 @@ struct Psm_routine
   Psm_routine *owner;           // whose handle this is, NULL for its own
   bool is_inline;
   bool fenced;                  // run in a fence process, see psm_is_fenced()
-
-  const st_mysql_psmlanguage *descriptor() const
-  { return (const st_mysql_psmlanguage *) plugin_decl(plugin)->info; }
+  /* Fenced: the process whose handle it is, see psm_fence_serial() */
+  ulonglong serial;
+  /* in_process, or the session's fenced language, see psm_fence.h */
+  Psm_language *impl;
+  Psm_language_in_process in_process;
 };
 
 
 static bool same_text(const LEX_CSTRING &a, const LEX_CSTRING &b)
 {
   return a.length == b.length && !memcmp(a.str, b.str, a.length);
+}
+
+
+/*
+  A fenced routine whose session's process was replaced, by a crash or a
+  KILL, during the statement which keeps it: the routine is found, or
+  compiled, again in the new process. A handle of the old one must not be
+  used there, where it may be another routine's. One which shares the
+  handle of another (owner) has the same code, and takes that one's new
+  handle.
+*/
+static bool psm_find_again(THD *thd, Psm_routine *routine,
+                           const LEX_CSTRING &code, sp_head *sp,
+                           const st_mysql_psm_param *params, int count)
+{
+  Psm_routine *owner= routine->owner ? routine->owner : routine;
+  if (psm_fence_serial(owner->impl) != owner->serial)
+  {
+    /* The session's language, with a new process if it has none */
+    Psm_language *impl= psm_fence_language(thd, owner->plugin);
+    if (!impl)
+      return true;
+    owner->impl= impl;
+    owner->handle= NULL;
+    if (owner->is_inline ?
+        psm_compile(thd, owner->impl, &owner->handle, code, sp, params,
+                    count) :
+        owner->impl->find(thd, &owner->handle, code.str, code.length,
+                          params, count))
+      return true;
+    owner->serial= psm_fence_serial(owner->impl);
+  }
+  routine->impl= owner->impl;
+  routine->handle= owner->handle;
+  routine->serial= owner->serial;
+  return false;
 }
 
 
@@ -1276,15 +1399,29 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
   *key++= 0;
   memcpy(key, sp->m_defstr.str, sp->m_defstr.length);
 
+  Psm_routine *stale= NULL;
   for (routine= thd->psm_routines; routine; routine= routine->next)
   {
     if (routine->is_inline == is_inline &&
         same_text(routine->name, name) &&
         same_text(routine->language, language))
     {
-      thd->psm_call->set_descriptor(routine->descriptor());
-      DBUG_RETURN(routine);
+      thd->psm_call->set_descriptor(routine->impl->sql_hook_descriptor());
+      if (!routine->fenced ||
+          psm_fence_serial(routine->impl) == routine->serial)
+        DBUG_RETURN(routine);
+      /* Its handle went with the process which gave it */
+      stale= routine;
+      break;
     }
+  }
+
+  if (stale)
+  {
+    if (!(params= psm_routine_params(thd, sp, &count)) ||
+        psm_find_again(thd, stale, code, sp, params, count))
+      DBUG_RETURN(NULL);
+    DBUG_RETURN(stale);
   }
 
   /* The statement's MEM_ROOT can be that of a call, which ends earlier */
@@ -1306,20 +1443,30 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
   routine->name= { name_copy, name.length };
   routine->handle= NULL;
   routine->owner= NULL;
+  routine->serial= 0;
   routine->is_inline= is_inline;
 
   if (!(routine->plugin= lock_language(NULL, &language)))
     goto err;
-  if (psm_is_fenced(sp->chistics(), routine->descriptor(), &routine->fenced) ||
-      (routine->fenced && psm_refuse_fenced()))
+  if (psm_is_fenced(sp->chistics(), routine->plugin, &routine->fenced))
     goto err_unlock;
-  if (routine->descriptor()->close_session &&
-      psm_open_session(thd, routine->plugin))
+  if (routine->fenced)
   {
-    my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), language.str);
-    goto err_unlock;
+    if (!(routine->impl= psm_fence_language(thd, routine->plugin)))
+      goto err_unlock;
   }
-  thd->psm_call->set_descriptor(routine->descriptor());
+  else
+  {
+    routine->impl= new (&routine->in_process)
+                       Psm_language_in_process(routine->plugin);
+    if (routine->impl->has_sessions() &&
+        psm_open_session(thd, routine->plugin))
+    {
+      my_error(ER_PLUGIN_IS_NOT_LOADED, MYF(0), language.str);
+      goto err_unlock;
+    }
+  }
+  thd->psm_call->set_descriptor(routine->impl->sql_hook_descriptor());
   {
     for (Psm_routine *other= thd->psm_routines; other; other= other->next)
     {
@@ -1330,16 +1477,19 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
       {
         routine->owner= other;
         routine->handle= other->handle;
+        routine->serial= other->serial;
         break;
       }
     }
     if (!routine->owner &&
-        (is_inline ? psm_compile(thd, routine->descriptor(),
+        (is_inline ? psm_compile(thd, routine->impl,
                                  &routine->handle, code, sp, params, count)
-                   : routine->descriptor()->find(thd, &routine->handle,
-                                                 code.str, code.length,
-                                                 params, count)))
+                   : routine->impl->find(thd, &routine->handle,
+                                             code.str, code.length,
+                                             params, count)))
       goto err_unlock;
+    if (!routine->owner)
+      routine->serial= routine->fenced ? psm_fence_serial(routine->impl) : 0;
   }
 
   routine->next= thd->psm_routines;
@@ -1363,7 +1513,7 @@ void psm_release_routines(THD *thd)
   {
     thd->psm_routines= routine->next;
     if (!routine->owner)
-      routine->descriptor()->release(thd, routine->handle);
+      routine->impl->release(thd, routine->handle);
     plugin_unlock(NULL, routine->plugin);
     my_free(routine);
   }
@@ -1377,6 +1527,7 @@ void psm_close_sessions(THD *thd)
 {
   DBUG_ENTER("psm_close_sessions");
   psm_release_routines(thd);
+  psm_fence_close_sessions(thd);
   while (Psm_session *session= thd->psm_sessions)
   {
     thd->psm_sessions= session->next;
@@ -2193,6 +2344,13 @@ void psm_sql_close(THD *thd, MYSQL_PSM_SQL sql)
 }
 
 
+/* For a fenced lookup, whose SQL is that of the call, see psm_fence.cc */
+MYSQL_PSM_CONTEXT psm_current_context(THD *thd)
+{
+  return thd->psm_call;
+}
+
+
 /*
   For the client library, see psm_client.cc. While the server runs a command
   for the routine, it is not the routine which connects but perhaps a UDF or a
@@ -2412,21 +2570,45 @@ int sp_instr_external::execute(THD *thd, uint *nextp)
   if (!context.init())
   {
     bool error;
-    if (m_block_handle)
-      error= ((const st_mysql_psmlanguage *) plugin_decl(m_block_plugin)->
-              info)->execute(m_block_handle, &context);
+    if (m_block_handle && m_block_fenced)
+      error= execute_fenced_block(thd, &context);
+    else if (m_block_handle)
+      error= Psm_language_in_process(m_block_plugin).
+               execute(m_block_handle, &context);
     else
     {
       Psm_routine *routine= psm_find_routine(thd, m_language, m_name,
                                              thd->spcont->m_sp, m_inline);
       error= !routine ||
-             routine->descriptor()->execute(routine->handle, &context);
+             routine->impl->execute(routine->handle, &context);
     }
     context.close_connections();
     res= context.finish(error);
   }
 
   DBUG_RETURN(res ? -1 : 0);
+}
+
+
+/*
+  The fenced block's handle, if the session's process which gave it still
+  runs; else it went with that process, and the block is compiled again in
+  the session's new one.
+*/
+bool sp_instr_external::execute_fenced_block(THD *thd, Psm_context *context)
+{
+  Psm_language *fence= psm_fence_language(thd, m_block_plugin);
+  if (!fence)
+    return true;
+  if (psm_fence_serial(fence) != m_block_serial)
+  {
+    MYSQL_PSM_ROUTINE handle= NULL;
+    if (psm_compile(thd, fence, &handle, m_name, thd->spcont->m_sp))
+      return true;
+    m_block_handle= handle;
+    m_block_serial= psm_fence_serial(fence);
+  }
+  return fence->execute(m_block_handle, context) != 0;
 }
 
 

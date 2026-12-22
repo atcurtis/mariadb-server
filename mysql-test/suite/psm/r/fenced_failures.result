@@ -1,0 +1,137 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+SET @pool= @@psm_fence_pool_size;
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+SET GLOBAL psm_fence_kill_timeout= 3;
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.session_pid() RETURNS INT NO SQL
+LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.crash() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+CREATE FUNCTION test.crash_here() RETURNS INT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'crash';
+CREATE FUNCTION test.hang() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'hang';
+CREATE FUNCTION test.hang_here() RETURNS INT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'hang';
+CREATE FUNCTION test.wait_kill() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'wait_kill';
+#
+# A crash fails the call; the next one has a new process
+#
+SELECT test.pid() INTO @old;
+SELECT test.crash();
+ERROR HY000: Error when executing command Deep_Thought: the fence process of Deep_Thought ended (signal 6)
+SELECT test.pid() <> @old AS new_process;
+new_process
+1
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	1
+# Not fenced, crash and hang refuse to run
+SELECT test.crash_here();
+ERROR HY000: Deep_Thought: crash only runs fenced
+SELECT test.hang_here();
+ERROR HY000: Deep_Thought: hang only runs fenced
+#
+# KILL QUERY of a call which never looks at it ends the call at once;
+# the process is killed after psm_fence_kill_timeout
+#
+connect  con1,localhost,root,,test;
+SELECT test.pid() INTO @old;
+SELECT test.hang();
+connection default;
+KILL QUERY con1;
+connection con1;
+ERROR 70100: Query execution was interrupted
+at_once
+1
+SELECT test.pid() <> @old AS new_process;
+new_process
+1
+connection default;
+the process is gone
+FOUND 1 /The fence process PID of Deep_Thought did not end/ in mysqld.1.err
+# max_statement_time is a KILL too
+connection con1;
+SELECT test.pid() INTO @old;
+SET STATEMENT max_statement_time=1 FOR SELECT test.hang();
+ERROR 70100: Query was interrupted: execution time limit 1.0 sec exceeded
+SELECT test.pid() <> @old AS new_process;
+new_process
+1
+# A routine which stops at the KILL: its process is let go all the same,
+# and ends by itself
+SELECT test.pid() INTO @old;
+SELECT test.wait_kill();
+connection default;
+KILL QUERY con1;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT test.pid() <> @old AS new_process;
+new_process
+1
+connection default;
+the process is gone
+NOT FOUND /The fence process PID of Deep_Thought did not end/ in mysqld.1.err
+disconnect con1;
+connection default;
+#
+# At most psm_fence_max_processes, idle ones included
+#
+SET @max= @@psm_fence_max_processes;
+SET @wait= @@psm_fence_wait_timeout;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_max_processes= 1, psm_fence_wait_timeout= 1;
+# This session has one: another session waits, then fails
+connect  con2,localhost,root,,test;
+SELECT test.session_pid();
+ERROR HY000: Too many fence processes (psm_fence_max_processes)
+disconnect con2;
+connection default;
+# An idle one of another language makes room
+SET GLOBAL psm_fence_pool_size= 1, psm_fence_max_processes= 2;
+connect  con3,localhost,root,,test;
+SELECT test.pid() > 0 AS ran;
+ran
+1
+disconnect con3;
+connection default;
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+connect  con4,localhost,root,,test;
+SELECT test.session_pid() > 0 AS ran;
+ran
+1
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+disconnect con4;
+connection default;
+SET GLOBAL psm_fence_max_processes= @max, psm_fence_wait_timeout= @wait;
+#
+# At shutdown the fence processes end
+#
+SELECT test.pid() INTO @old;
+# restart
+the process is gone
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	0
+SELECT test.pid() > 0 AS ran;
+ran
+1
+DROP FUNCTION test.pid;
+DROP FUNCTION test.session_pid;
+DROP FUNCTION test.crash;
+DROP FUNCTION test.crash_here;
+DROP FUNCTION test.hang;
+DROP FUNCTION test.hang_here;
+DROP FUNCTION test.wait_kill;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

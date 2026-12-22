@@ -1,3 +1,4 @@
+--source suite/psm/include/not_fenced.inc
 --source include/have_psmperl_plugin.inc
 --source suite/psm/include/have_deep_thought.inc
 --source include/count_sessions.inc

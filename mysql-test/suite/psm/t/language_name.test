@@ -1,3 +1,4 @@
+--source suite/psm/include/not_fenced.inc
 --source include/not_embedded.inc
 if (!$PSM_EXAMPLE_SO)
 {

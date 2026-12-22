@@ -1,0 +1,36 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION test.answer() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION test.calls() RETURNS BIGINT UNSIGNED NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'calls';
+# The plugin counts its calls in a session variable: it comes back
+SELECT @@session.Deep_Thought_call_count INTO @before;
+SELECT test.answer();
+test.answer()
+Forty-Two
+SELECT test.answer(), test.answer();
+test.answer()	test.answer()
+Forty-Two	Forty-Two
+SELECT @@session.Deep_Thought_call_count - @before;
+@@session.Deep_Thought_call_count - @before
+3
+# A session value is seen by the plugin
+SET SESSION Deep_Thought_call_count= 100;
+SELECT test.calls();
+test.calls()
+101
+SELECT @@session.Deep_Thought_call_count;
+@@session.Deep_Thought_call_count
+101
+# And a global one, after the process has started
+SET GLOBAL Deep_Thought_response= 'Six by nine';
+SELECT test.answer();
+test.answer()
+Six by nine
+SET GLOBAL Deep_Thought_response= DEFAULT;
+SELECT test.answer();
+test.answer()
+Forty-Two
+DROP FUNCTION test.answer;
+DROP FUNCTION test.calls;
+UNINSTALL PLUGIN Deep_Thought;

@@ -37,6 +37,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #ifndef _WIN32
 #include <time.h>
 #endif
+#ifdef _WIN32
+#include <process.h>              /* _getpid() */
+#else
+#include <unistd.h>               /* getpid() */
+#include <sys/resource.h>         /* setrlimit() */
+#endif
+#include <stdlib.h>               /* abort() */
 
 typedef int (*dispatch_ptr)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
@@ -50,6 +57,7 @@ struct st_mysql_psmroutine
   /* The parameters find() was given, as "name type, ... -> type" */
   char *signature;
   int name_count;
+  int runs;                     /* of the handle, for code which says "runs" */
 };
 
 static char *ultimate_answer;
@@ -99,6 +107,15 @@ static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_in_fence(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_raise(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_warn(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_pid(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_calls(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_crash(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_hang(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_wait_kill(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_stall(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -132,7 +149,16 @@ static const struct
   {"connection", test_connection},
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
-  {"signature", test_signature}
+  {"signature", test_signature},
+  {"in_fence", test_in_fence},
+  {"raise", test_raise},
+  {"warn", test_warn},
+  {"pid", test_pid},
+  {"calls", test_calls},
+  {"crash", test_crash},
+  {"hang", test_hang},
+  {"wait_kill", test_wait_kill},
+  {"stall", test_stall}
 };
 
 
@@ -143,15 +169,24 @@ static const struct
     simple_psm_plugin_init()
 
   DESCRIPTION
-    Does nothing.
+    Does nothing, unless in a fence process deep_thought_response is
+    "no fence": then it fails, for the tests of a process which doesn't
+    start.
 
   RETURN VALUE
     0                    success
-    1                    failure (cannot happen)
+    1                    failure
 */
 
 static int simple_psm_plugin_init(void *arg __attribute__((unused)))
 {
+  if (psm_in_fence() && ultimate_answer &&
+      !strcmp(ultimate_answer, "no fence"))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "Deep_Thought: no answer in a fence process", MYF(0));
+    return 1;
+  }
   return(0);
 }
 
@@ -248,9 +283,37 @@ static int simple_psm_execute(MYSQL_PSM_ROUTINE handle,
   return result;
 }
 
-static int simple_psm_release(MYSQL_THD thd __attribute__((unused)),
-                              MYSQL_PSM_ROUTINE handle)
+
+/* Until the statement is killed, at most 30 seconds */
+static void wait_for_kill(MYSQL_THD thd)
 {
+  int waited;
+  for (waited= 0; thd_kill_level(thd) == THD_IS_NOT_KILLED && waited < 3000;
+       waited++)
+  {
+    /* 10 ms; no service gives a plugin my_sleep() */
+#ifdef _WIN32
+    Sleep(10);
+#else
+    struct timespec pause= { 0, 10000000 };
+    nanosleep(&pause, NULL);
+#endif
+  }
+}
+
+
+/* Code which says "release waits for KILL" waits so when it is released */
+static int simple_psm_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
+{
+  int i;
+  for (i= 0; handle->code && i + 22 <= (int) handle->code_length; i++)
+  {
+    if (!memcmp(handle->code + i, "release waits for KILL", 22))
+    {
+      wait_for_kill(thd);
+      break;
+    }
+  }
   free(handle->code);
   free(handle->names);
   free(handle->returns);
@@ -283,18 +346,7 @@ static int simple_psm_compile(MYSQL_THD thd,
   {
     if (!memcmp(body + i, "wait for KILL", 13))
     {
-      int waited;
-      for (waited= 0; thd_kill_level(thd) == THD_IS_NOT_KILLED &&
-                      waited < 3000; waited++)
-      {
-        /* 10 ms; no service gives a plugin my_sleep() */
-#ifdef _WIN32
-        Sleep(10);
-#else
-        struct timespec pause= { 0, 10000000 };
-        nanosleep(&pause, NULL);
-#endif
-      }
+      wait_for_kill(thd);
       return -1;
     }
   }
@@ -762,6 +814,132 @@ static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
 }
 
 
+/* in_fence(): 1 in a fence process, 0 in the server */
+static int test_in_fence(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                         MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_integer(context, -1, psm_in_fence(), 0);
+}
+
+
+/* An error with a message of the server, as my_error() formats it */
+static int test_raise(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  my_error(ER_NO_SUCH_TABLE, MYF(0), "db", "t");
+  return -1;
+}
+
+
+/* A warning, and the result 1 */
+static int test_warn(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context)
+{
+  my_printf_error(ER_UNKNOWN_ERROR, "Deep_Thought: a warning",
+                  MYF(ME_WARNING));
+  return context->cb->store_integer(context, -1, 1, 0);
+}
+
+
+/* The process the routine runs in */
+static int test_pid(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                    MYSQL_PSM_CONTEXT context)
+{
+#ifdef _WIN32
+  return context->cb->store_integer(context, -1, (long long) _getpid(), 0);
+#else
+  return context->cb->store_integer(context, -1, (long long) getpid(), 0);
+#endif
+}
+
+
+/*
+  crash() and hang() are for the tests of fence processes, and run only in
+  one, as in the server they would end it or hold its thread for ever.
+*/
+static int only_fenced(const char *name)
+{
+  if (psm_in_fence())
+    return 0;
+  my_printf_error(ER_UNKNOWN_ERROR, "Deep_Thought: %s only runs fenced",
+                  MYF(0), name);
+  return 1;
+}
+
+
+/* Ends its process with abort(), without a core file */
+static int test_crash(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  if (only_fenced("crash"))
+    return -1;
+#ifndef _WIN32
+  {
+    struct rlimit none= { 0, 0 };
+    setrlimit(RLIMIT_CORE, &none);
+  }
+#endif
+  abort();
+  return -1;
+}
+
+
+/* Sleeps a second at a time for ever, and never looks for a KILL */
+static int test_hang(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                     MYSQL_PSM_CONTEXT context __attribute__((unused)))
+{
+  if (only_fenced("hang"))
+    return -1;
+  for (;;)
+  {
+#ifdef _WIN32
+    Sleep(1000);
+#else
+    struct timespec pause= { 1, 0 };
+    nanosleep(&pause, NULL);
+#endif
+  }
+  return -1;
+}
+
+
+/* As code which says "wait for KILL", but at the call, not as it compiles */
+static int test_wait_kill(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                          MYSQL_PSM_CONTEXT context)
+{
+  wait_for_kill(context->thd);
+  return -1;
+}
+
+
+/*
+  A fence process which stops in the middle of a message: two bytes of a
+  header on its socket (fd 3), then nothing until the KILL
+*/
+static int test_stall(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  if (only_fenced("stall"))
+    return -1;
+#ifndef _WIN32
+  if (write(3, "\x10\x00", 2) != 2)
+    return -1;
+#endif
+  wait_for_kill(context->thd);
+  return -1;
+}
+
+
+/* The session's call_count, which this call has counted */
+static int test_calls(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_integer(context, -1,
+                                    (long long) THDVAR(context->thd,
+                                                       call_count), 1);
+}
+
+
 /* A number as printf() writes it, which depends on the locale of the thread */
 static int test_half(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
                      MYSQL_PSM_CONTEXT context)
@@ -803,6 +981,18 @@ static int test_inline(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
   }
   if (i && length < sizeof(buffer))
     length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length, ")");
+  /* How often this handle ran: once more each time it is not compiled again */
+  handle->runs++;
+  for (i= 0; i + 4 <= (int) handle->code_length; i++)
+  {
+    if (!memcmp(handle->code + i, "runs", 4))
+    {
+      if (length < sizeof(buffer))
+        length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length,
+                                   " runs=%d", handle->runs);
+      break;
+    }
+  }
   if (handle->returns && length < sizeof(buffer))
     length+= (size_t) snprintf(buffer + length, sizeof(buffer) - length,
                                " -> %s", handle->returns);

@@ -1,0 +1,38 @@
+--source include/have_psm_fence.inc
+--source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
+# The routine writes down packets, not the rows of a protocol
+--disable_cursor_protocol
+--disable_ps2_protocol
+
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE PROCEDURE test.run1(a TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'command';
+CREATE FUNCTION test.session_pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+
+--echo # A routine of the language in the SQL of a routine of it: the same
+--echo # process
+SELECT test.pid() INTO @outer;
+CALL test.run1('SELECT test.pid() = @outer AS same, test.pid() = test.pid()');
+SHOW STATUS LIKE 'Psm_fence_processes';
+
+--echo # Another language: a process of its own
+SELECT test.session_pid() <> @outer AS other;
+SHOW STATUS LIKE 'Psm_fence_processes';
+
+DROP FUNCTION test.pid;
+DROP FUNCTION test.session_pid;
+DROP PROCEDURE test.run1;
+--enable_ps2_protocol
+--enable_cursor_protocol
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;
+--source include/wait_until_count_sessions.inc

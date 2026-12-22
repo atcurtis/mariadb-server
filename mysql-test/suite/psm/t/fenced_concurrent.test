@@ -1,0 +1,57 @@
+# Sessions at once: with fewer processes than sessions, those without one
+# wait for one; when one's process crashes, its next call has a new one;
+# each call gets its own answer, and the count of processes stays in its
+# bounds
+--source include/no_view_protocol.inc
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+--source include/count_sessions.inc
+
+SET @max= @@psm_fence_max_processes;
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= 2;
+SET GLOBAL psm_fence_max_processes= 3;
+CREATE FUNCTION f_answer() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_crash() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+DELIMITER |;
+CREATE PROCEDURE p(crash BOOL)
+BEGIN
+  DECLARE i INT DEFAULT 0;
+  DECLARE right_answers INT DEFAULT 0;
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+  WHILE i < 20 DO
+    IF crash AND i = 10 THEN
+      SET @c= f_crash();
+    END IF;
+    IF f_answer() = 'Forty-Two' THEN
+      SET right_answers= right_answers + 1;
+    END IF;
+    SET i= i + 1;
+  END WHILE;
+  SELECT right_answers;
+END|
+DELIMITER ;|
+
+--echo # Six sessions, three processes: those without one wait for one
+let $crash_in= 0;
+--source suite/psm/include/fenced_concurrent_round.inc
+--echo # Room for all of them, and the process of one crashes: the rest of
+--echo # its calls have a new one
+SET GLOBAL psm_fence_max_processes= 6;
+let $crash_in= 3;
+--source suite/psm/include/fenced_concurrent_round.inc
+connection default;
+--source include/wait_until_count_sessions.inc
+SELECT VARIABLE_VALUE <= 6 AS in_bounds FROM information_schema.GLOBAL_STATUS
+  WHERE VARIABLE_NAME = 'Psm_fence_processes';
+SELECT f_answer();
+
+SET GLOBAL psm_fence_max_processes= @max;
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP PROCEDURE p;
+DROP FUNCTION f_answer;
+DROP FUNCTION f_crash;
+UNINSTALL PLUGIN Deep_Thought;

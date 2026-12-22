@@ -1,0 +1,34 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE PROCEDURE test.run1(a TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'command';
+CREATE FUNCTION test.session_pid() RETURNS INT NO SQL
+LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+# A routine of the language in the SQL of a routine of it: the same
+# process
+SELECT test.pid() INTO @outer;
+CALL test.run1('SELECT test.pid() = @outer AS same, test.pid() = test.pid()');
+reply
+columns same|test.pid() = test.pid()
+row 1|1
+end
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	1
+# Another language: a process of its own
+SELECT test.session_pid() <> @outer AS other;
+other
+1
+SHOW STATUS LIKE 'Psm_fence_processes';
+Variable_name	Value
+Psm_fence_processes	2
+DROP FUNCTION test.pid;
+DROP FUNCTION test.session_pid;
+DROP PROCEDURE test.run1;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

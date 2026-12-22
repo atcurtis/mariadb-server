@@ -4666,6 +4666,8 @@ public:
   Psm_session *psm_sessions= nullptr;
   /* Routines in other languages which the statement has called */
   Psm_routine *psm_routines= nullptr;
+  /* The languages which this session has used fenced, see psm_fence.cc */
+  class Psm_language_fenced *psm_fences= nullptr;
   /* The external routine which is running */
   class Psm_context *psm_call= nullptr;
   /* Where the table function which is called now puts its rows */

@@ -341,6 +341,10 @@ static struct provider_service_lz4_st provider_handler_lz4=
 };
 struct provider_service_lz4_st *provider_service_lz4= &provider_handler_lz4;
 
+static struct psm_fence_service_st psm_fence_handler= {
+  psm_in_fence
+};
+
 static struct st_service_ref list_of_services[]=
 {
   { "base64_service",              VERSION_base64,              &base64_handler },
@@ -356,6 +360,7 @@ static struct st_service_ref list_of_services[]=
   { "my_sha2_service",             VERSION_my_sha2,             &my_sha2_handler},
   { "my_snprintf_service",         VERSION_my_snprintf,         &my_snprintf_handler },
   { "progress_report_service",     VERSION_progress_report,     &progress_report_handler },
+  { "psm_fence_service",           VERSION_psm_fence,           &psm_fence_handler },
   { "thd_alloc_service",           VERSION_thd_alloc,           &thd_alloc_handler },
   { "thd_autoinc_service",         VERSION_thd_autoinc,         &thd_autoinc_handler },
   { "thd_error_context_service",   VERSION_thd_error_context,   &thd_error_context_handler },

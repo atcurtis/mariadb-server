@@ -55,6 +55,9 @@ public:
   MYSQL_PSM_ROUTINE m_block_handle;
   plugin_ref m_block_plugin;
   THD *m_block_thd;
+  /* A fenced block's handle is of the process psm_fence_serial() names */
+  bool m_block_fenced;
+  ulonglong m_block_serial;
 
   sp_instr_external(uint ip, sp_pcontext *ctx, 
                     const LEX_CSTRING &name, const LEX_CSTRING &language,
@@ -62,11 +65,12 @@ public:
    :sp_instr(ip, ctx),
     m_name(name), m_language(language), m_result_sets(result_sets),
     m_inline(is_inline), m_block_handle(NULL), m_block_plugin(NULL),
-    m_block_thd(NULL)
+    m_block_thd(NULL), m_block_fenced(false), m_block_serial(0)
   { }
   virtual ~sp_instr_external();
   
   int execute(THD *thd, uint *nextp) override;
+  bool execute_fenced_block(THD *thd, class Psm_context *context);
 
   void print(String *str) override;
 
@@ -74,6 +78,9 @@ public:
   static PSI_statement_info psi_info;
 }; // class sp_instr_external : public sp_instr
 
+
+/* psm_fenced: the languages whose routines are fenced by default */
+extern char *psm_fenced_languages;
 
 void psm_release_routines(THD *thd);
 void psm_close_sessions(THD *thd);

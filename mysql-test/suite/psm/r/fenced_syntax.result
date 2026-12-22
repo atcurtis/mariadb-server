@@ -42,18 +42,21 @@ f_fenced	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_E
     NO SQL
     COMMENT 'still fenced'
 FENCED EXTERNAL NAME 'answer'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
-# A fenced call can't run yet; the others run in the server
+# A fenced call runs in a fence process; the others in the server
 SELECT f_fenced();
-ERROR 42000: This version of MariaDB doesn't yet support 'FENCED'
+f_fenced()
+Forty-Two
 CALL p_both();
-ERROR 42000: This version of MariaDB doesn't yet support 'FENCED'
+Answer to Life, the Universe and Everything
+Forty-Two
 SELECT f_not(), f_default();
 f_not()	f_default()
 Forty-Two	Forty-Two
 # The same in a new connection, which reads them from mysql.proc
 connect  con1,localhost,root,,test;
 SELECT f_fenced();
-ERROR 42000: This version of MariaDB doesn't yet support 'FENCED'
+f_fenced()
+Forty-Two
 SELECT f_not();
 f_not()
 Forty-Two
@@ -81,22 +84,30 @@ ERROR HY000: Incorrect usage of NOT FENCED and a language which is only run fenc
 CREATE FUNCTION f_only() RETURNS TEXT NO SQL
 LANGUAGE Deep_Fenced EXTERNAL NAME 'answer';
 SELECT f_only();
-ERROR 42000: This version of MariaDB doesn't yet support 'FENCED'
+f_only()
+Forty-Two
 DROP FUNCTION f_only;
-# The code of a fenced routine isn't compiled in the server at CREATE
+# The code of a fenced routine is compiled at CREATE in its fence
+# process, not in the server
 CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
 LANGUAGE Deep_Thought FENCED AS $$an error$$;
+ERROR HY000: Deep_Thought: an error in 'an error'
+CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED AS $$fenced$$;
 SELECT f_inline();
-ERROR 42000: This version of MariaDB doesn't yet support 'FENCED'
+f_inline()
+fenced -> text
 DROP FUNCTION f_inline;
 CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
 LANGUAGE Deep_Thought NOT FENCED AS $$an error$$;
 ERROR HY000: Deep_Thought: an error in 'an error'
 # Blocks
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row a$$ END;
-ERROR 42000: This version of MariaDB doesn't yet support 'FENCED'
+deep_thought
+row a
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED (n INT = 1) AS $$row$$ END;
-ERROR 42000: This version of MariaDB doesn't yet support 'FENCED'
+deep_thought
+row (n=1)
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED () AS $$row a$$ END;
 deep_thought
 row a

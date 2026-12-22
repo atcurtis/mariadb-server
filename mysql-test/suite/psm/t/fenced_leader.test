@@ -1,0 +1,82 @@
+# It reads /proc for the processes
+--source include/linux.inc
+--source include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+
+--echo # A fence process is a child of the leader, a child of the server
+SELECT test.pid() INTO @old;
+let $old_pid= `SELECT @old`;
+--let FENCE_PID= $old_pid
+--let SERVER_PID_FILE= `SELECT @@pid_file`
+--perl
+sub field { my ($pid, $n)= @_; open(my $f, '<', "/proc/$pid/stat") or return '';
+            my $l= <$f>; $l =~ s/^.*\) //; return (split ' ', $l)[$n - 3]; }
+sub comm { my ($pid)= @_; open(my $f, '<', "/proc/$pid/comm") or return '';
+           my $c= <$f>; chomp $c; return $c; }
+open(my $p, '<', $ENV{SERVER_PID_FILE}) or die; my $server= <$p>; chomp $server;
+my $leader= field($ENV{FENCE_PID}, 4);
+print "the fence process: ", comm($ENV{FENCE_PID}), "\n";
+print "its parent: ", comm($leader), "\n";
+print "the leader's parent is the server: ",
+      (field($leader, 4) == $server ? "yes" : "no"), "\n";
+# With libbsd, ps shows the names as the command lines too, a fence
+# process's with its plugin
+sub cmdline { my ($pid)= @_; open(my $f, '<', "/proc/$pid/cmdline") or return '';
+              local $/; my $c= <$f>; $c =~ s/\0+$//; $c =~ s/\0/ /g; return $c; }
+open(my $m, '<', "/proc/$leader/maps") or die;
+my $bsd= grep { m{/libbsd\.so} } <$m>;
+for my $pid ($leader, $ENV{FENCE_PID})
+{
+  my $want= !$bsd ? 'mariadbfmp --leader' :
+             $pid == $leader ? comm($pid) : comm($pid) . ' Deep_Thought';
+  (my $got= cmdline($pid)) =~ s/ +$//;
+  print "a command line is wrong: '$got', not '$want'\n" if $got ne $want;
+}
+open(my $o, '>', "$ENV{MYSQLTEST_VARDIR}/tmp/fmp_leader.pid"); print $o $leader;
+EOF
+
+--echo # The leader ends: its fence processes end, and the next call works,
+--echo # with a new leader
+--perl
+open(my $f, '<', "$ENV{MYSQLTEST_VARDIR}/tmp/fmp_leader.pid") or die;
+my $leader= <$f>;
+open(my $c, '<', "/proc/$leader/comm") or die "no leader";
+my $comm= <$c>;
+chomp $comm;
+die "$leader is not the leader: $comm" unless $comm eq '(fmp leader)';
+kill 'KILL', $leader;
+for my $pid ($leader, $ENV{FENCE_PID})
+{
+  for (1..100)
+  {
+    my $state= '';
+    if (open(my $s, '<', "/proc/$pid/stat")) { $state= $1 if <$s> =~ /\) (\S)/; }
+    last if $state eq '' || $state eq 'Z';
+    select(undef, undef, undef, 0.05);
+  }
+}
+EOF
+SELECT test.pid() <> @old AS new_process;
+SELECT test.pid() INTO @new;
+--let FENCE_PID= `SELECT @new`
+--perl
+sub field { my ($pid, $n)= @_; open(my $f, '<', "/proc/$pid/stat") or return '';
+            my $l= <$f>; $l =~ s/^.*\) //; return (split ' ', $l)[$n - 3]; }
+sub comm { my ($pid)= @_; open(my $f, '<', "/proc/$pid/comm") or return '';
+           my $c= <$f>; chomp $c; return $c; }
+open(my $f, '<', "$ENV{MYSQLTEST_VARDIR}/tmp/fmp_leader.pid") or die;
+my $old= <$f>;
+my $leader= field($ENV{FENCE_PID}, 4);
+print "its parent: ", comm($leader), "\n";
+print "a new leader: ", ($leader != $old ? "yes" : "no"), "\n";
+unlink("$ENV{MYSQLTEST_VARDIR}/tmp/fmp_leader.pid");
+EOF
+
+DROP FUNCTION test.pid;
+UNINSTALL PLUGIN Deep_Thought;

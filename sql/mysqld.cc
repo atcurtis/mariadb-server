@@ -121,6 +121,7 @@
 #include "sp_cache.h"
 #include "sql_reload.h"  // reload_acl_and_cache
 #include "sp_head.h"  // init_sp_psi_keys
+#include "psm_fence.h"  // psm_fence_processes
 #include "log_cache.h"
 #include <mysqld_default_groups.h>
 
@@ -2117,6 +2118,7 @@ static void clean_up(bool print_message, bool use_dummy_thd)
 #ifdef HAVE_REPLICATION
   semi_sync_master_deinit();
 #endif
+  psm_fence_end();
   plugin_shutdown();
   udf_free();
   ha_end();
@@ -6351,6 +6353,8 @@ int mysqld_main(int argc, char **argv)
   vio_check_ssl_init();
   if (init_server_components())
     unireg_abort(1);
+  /* The fmp leader, whose warnings go to the error log, now open */
+  psm_fence_start();
 
   init_ssl();
   network_init();
@@ -8113,6 +8117,7 @@ SHOW_VAR status_vars[]= {
   {"Opened_tables",            (char*) offsetof(STATUS_VAR, opened_tables), SHOW_LONG_STATUS},
   {"Opened_views",             (char*) offsetof(STATUS_VAR, opened_views), SHOW_LONG_STATUS},
   {"Prepared_stmt_count",      (char*) &show_prepared_stmt_count, SHOW_SIMPLE_FUNC},
+  {"Psm_fence_processes",      (char*) &psm_fence_processes,    SHOW_UINT},
   {"Rows_sent",                (char*) offsetof(STATUS_VAR, rows_sent), SHOW_LONGLONG_STATUS},
   {"Rows_read",                (char*) offsetof(STATUS_VAR, rows_read), SHOW_LONGLONG_STATUS},
   {"Rows_tmp_read",            (char*) offsetof(STATUS_VAR, rows_tmp_read), SHOW_LONGLONG_STATUS},
@@ -9393,6 +9398,7 @@ static int get_options(int *argc_ptr, char ***argv_ptr)
 #endif
   if (fix_paths())
     return 1;
+  psm_fence_init();
 
   /*
     Set some global variables from the global_system_variables

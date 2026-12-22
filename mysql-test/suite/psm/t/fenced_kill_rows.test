@@ -1,0 +1,53 @@
+# A routine which sends rows until that fails, killed while a DROP waits
+# for it: in its fence process, as in the server, the next row fails, so
+# the process ends by itself, long before psm_fence_kill_timeout
+# The view protocol can't wrap the KILLed SELECT
+--source include/no_view_protocol.inc
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+--source include/count_sessions.inc
+
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 30;
+CREATE FUNCTION test.endless() RETURNS TABLE(n INT) NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'endless';
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+let $id= `SELECT CONNECTION_ID()`;
+let $old_pid= `SELECT test.pid()`;
+connect (con1,localhost,root);
+let $id1= `SELECT CONNECTION_ID()`;
+connection default;
+send SELECT * FROM TABLE(test.endless()) AS s;
+connection con1;
+let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+  WHERE id = $id AND info LIKE '%endless%' AND time_ms > 50;
+--source include/wait_condition.inc
+send DROP FUNCTION test.endless;
+connect (con2,localhost,root);
+let $wait_condition= SELECT COUNT(*) FROM information_schema.processlist
+  WHERE id = $id1 AND state LIKE 'Waiting for%metadata lock';
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+reap;
+disconnect con1;
+disconnect con2;
+connection default;
+--disable_result_log
+--error ER_QUERY_INTERRUPTED
+reap;
+--enable_result_log
+--let ENDLESS_PID= $old_pid
+--perl
+my $pid= $ENV{ENDLESS_PID};
+# Its next row fails at once: a second is plenty
+for (1..10) { last unless kill(0, $pid); select(undef, undef, undef, 0.1); }
+print kill(0, $pid) ? "the process is still there\n" : "the process is gone\n";
+EOF
+DROP FUNCTION test.pid;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+# Before UNINSTALL, which would wait for the sessions which use it
+--source include/wait_until_count_sessions.inc
+UNINSTALL PLUGIN Deep_Thought;

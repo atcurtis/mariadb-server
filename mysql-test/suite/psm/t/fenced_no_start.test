@@ -1,0 +1,27 @@
+# A fence process whose plugin does not start fails the call with the
+# plugin's reason, and is not counted among the processes
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+
+CREATE FUNCTION test.f_answer() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+# No idle process of an earlier test: a new one starts
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+let $before= query_get_value(SHOW STATUS LIKE 'Psm_fence_processes', Value, 1);
+SET @response= @@deep_thought_response;
+SET GLOBAL deep_thought_response= 'no fence';
+--error ER_CANT_INITIALIZE_UDF
+SELECT test.f_answer();
+--error ER_CANT_INITIALIZE_UDF
+SELECT test.f_answer();
+--disable_query_log
+eval SELECT VARIABLE_VALUE - $before AS more_processes
+  FROM information_schema.GLOBAL_STATUS
+  WHERE VARIABLE_NAME = 'Psm_fence_processes';
+--enable_query_log
+SET GLOBAL deep_thought_response= @response;
+SELECT test.f_answer();
+DROP FUNCTION test.f_answer;
+UNINSTALL PLUGIN Deep_Thought;

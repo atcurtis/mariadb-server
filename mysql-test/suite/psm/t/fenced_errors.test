@@ -1,0 +1,81 @@
+--source include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+
+--echo # Errors are the same fenced and not fenced
+CREATE FUNCTION test.no_such() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'no_such_routine';
+CREATE FUNCTION test.no_such_here() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'no_such_routine';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.no_such();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.no_such_here();
+
+CREATE FUNCTION test.silent() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'fail_silently';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT test.silent();
+
+--echo # my_error() in the plugin, with the server's message
+CREATE FUNCTION test.raise_error() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'raise';
+--disable_view_protocol
+--error ER_NO_SUCH_TABLE
+SELECT test.raise_error();
+--enable_view_protocol
+
+--echo # A warning
+CREATE FUNCTION test.warn() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'warn';
+CREATE FUNCTION test.warn_here() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'warn';
+SELECT test.warn();
+SHOW WARNINGS;
+SELECT test.warn_here();
+SHOW WARNINGS;
+
+--echo # SIGNAL from the routine
+CREATE PROCEDURE test.sig(state TEXT, nr INT, message TEXT)
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'signal';
+--error 1644
+CALL test.sig('45001', 1644, 'my own error');
+GET DIAGNOSTICS CONDITION 1 @state= RETURNED_SQLSTATE, @text= MESSAGE_TEXT;
+SELECT @state, @text;
+
+--echo # A conversion of a result is the server's, as not fenced
+CREATE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+--error ER_WARN_DATA_OUT_OF_RANGE
+CALL test.echo('300', @b);
+SET @old_mode= @@sql_mode;
+SET sql_mode= '';
+CREATE OR REPLACE PROCEDURE test.echo(IN a VARCHAR(20), OUT b TINYINT)
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+CALL test.echo('300', @b);
+SHOW WARNINGS;
+SELECT @b;
+SET sql_mode= @old_mode;
+
+--echo # An argument which isn't there is the server's error, as not fenced
+CREATE PROCEDURE test.misuse(rule INT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'misuse';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.misuse(1);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL test.misuse(2);
+--echo # A conversion of an argument warns only when the routine makes it
+CREATE FUNCTION test.echo_double(a DOUBLE) RETURNS DOUBLE NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'echo';
+SELECT test.echo_double(1.5e100);
+DROP PROCEDURE test.misuse;
+DROP FUNCTION test.echo_double;
+
+DROP FUNCTION test.no_such;
+DROP FUNCTION test.no_such_here;
+DROP FUNCTION test.silent;
+DROP FUNCTION test.raise_error;
+DROP FUNCTION test.warn;
+DROP FUNCTION test.warn_here;
+DROP PROCEDURE test.sig;
+DROP PROCEDURE test.echo;
+UNINSTALL PLUGIN Deep_Thought;

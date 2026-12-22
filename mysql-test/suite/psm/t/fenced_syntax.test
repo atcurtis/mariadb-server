@@ -1,3 +1,4 @@
+--source include/have_psm_fence.inc
 --source include/have_deep_thought.inc
 --replace_regex /\.dll/.so/
 eval INSTALL PLUGIN Deep_Alias SONAME '$PSM_EXAMPLE_SO';
@@ -21,15 +22,12 @@ SELECT name, body FROM mysql.proc WHERE db = 'test' ORDER BY name;
 ALTER FUNCTION f_fenced COMMENT 'still fenced';
 SHOW CREATE FUNCTION f_fenced;
 
---echo # A fenced call can't run yet; the others run in the server
---error ER_NOT_SUPPORTED_YET
+--echo # A fenced call runs in a fence process; the others in the server
 SELECT f_fenced();
---error ER_NOT_SUPPORTED_YET
 CALL p_both();
 SELECT f_not(), f_default();
 --echo # The same in a new connection, which reads them from mysql.proc
 connect (con1,localhost,root,,test);
---error ER_NOT_SUPPORTED_YET
 SELECT f_fenced();
 SELECT f_not();
 disconnect con1;
@@ -56,14 +54,16 @@ CREATE FUNCTION f_only() RETURNS TEXT NO SQL
   LANGUAGE Deep_Fenced NOT FENCED EXTERNAL NAME 'answer';
 CREATE FUNCTION f_only() RETURNS TEXT NO SQL
   LANGUAGE Deep_Fenced EXTERNAL NAME 'answer';
---error ER_NOT_SUPPORTED_YET
 SELECT f_only();
 DROP FUNCTION f_only;
 
---echo # The code of a fenced routine isn't compiled in the server at CREATE
+--echo # The code of a fenced routine is compiled at CREATE in its fence
+--echo # process, not in the server
+--error ER_CANT_INITIALIZE_UDF
 CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
   LANGUAGE Deep_Thought FENCED AS $$an error$$;
---error ER_NOT_SUPPORTED_YET
+CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED AS $$fenced$$;
 SELECT f_inline();
 DROP FUNCTION f_inline;
 --error ER_CANT_INITIALIZE_UDF
@@ -71,9 +71,7 @@ CREATE FUNCTION f_inline() RETURNS TEXT NO SQL
   LANGUAGE Deep_Thought NOT FENCED AS $$an error$$;
 
 --echo # Blocks
---error ER_NOT_SUPPORTED_YET
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row a$$ END;
---error ER_NOT_SUPPORTED_YET
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED (n INT = 1) AS $$row$$ END;
 BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED () AS $$row a$$ END;
 --error ER_WRONG_USAGE

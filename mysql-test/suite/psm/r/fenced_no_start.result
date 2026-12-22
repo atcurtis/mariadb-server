@@ -1,0 +1,20 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION test.f_answer() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+SET @response= @@deep_thought_response;
+SET GLOBAL deep_thought_response= 'no fence';
+SELECT test.f_answer();
+ERROR HY000: Deep_Thought: no answer in a fence process
+SELECT test.f_answer();
+ERROR HY000: Deep_Thought: no answer in a fence process
+more_processes
+0
+SET GLOBAL deep_thought_response= @response;
+SELECT test.f_answer();
+test.f_answer()
+Forty-Two
+DROP FUNCTION test.f_answer;
+UNINSTALL PLUGIN Deep_Thought;

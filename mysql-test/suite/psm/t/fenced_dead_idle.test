@@ -1,0 +1,47 @@
+# It reads /proc for the processes
+--source include/linux.inc
+--source include/have_psm_fence.inc
+--source include/count_sessions.inc
+--source suite/psm/include/have_deep_thought.inc
+
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= 1;
+
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+
+--echo # The session's process ends between calls: the next call works at
+--echo # the first try, with a new one
+SELECT test.pid() INTO @old;
+let $old_pid= `SELECT @old`;
+SHOW STATUS LIKE 'Psm_fence_processes';
+--exec kill -9 $old_pid
+--let FENCE_PID= $old_pid
+--source suite/psm/include/wait_fence_ended.inc
+SELECT test.pid() <> @old AS new_process;
+SHOW STATUS LIKE 'Psm_fence_processes';
+
+--echo # The same for a process idle in the pool
+connect (con1,localhost,root,,test);
+SELECT test.pid() INTO @idle;
+let $idle_pid= `SELECT @idle`;
+disconnect con1;
+connection default;
+--source include/wait_until_count_sessions.inc
+SHOW STATUS LIKE 'Psm_fence_processes';
+--exec kill -9 $idle_pid
+--let FENCE_PID= $idle_pid
+--source suite/psm/include/wait_fence_ended.inc
+connect (con2,localhost,root,,test);
+--disable_query_log
+eval SELECT test.pid() <> $idle_pid AS new_process;
+--enable_query_log
+SHOW STATUS LIKE 'Psm_fence_processes';
+disconnect con2;
+connection default;
+--source include/wait_until_count_sessions.inc
+
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP FUNCTION test.pid;
+UNINSTALL PLUGIN Deep_Thought;

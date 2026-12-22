@@ -31,6 +31,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define _my_psm_h
 
 #include "plugin.h"
+#include "service_psm_fence.h"
 
 /*************************************************************************
   API for PSM Language plugin. (MariaDB_PSM_PLUGIN)

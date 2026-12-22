@@ -1,0 +1,21 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+SET GLOBAL psm_fence_pool_size= @pool;
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+# A fence process is a child of the leader, a child of the server
+SELECT test.pid() INTO @old;
+the fence process: (fmp)
+its parent: (fmp leader)
+the leader's parent is the server: yes
+# The leader ends: its fence processes end, and the next call works,
+# with a new leader
+SELECT test.pid() <> @old AS new_process;
+new_process
+1
+SELECT test.pid() INTO @new;
+its parent: (fmp leader)
+a new leader: yes
+DROP FUNCTION test.pid;
+UNINSTALL PLUGIN Deep_Thought;

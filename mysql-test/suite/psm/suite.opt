@@ -1,0 +1,2 @@
+$PSM_FENCE_ON
+--psm-fence-program=$PSM_FENCE

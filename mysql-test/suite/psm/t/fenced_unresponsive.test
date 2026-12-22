@@ -1,0 +1,71 @@
+# A fence process or a leader which stops answering, or stops in the middle
+# of a message, doesn't hang the session: KILL and max_statement_time end
+# the statement, as when the process has ended
+# It reads /proc for the processes
+--source include/linux.inc
+--source include/no_view_protocol.inc
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+--source include/count_sessions.inc
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 3;
+CREATE FUNCTION test.f_stall() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'stall';
+CREATE FUNCTION test.f_answer() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+
+--echo # A fence process stopped in the middle of a message
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+send SELECT test.f_stall();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE id = $id AND info = 'SELECT test.f_stall()';
+--source include/wait_condition.inc
+--sleep 0.5
+--replace_result $id ID
+eval KILL QUERY $id;
+let $wait_timeout= 10;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE id = $id AND info IS NULL;
+--source include/wait_condition.inc
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+SELECT test.f_answer();
+disconnect con1;
+connection default;
+
+--echo # A leader which doesn't answer: a new process can't be had, and
+--echo # max_statement_time ends the statement
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+let $pid_file= `SELECT @@pid_file`;
+--let SERVER_PID_FILE= $pid_file
+--let LEADER_SIGNAL= STOP
+--source suite/psm/include/fence_leader_signal.inc
+connect (con2,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+send SET STATEMENT max_statement_time=1 FOR SELECT test.f_answer();
+connection default;
+let $wait_timeout= 10;
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.processlist
+  WHERE id = $id AND info LIKE '%f_answer%';
+--source include/wait_condition.inc
+--let LEADER_SIGNAL= CONT
+--source suite/psm/include/fence_leader_signal.inc
+connection con2;
+--error ER_STATEMENT_TIMEOUT,ER_QUERY_INTERRUPTED
+reap;
+--echo # Then a new leader, at the next call
+SELECT test.f_answer();
+disconnect con2;
+connection default;
+SET GLOBAL psm_fence_pool_size= @pool;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+DROP FUNCTION test.f_stall;
+DROP FUNCTION test.f_answer;
+--source include/wait_until_count_sessions.inc
+UNINSTALL PLUGIN Deep_Thought;

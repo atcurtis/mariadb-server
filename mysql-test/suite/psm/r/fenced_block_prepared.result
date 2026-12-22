@@ -1,0 +1,55 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+# The runs of one handle, counted by the handle
+PREPARE f FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row runs$$ END';
+PREPARE n FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$row runs$$ END';
+EXECUTE f;
+deep_thought
+row runs runs=1
+EXECUTE f;
+deep_thought
+row runs runs=2
+EXECUTE n;
+deep_thought
+row runs runs=1
+EXECUTE n;
+deep_thought
+row runs runs=2
+# An error in the code is one of PREPARE
+PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$an error$$ END';
+ERROR HY000: Deep_Thought: an error in 'an error'
+PREPARE e FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$an error$$ END';
+ERROR HY000: Deep_Thought: an error in 'an error'
+# An error in a fenced routine's code is one of CREATE, as it is compiled
+# in the fence process to check it
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED AS $$an error$$;
+ERROR HY000: Deep_Thought: an error in 'an error'
+CREATE FUNCTION test.f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED AS $$fine$$;
+SELECT test.f_code();
+test.f_code()
+fine -> text
+DROP FUNCTION test.f_code;
+# After the session's process is replaced, the block is compiled again
+CREATE FUNCTION test.crash() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'crash';
+SELECT test.crash();
+ERROR HY000: Error when executing command Deep_Thought: the fence process of Deep_Thought ended (signal N)
+EXECUTE f;
+deep_thought
+row runs runs=1
+EXECUTE f;
+deep_thought
+row runs runs=2
+DEALLOCATE PREPARE f;
+DEALLOCATE PREPARE n;
+# Run directly, a block is compiled for its statement
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row runs$$ END;
+deep_thought
+row runs runs=1
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought FENCED AS $$row runs$$ END;
+deep_thought
+row runs runs=1
+DROP FUNCTION test.crash;
+UNINSTALL PLUGIN Deep_Thought;

@@ -1,0 +1,40 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 3;
+CREATE FUNCTION test.f_stall() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'stall';
+CREATE FUNCTION test.f_answer() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+# A fence process stopped in the middle of a message
+connect  con1,localhost,root;
+SELECT test.f_stall();
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT test.f_answer();
+test.f_answer()
+Forty-Two
+disconnect con1;
+connection default;
+# A leader which doesn't answer: a new process can't be had, and
+# max_statement_time ends the statement
+SET @pool= @@psm_fence_pool_size;
+SET GLOBAL psm_fence_pool_size= 0;
+connect  con2,localhost,root;
+SET STATEMENT max_statement_time=1 FOR SELECT test.f_answer();
+connection default;
+connection con2;
+Got one of the listed errors
+# Then a new leader, at the next call
+SELECT test.f_answer();
+test.f_answer()
+Forty-Two
+disconnect con2;
+connection default;
+SET GLOBAL psm_fence_pool_size= @pool;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+DROP FUNCTION test.f_stall;
+DROP FUNCTION test.f_answer;
+UNINSTALL PLUGIN Deep_Thought;

@@ -1,0 +1,22 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 30;
+CREATE FUNCTION test.endless() RETURNS TABLE(n INT) NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'endless';
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+connect  con1,localhost,root;
+connection default;
+SELECT * FROM TABLE(test.endless()) AS s;
+connection con1;
+DROP FUNCTION test.endless;
+connect  con2,localhost,root;
+KILL QUERY ID;
+connection con1;
+disconnect con1;
+disconnect con2;
+connection default;
+the process is gone
+DROP FUNCTION test.pid;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+UNINSTALL PLUGIN Deep_Thought;

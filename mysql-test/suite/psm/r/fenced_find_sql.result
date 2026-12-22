@@ -1,0 +1,12 @@
+INSTALL PLUGIN Client_Example SONAME 'psm_client_example.so';
+CREATE FUNCTION test.at_find_fenced() RETURNS TEXT
+LANGUAGE Client_Example FENCED EXTERNAL NAME 'at_find';
+CREATE FUNCTION test.at_find_here() RETURNS TEXT
+LANGUAGE Client_Example NOT FENCED EXTERNAL NAME 'at_find';
+SET @at_find= 'seen at the lookup';
+SELECT test.at_find_fenced() AS fenced, test.at_find_here() AS in_process;
+fenced	in_process
+seen at the lookup	seen at the lookup
+DROP FUNCTION test.at_find_fenced;
+DROP FUNCTION test.at_find_here;
+UNINSTALL PLUGIN Client_Example;

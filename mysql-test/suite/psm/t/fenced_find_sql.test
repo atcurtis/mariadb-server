@@ -1,0 +1,20 @@
+# SQL which a language runs while it looks up a routine, before the call,
+# runs in the caller's session, fenced as in the server
+--source suite/psm/include/have_psm_fence.inc
+if (!$PSM_CLIENT_EXAMPLE_SO)
+{
+  --skip Needs the psm_client_example plugin
+}
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Client_Example SONAME '$PSM_CLIENT_EXAMPLE_SO';
+
+CREATE FUNCTION test.at_find_fenced() RETURNS TEXT
+  LANGUAGE Client_Example FENCED EXTERNAL NAME 'at_find';
+CREATE FUNCTION test.at_find_here() RETURNS TEXT
+  LANGUAGE Client_Example NOT FENCED EXTERNAL NAME 'at_find';
+SET @at_find= 'seen at the lookup';
+SELECT test.at_find_fenced() AS fenced, test.at_find_here() AS in_process;
+
+DROP FUNCTION test.at_find_fenced;
+DROP FUNCTION test.at_find_here;
+UNINSTALL PLUGIN Client_Example;
