@@ -11,13 +11,16 @@ and no more than 16 clients.
 
 Your mileage will vary on other platforms. The original Falcon was built on
 others, PowerPC and SPARC among them, and the code for that is mostly still
-here. This port has never been compiled or run on any of them. Two things to
+here. This port has never been compiled or run on any of them. Three things to
 watch for:
 
 - **Memory ordering.** x86 is forgiving about the order in which threads see
   each other's writes. ARM and POWER are not. The locks and atomics now come
   from the platform and the compiler, which should help, but some of Falcon's
   shared data is read without a lock, and x86 can hide mistakes there.
+- **Reader/writer locks.** A Falcon thread sometimes takes a shared lock which it
+  already holds. That is safe with glibc, where a waiting writer does not hold up
+  new readers. On a platform where writers go first, it can deadlock.
 - **Byte order.** See the next section.
 
 ## Data files depend on the machine's byte order
@@ -141,9 +144,10 @@ added in `SerialLogFile::write()` and the serial log's writer.
 
 In a quick comparison with InnoDB (200,000 rows, all in memory), Falcon was 1.1
 to 4 times slower with one client and 2.6 to 15 times slower with eight. Since
-then, primary key lookups and range reads with eight clients have become about
-twice as fast. The comparison has not been repeated.
+then, primary key lookups and range reads with eight clients have become two to
+three times as fast, and concurrent writes a little faster. The comparison has
+not been repeated.
 
-Part of the gap for concurrent reads comes from the changes made here to stop the
-crashes, not from the original Falcon. The [README](README.md) has measurements
+Part of the gap for primary key lookups comes from the changes made here to stop
+the crashes, not from the original Falcon. The [README](README.md) has measurements
 for each step.

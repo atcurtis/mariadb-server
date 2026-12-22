@@ -43,8 +43,9 @@ steps below are in the order they were made, with the commit for each.
 
 2. **Locks built on pthreads** (`b706e27a603`). `SyncObject`, the
    reader/writer lock used everywhere in Falcon, was made of compare-and-swap
-   loops, a private wait queue and a backoff delay. It is now a pthread mutex
+   loops, a private wait queue and a backoff delay. It became a pthread mutex
    and two condition variables, so memory ordering is left to the platform.
+   Step 9 changed it again.
 
 3. **A garbage collector, starting with strings** (`e62f33ad319`). `JString`
    counted its users with plain increments. Two threads using a string at once
@@ -68,8 +69,15 @@ steps below are in the order they were made, with the commit for each.
    an auto-increment counter that started again at 1 after its largest value.
    Each has a test in `mysql-test/falcon`.
 
-8. **Attach to the collector once for each statement.** This one is for speed,
-   and gives back much of what step 3 cost concurrent reads. See below.
+8. **Attach to the collector once for each statement** (`accdbdd7150`). This one
+   is for speed, and gives back much of what step 3 cost concurrent reads. See
+   below.
+
+9. **A pthread reader/writer lock.** `SyncObject` is now a `pthread_rwlock_t`,
+   plus an owner and a counter so that the owner can lock again. This is for
+   speed too: readers no longer take turns. Two locks are released by a different
+   thread from the one that took them, which a `pthread_rwlock_t` does not
+   allow. They use the mutex version, now called `SyncSignal`.
 
 Falcon also warns now when a statement asks for `LOCK IN SHARE MODE`, which it
 has always ignored (`df16852eb5e`).
@@ -78,7 +86,7 @@ has always ignored (`df16852eb5e`).
 
 These are stress runs of 30 seconds or less, with up to 16 clients:
 
-| Test | Before steps 2 to 8 | After |
+| Test | Before steps 2 to 9 | After |
 |---|---|---|
 | Create and drop tables while others use them | crashed in 7 of 11 runs | no crash |
 | Reopen tables with constant `FLUSH TABLES` | crashed in 2 of 4 runs | no crash |
@@ -105,31 +113,32 @@ are still deleted explicitly, but the collector looks in them for references.
 
 ### What did it cost?
 
-Concurrent writes became faster and reads became slower. The locks (step 2) and
-the collector (step 3) account for nearly all of it, and step 8 won back part of
-the loss.
+Concurrent writes became faster. Reads first became much slower, mainly because
+of the locks (step 2) and the collector (step 3). Steps 8 and 9 won most of that
+back.
 
 Thousands of operations per second, with 1 and 8 clients:
 
-| Test | Clients | Before | Locks (step 2) | Collector (step 3) | Now (step 8) | Overall |
-|---|---|---|---|---|---|---|
-| Primary key lookup | 1 | 107 | 104 | 88 | 96 | -10% |
-| | 8 | 478 | 446 | 144 | 349 | -27% |
-| Range of 100 rows | 1 | 20.8 | 18.9 | 13.9 | 18.6 | -11% |
-| | 8 | 33.9 | 21.1 | 11.3 | 21.1 | -38% |
-| Update | 1 | 20.6 | 20.6 | 20.4 | 20.5 | 0% |
-| | 8 | 22.3 | 36.9 | 36.8 | 36.6 | +64% |
-| Insert | 1 | 20.6 | 20.5 | 20.7 | 20.8 | +1% |
-| | 8 | 16.8 | 24.5 | 23.1 | 23.5 | +40% |
-| Mixed transaction | 1 | 9.2 | 8.9 | 7.6 | 7.8 | -15% |
-| | 8 | 16.7 | 20.7 | 13.9 | 17.9 | +8% |
+| Test | Clients | Before | Step 2: locks | Step 3: collector | Step 8: attach less | Step 9: rwlock (now) | Overall |
+|---|---|---|---|---|---|---|---|
+| Primary key lookup | 1 | 107 | 104 | 88 | 96 | 98 | -8% |
+| | 8 | 478 | 446 | 144 | 349 | 380 | -21% |
+| Range of 100 rows | 1 | 20.8 | 18.9 | 13.9 | 18.6 | 19.3 | -7% |
+| | 8 | 33.9 | 21.1 | 11.3 | 21.1 | 34.0 | 0% |
+| Update | 1 | 20.6 | 20.6 | 20.4 | 20.5 | 20.5 | 0% |
+| | 8 | 22.3 | 36.9 | 36.8 | 36.6 | 44.4 | +99% |
+| Insert | 1 | 20.6 | 20.5 | 20.7 | 20.8 | 20.5 | 0% |
+| | 8 | 16.8 | 24.5 | 23.1 | 23.5 | 26.7 | +59% |
+| Mixed transaction | 1 | 9.2 | 8.9 | 7.6 | 7.8 | 8.0 | -13% |
+| | 8 | 16.7 | 20.7 | 13.9 | 17.9 | 19.9 | +19% |
 
 "Before" is the port with step 1 already done. Steps 4 to 7 are not shown: none
 of them changed a result by more than about 6%, which is within the noise.
 
-- **Locks:** concurrent writes gained 46% to 66%. Concurrent range reads lost
-  38%, because readers of the same lock now take a mutex in turn, where the old
-  code used a single compare-and-swap. That loss is still there.
+- **Locks:** with step 2, concurrent writes gained 46% to 66%, but concurrent
+  range reads lost 38%, because readers of the same lock took a mutex in turn.
+  The old code used a single compare-and-swap. Step 9 lets readers in together
+  again, and helped writes as well.
 - **Collector:** most of the loss was not garbage collection itself. Step 3
   attached the thread to the collector at the start of every call into Falcon
   and detached it at the end, which takes a lock that all threads share. A range
@@ -139,9 +148,9 @@ These are rough figures. Each is the median of five 2-second runs on one laptop
 (Intel Core i7-1280P), with an optimized build and 200,000 rows that fit in
 memory. The order of the builds changed in every round. Most results stayed
 within 10% between rounds, but inserts with eight clients varied by up to about
-50%, and mixed transactions with eight clients by more than that. "Now" was
-measured later than the rest, together with the code just before it, which gave
-the same results as the first time. The workload runs in a stored
+50%, and mixed transactions with eight clients by more than that. Steps 8
+and 9 were measured later than the rest, each together with the code just before
+it, which gave about the same results as the first time. The workload runs in a stored
 procedure, so time spent talking to clients isn't included. Neither is flushing
 the log to the drive, which Falcon doesn't do.
 

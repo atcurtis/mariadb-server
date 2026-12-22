@@ -65,7 +65,7 @@ public:
 	void		print();
 	void		downGrade (LockType type);
 	bool		isLocked();
-	int			getState(void);
+	virtual int	getState(void);
 	int			getCollisionCount(void);
 	void		validate(LockType lockType);
 	void		unlock(void);
@@ -87,31 +87,21 @@ public:
 		{ return exclusiveThread; };
 
 protected:
-	bool			wait(LockType type, Thread *thread, int timeout);
-	void			wakeWaiters(void);
-	void			releaseLock(LockType type);
+	void			wait(LockType type, int timeout);
+	static void		getTimeLimit(struct timespec *limit, int timeout);
 
-	inline bool		available(LockType type)
-		{ return (type == Shared) ? lockState >= 0 : lockState == 0; };
-
-	// Everything below is changed only while holding the mutex
-
-	pthread_mutex_t			mutex;
-	pthread_cond_t			sharedCondition;
-	pthread_cond_t			exclusiveCondition;
-	Thread					*volatile exclusiveThread;
-	volatile int			lockState;			// -1 exclusive, 0 free, or the number of shared locks
+	pthread_rwlock_t		rwlock;
+	Thread					*volatile exclusiveThread;	// changed only by the owner
 	int						monitorCount;		// extra locks held by the exclusive thread
-	int						sharedWaiters;
-	int						exclusiveWaiters;
+	volatile INTERLOCK_TYPE	waiters;
 
 #ifdef TRACE_SYNC_OBJECTS
 	int					objectId;
-	int					sharedCount;
-	int					collisionCount;
-	int					exclusiveCount;
-	int					waitCount;
-	int					queueLength;
+	volatile INTERLOCK_TYPE	sharedCount;
+	volatile INTERLOCK_TYPE	collisionCount;
+	volatile INTERLOCK_TYPE	exclusiveCount;
+	volatile INTERLOCK_TYPE	waitCount;
+	volatile INTERLOCK_TYPE	queueLength;
 	const char*			location;
 	const char*			name;
 #endif

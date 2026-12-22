@@ -185,9 +185,14 @@ void Bdb::downGrade(LockType lType)
 {
 #ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	ASSERT (lockType == Exclusive);
-	lockType = lType;
 #endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 	syncObject.downGrade (lType);
+
+	// Until the shared lock is held, another thread can still set lockType
+
+#ifdef PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
+	lockType = lType;
+#endif // PERFORMANCE_TREE_BDB_KNOWS_LOCK_TYPE
 }
 
 void Bdb::incrementUseCount()

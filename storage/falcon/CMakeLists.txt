@@ -266,6 +266,7 @@ SET(FALCON_SOURCES
   SyncObject.cpp
   SyncObjectV2Atomic.cpp
   SyncObjectTracked.cpp
+  SyncSignal.cpp
   SyncTest.cpp
   Syntax.cpp
   TableAttachment.cpp

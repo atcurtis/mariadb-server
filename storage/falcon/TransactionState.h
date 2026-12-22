@@ -17,7 +17,7 @@
 #define TRANSACTION_STATE_H
 
 #include "Engine.h"
-#include "SyncObject.h"
+#include "SyncSignal.h"
 
 // Transaction States
 
@@ -77,7 +77,7 @@ public:
 	TransId			transactionId;       // used also as startEvent by dep.mgr.
 	TransId			commitId;            // used as commitEvent by dep.mgr.
 	volatile		INTERLOCK_TYPE state;
-	SyncObject 		syncIsActive;
+	SyncSignal 		syncIsActive;
 	bool			pendingPageWrites;
 	bool			hasTransactionReference;
 	

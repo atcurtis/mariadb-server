@@ -25,7 +25,7 @@
 #endif // _MSC_VER >= 1000
 
 #include "Page.h"
-#include "SyncObject.h"
+#include "SyncSignal.h"
 #include "Queue.h"
 
 // uncomment DEBUG_SYNC_HASH_TABLE_SIZE to cause more contention and test for race conditions
@@ -132,7 +132,7 @@ protected:
 	SectorCache	*sectorCache;
 	SyncObject	syncFlush;
 	SyncObject	syncDirty;
-	SyncObject	syncWait;
+	SyncSignal	syncWait;
 	time_t		flushStart;
 	int			flushPages;
 	int			physicalWrites;

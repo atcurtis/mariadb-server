@@ -18,16 +18,19 @@
 //////////////////////////////////////////////////////////////////////
 
 /*
-	SyncObject is a shared / exclusive lock. All of its state is protected by a
-	pthread mutex, and threads which have to wait do so on a condition variable.
+	SyncObject is a shared / exclusive lock, made of a pthread_rwlock_t and what
+	Falcon needs besides:
 
-	pthread_rwlock_t is not enough, because Falcon relies on all of these:
+	- The exclusive owner can lock again, either shared or exclusive. We remember
+	  the owner, and count the extra locks.
+	- A thread can take a shared lock which it already holds, so a waiting writer
+	  must not hold up new readers. This is how glibc behaves by default.
+	  Where writers go first, this can deadlock.
+	- An exclusive lock can be downgraded to shared. Another thread may get the
+	  lock in between, so the caller must be able to cope with that.
 
-	- The exclusive owner can lock again, either shared or exclusive.
-	- A thread can take a shared lock which it already holds, so a waiting
-	  writer must not hold up new readers.
-	- An exclusive lock can be downgraded to shared.
-	- A lock can be released by a different thread from the one which took it.
+	A lock must be released by the thread which took it. Use SyncSignal where
+	that is not so.
 */
 
 #include "Engine.h"
@@ -36,7 +39,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
-#include <sys/time.h>
+#include <time.h>
 
 #include "SyncObject.h"
 #include "Thread.h"
@@ -52,7 +55,7 @@ namespace Nfs {
 
 #ifdef TRACE_SYNC_OBJECTS
 
-#define BUMP(counter)			++counter
+#define BUMP(counter)			INTERLOCKED_INCREMENT(counter)
 
 static const int				MAX_SYNC_OBJECTS = 300000;
 static volatile INTERLOCK_TYPE	nextSyncObjectId;
@@ -75,13 +78,17 @@ static inline void check(int ret, const char *what)
 
 SyncObject::SyncObject()
 {
-	check(pthread_mutex_init(&mutex, NULL), "pthread_mutex_init");
-	check(pthread_cond_init(&sharedCondition, NULL), "pthread_cond_init");
-	check(pthread_cond_init(&exclusiveCondition, NULL), "pthread_cond_init");
-	lockState = 0;
+	pthread_rwlockattr_t attributes;
+	check(pthread_rwlockattr_init(&attributes), "pthread_rwlockattr_init");
+
+#ifdef __GLIBC__
+	check(pthread_rwlockattr_setkind_np(&attributes, PTHREAD_RWLOCK_PREFER_READER_NP), "pthread_rwlockattr_setkind_np");
+#endif
+
+	check(pthread_rwlock_init(&rwlock, &attributes), "pthread_rwlock_init");
+	pthread_rwlockattr_destroy(&attributes);
 	monitorCount = 0;
-	sharedWaiters = 0;
-	exclusiveWaiters = 0;
+	waiters = 0;
 	exclusiveThread = NULL;
 
 #ifdef TRACE_SYNC_OBJECTS
@@ -101,16 +108,14 @@ SyncObject::SyncObject()
 
 SyncObject::~SyncObject()
 {
-	ASSERT(lockState == 0);
+	ASSERT(getState() == 0);
 
 #ifdef TRACE_SYNC_OBJECTS
 	if (objectId < MAX_SYNC_OBJECTS)
 		syncObjects[objectId] = NULL;
 #endif
 
-	pthread_cond_destroy(&exclusiveCondition);
-	pthread_cond_destroy(&sharedCondition);
-	pthread_mutex_destroy(&mutex);
+	pthread_rwlock_destroy(&rwlock);
 }
 
 void SyncObject::lock(Sync *sync, LockType type, int timeout)
@@ -127,102 +132,75 @@ void SyncObject::lock(Sync *sync, LockType type, int timeout)
 
 	ASSERT(type == Shared || type == Exclusive);
 
-	// Finding our thread can take other locks, so do it before we hold the mutex.
-	// A shared lock only needs to know if somebody has the lock exclusively.
+	// Only we can have set exclusiveThread to our thread, so it is safe to look
+	// at it before we have the lock
 
 	Thread *thread = NULL;
 
-	if (type == Exclusive || lockState < 0)
+	if (type == Exclusive || exclusiveThread)
 		thread = Thread::getThread("SyncObject::lock");
-
-	check(pthread_mutex_lock(&mutex), "pthread_mutex_lock");
-
-	if (lockState < 0 && !thread)
-		{
-		check(pthread_mutex_unlock(&mutex), "pthread_mutex_unlock");
-		thread = Thread::getThread("SyncObject::lock");
-		check(pthread_mutex_lock(&mutex), "pthread_mutex_lock");
-		}
 
 	if (type == Shared)
 		BUMP(sharedCount);
 	else
 		BUMP(exclusiveCount);
 
-	if (lockState < 0 && exclusiveThread == thread)
-		++monitorCount;
-	else
+	if (thread && exclusiveThread == thread)
 		{
-		if (!available(type) && !wait(type, thread, timeout))
-			{
-			check(pthread_mutex_unlock(&mutex), "pthread_mutex_unlock");
-			timedout(timeout);
-			}
+		++monitorCount;
 
-		if (type == Shared)
-			++lockState;
-		else
-			{
-			lockState = -1;
-			exclusiveThread = thread;
-			}
+		return;
 		}
 
-	check(pthread_mutex_unlock(&mutex), "pthread_mutex_unlock");
+	int ret = (type == Shared) ? pthread_rwlock_tryrdlock(&rwlock) : pthread_rwlock_trywrlock(&rwlock);
+
+	if (ret == EBUSY)
+		wait(type, timeout);
+	else
+		check(ret, "pthread_rwlock_trylock");
+
+	if (type == Exclusive)
+		exclusiveThread = thread;
+
 	DEBUG_FREEZE;
 }
 
-// Wait until the lock is available. The mutex is held on entry and on return.
-// Return false if it is still not available after the timeout.
+// Wait for the lock and take it. Throw an exception after the timeout, if there is one.
 
-bool SyncObject::wait(LockType type, Thread *thread, int timeout)
+void SyncObject::wait(LockType type, int timeout)
 {
-	pthread_cond_t *condition = (type == Shared) ? &sharedCondition : &exclusiveCondition;
-	int &waiters = (type == Shared) ? sharedWaiters : exclusiveWaiters;
-	struct timespec limit;
-	int ret = 0;
+	int ret;
+	INTERLOCKED_INCREMENT(waiters);
+	BUMP(waitCount);
+	BUMP(collisionCount);
+
+#ifdef TRACE_SYNC_OBJECTS
+	INTERLOCKED_ADD(&queueLength, waiters);
+#endif
 
 	if (timeout)
 		{
-		struct timeval now;
-		gettimeofday(&now, NULL);
-		int64 micros = (int64) now.tv_usec + (int64) timeout * 1000;
-		limit.tv_sec = now.tv_sec + micros / 1000000;
-		limit.tv_nsec = (micros % 1000000) * 1000;
+		struct timespec limit;
+		getTimeLimit(&limit, timeout);
+		ret = (type == Shared) ? pthread_rwlock_timedrdlock(&rwlock, &limit) : pthread_rwlock_timedwrlock(&rwlock, &limit);
 		}
+	else
+		ret = (type == Shared) ? pthread_rwlock_rdlock(&rwlock) : pthread_rwlock_wrlock(&rwlock);
 
-	BUMP(waitCount);
-	BUMP(collisionCount);
-	++waiters;
+	INTERLOCKED_DECREMENT(waiters);
 
-#ifdef TRACE_SYNC_OBJECTS
-	queueLength += sharedWaiters + exclusiveWaiters;
-#endif
+	if (ret == ETIMEDOUT)
+		timedout(timeout);
 
-	while (!available(type) && ret != ETIMEDOUT)
-		{
-		ret = (timeout) ? pthread_cond_timedwait(condition, &mutex, &limit)
-						: pthread_cond_wait(condition, &mutex);
-
-		if (ret != ETIMEDOUT)
-			check(ret, "pthread_cond_wait");
-		}
-
-	--waiters;
-
-	return available(type);
+	check(ret, "pthread_rwlock_lock");
 }
 
-// Tell waiting threads that the lock may be available. This must be called with
-// the mutex held: once we let go of it, somebody may delete this object.
-
-void SyncObject::wakeWaiters(void)
+void SyncObject::getTimeLimit(struct timespec *limit, int timeout)
 {
-	if (sharedWaiters)
-		check(pthread_cond_broadcast(&sharedCondition), "pthread_cond_broadcast");
-
-	if (exclusiveWaiters && lockState == 0)
-		check(pthread_cond_signal(&exclusiveCondition), "pthread_cond_signal");
+	check(clock_gettime(CLOCK_REALTIME, limit), "clock_gettime");
+	int64 nanos = (int64) limit->tv_nsec + (int64) timeout * 1000000;
+	limit->tv_sec += nanos / 1000000000;
+	limit->tv_nsec = nanos % 1000000000;
 }
 
 void SyncObject::unlock(Sync *sync, LockType type)
@@ -233,21 +211,6 @@ void SyncObject::unlock(Sync *sync, LockType type)
 		syncHandler->delLock(this);
 #endif
 
-	check(pthread_mutex_lock(&mutex), "pthread_mutex_lock");
-	releaseLock(type);
-	check(pthread_mutex_unlock(&mutex), "pthread_mutex_unlock");
-	DEBUG_FREEZE;
-}
-
-void SyncObject::unlock(void)
-{
-	check(pthread_mutex_lock(&mutex), "pthread_mutex_lock");
-	releaseLock((lockState < 0) ? Exclusive : Shared);
-	check(pthread_mutex_unlock(&mutex), "pthread_mutex_unlock");
-}
-
-void SyncObject::releaseLock(LockType type)
-{
 	// Any extra lock taken by the exclusive owner, of either type, goes first
 
 	if (monitorCount)
@@ -258,42 +221,54 @@ void SyncObject::releaseLock(LockType type)
 		}
 
 	if (type == Shared)
-		{
-		ASSERT(lockState > 0);
-		--lockState;
-		}
+		ASSERT(!exclusiveThread);
 	else
 		{
-		ASSERT(lockState == -1);
+		ASSERT(ourExclusiveLock());
 		exclusiveThread = NULL;
-		lockState = 0;
 		}
 
-	if (lockState == 0)
-		wakeWaiters();
+	check(pthread_rwlock_unlock(&rwlock), "pthread_rwlock_unlock");
+	DEBUG_FREEZE;
+}
+
+void SyncObject::unlock(void)
+{
+	unlock(NULL, (exclusiveThread) ? Exclusive : Shared);
 }
 
 void SyncObject::downGrade(LockType type)
 {
-	check(pthread_mutex_lock(&mutex), "pthread_mutex_lock");
 	ASSERT(monitorCount == 0);
 	ASSERT(type == Shared);
-	ASSERT(lockState == -1);
+	ASSERT(ourExclusiveLock());
 	exclusiveThread = NULL;
-	lockState = 1;
-	wakeWaiters();
-	check(pthread_mutex_unlock(&mutex), "pthread_mutex_unlock");
+	check(pthread_rwlock_unlock(&rwlock), "pthread_rwlock_unlock");
+	check(pthread_rwlock_rdlock(&rwlock), "pthread_rwlock_rdlock");
 	DEBUG_FREEZE;
 }
 
 bool SyncObject::isLocked()
 {
-	return lockState != 0;
+	return getState() != 0;
 }
+
+// Return -1 if the lock is exclusive, 0 if it is free, or 1 if it is shared. Unless
+// we hold the lock, this may no longer be true when the caller looks at it.
 
 int SyncObject::getState(void)
 {
-	return lockState;
+	if (exclusiveThread)
+		return -1;
+
+	if (pthread_rwlock_trywrlock(&rwlock) == 0)
+		{
+		pthread_rwlock_unlock(&rwlock);
+
+		return 0;
+		}
+
+	return (exclusiveThread) ? -1 : 1;
 }
 
 void SyncObject::validate(LockType lockType)
@@ -301,15 +276,15 @@ void SyncObject::validate(LockType lockType)
 	switch (lockType)
 		{
 		case None:
-			ASSERT (lockState == 0);
+			ASSERT (getState() == 0);
 			break;
 		
 		case Shared:
-			ASSERT (lockState > 0);
+			ASSERT (getState() > 0);
 			break;
 		
 		case Exclusive:
-			ASSERT (lockState == -1);
+			ASSERT (getState() == -1);
 			break;
 		
 		case Invalid:
@@ -319,10 +294,7 @@ void SyncObject::validate(LockType lockType)
 
 bool SyncObject::ourExclusiveLock(void)
 {
-	if (lockState != -1)
-		return false;
-
-	return exclusiveThread == Thread::getThread("SyncObject::ourExclusiveLock");
+	return exclusiveThread && exclusiveThread == Thread::getThread("SyncObject::ourExclusiveLock");
 }
 
 void SyncObject::findLocks(LinkedList &threads, LinkedList &syncObjects)
@@ -331,8 +303,8 @@ void SyncObject::findLocks(LinkedList &threads, LinkedList &syncObjects)
 
 void SyncObject::print()
 {
-	LOG_DEBUG ("  SyncObject %p: state %d, monitor %d, waiters %d shared, %d exclusive\n",
-				this, lockState, monitorCount, sharedWaiters, exclusiveWaiters);
+	LOG_DEBUG ("  SyncObject %p: state %d, monitor %d, waiters %d\n",
+				this, getState(), monitorCount, waiters);
 
 	if (exclusiveThread)
 		exclusiveThread->print ("    Exclusive thread");
