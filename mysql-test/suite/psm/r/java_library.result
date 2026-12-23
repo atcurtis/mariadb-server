@@ -1,0 +1,45 @@
+#
+# CREATE: the jar and those of its Class-Path
+#
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+la: 000-psm_lib_a.jar 001-psm_lib_b.jar (new); copies 1
+# A jar of its Class-Path is missing: the old copy stays
+OPTIMIZE LIBRARY la;
+Library	Op	Msg_type	Msg_text
+test.la	optimize	Error	Java: jar PSM_LIBRARY_DIR/psm_lib_b.jar named by PSM_LIBRARY_DIR/psm_lib_a.jar's Class-Path is missing
+test.la	optimize	status	Operation failed
+la: 000-psm_lib_a.jar 001-psm_lib_b.jar (same); copies 1
+OPTIMIZE LIBRARY la;
+Library	Op	Msg_type	Msg_text
+test.la	optimize	status	OK
+la: 000-psm_lib_a.jar 001-psm_lib_b.jar (same); copies 1
+# Not in psm_library_dir: the server's check
+CREATE LIBRARY lx LANGUAGE Java EXTERNAL NAME 'nope.jar';
+ERROR HY000: Library file 'nope.jar' not found in psm_library_dir
+# A Class-Path entry outside psm_library_dir and java_class_path_dirs
+SELECT @@java_class_path_dirs;
+@@java_class_path_dirs
+
+CREATE LIBRARY ld LANGUAGE Java EXTERNAL NAME 'psm_lib_d.jar';
+ERROR HY000: Java: ../permitted/psm_lib_b.jar in PSM_LIBRARY_DIR/psm_lib_d.jar's Class-Path is outside psm_library_dir and java_class_path_dirs
+ld: no copy; copies 0
+#
+# DROP: the copy goes
+#
+DROP LIBRARY la;
+la: no copy; copies 0
+#
+# Copies no library names: OPTIMIZE LIBRARY and the server's start
+# remove them, unless a process which is alive holds them
+#
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+OPTIMIZE LIBRARY la;
+Library	Op	Msg_type	Msg_text
+test.la	optimize	status	OK
+strays: test.held.20000101-000000.000000000
+DROP LIBRARY la;
+# restart
+# The virtual machine starts at the first load, and looks then
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+strays: test.held.20000101-000000.000000000
+DROP LIBRARY la;

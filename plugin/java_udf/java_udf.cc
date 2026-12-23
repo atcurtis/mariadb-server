@@ -29,6 +29,7 @@
 #include "jdbc_natives.h"
 
 #define UDF "com/mysql/udf/"
+#define LIBRARY "org/mariadb/psm/library/"
 
 struct st_mysql_psmroutine
 {
@@ -38,6 +39,7 @@ struct st_mysql_psmroutine
 
 static char *java_library;
 static char *java_config_file;
+static char *java_class_path_dirs;
 static char java_vm_version[64];
 
 static Native_jvm jvm;
@@ -53,6 +55,9 @@ static struct
   jmethodID new_invoker, init, reset, exec, fini;
   jclass exception;
   jmethodID describe, to_string;
+  jclass libraries;
+  jmethodID init_libraries, load_library, library_notes,
+            shutdown_libraries;
 } java;
 
 
@@ -99,6 +104,28 @@ static jclass find_class(JNIEnv *env, const char *name)
 }
 
 
+/*
+  Where the libraries are kept, where their jars may be, from the server's
+  psm_cache_dir and psm_library_dir and java_class_path_dirs; in the
+  server, the copies a process gone left are removed. Returns true with an
+  exception for an error.
+*/
+
+static bool init_libraries(JNIEnv *env)
+{
+  const char *dirs[]= { psm_cache_dir(), psm_library_dir(),
+                        java_class_path_dirs };
+  jstring text[3];
+
+  for (int i= 0; i < 3; i++)
+    if (!(text[i]= new_java_string_utf8(env, dirs[i], strlen(dirs[i]))))
+      return true;
+  env->CallStaticVoidMethod(java.libraries, java.init_libraries, text[0],
+                            text[1], text[2], (jboolean) psm_in_fence());
+  return env->ExceptionCheck();
+}
+
+
 /* Returns true with an exception if something is not there */
 
 static bool find_java_part(JNIEnv *env)
@@ -127,6 +154,20 @@ static bool find_java_part(JNIEnv *env)
                                    "(L" UDF "UDFCallback;)V")) ||
     !(java.exec= env->GetMethodID(java.invoker, "exec", "()V")) ||
     !(java.fini= env->GetMethodID(java.invoker, "fini", "()V")) ||
+    !(java.libraries= find_class(env, LIBRARY "Libraries")) ||
+    !(java.init_libraries= env->GetStaticMethodID(java.libraries, "init",
+                                                  "(Ljava/lang/String;"
+                                                  "Ljava/lang/String;"
+                                                  "Ljava/lang/String;Z)V")) ||
+    !(java.shutdown_libraries= env->GetStaticMethodID(java.libraries,
+                                                      "shutdown", "()V")) ||
+    !(java.load_library= env->GetStaticMethodID(java.libraries, "load",
+                                                "(ILjava/lang/String;"
+                                                "Ljava/lang/String;Z"
+                                                "Ljava/lang/String;)"
+                                                "Ljava/lang/String;")) ||
+    !(java.library_notes= env->GetStaticMethodID(java.libraries, "notes",
+                                                 "()[Ljava/lang/String;")) ||
     !(module= env->FindClass(UDF "UDFModule")) ||
     !(java.find= env->GetMethodID(module, "find", "(Ljava/lang/String;)"
                                   "L" UDF "FunctionDescriptor;")) ||
@@ -134,6 +175,7 @@ static bool find_java_part(JNIEnv *env)
     !(local= env->NewObject(module, new_module)) ||
     init_java_calls(env, jvm) ||
     jdbc_register_natives(env) ||
+    init_libraries(env) ||
     !(java.module= env->NewGlobalRef(local));
 }
 
@@ -226,6 +268,25 @@ static int java_udf_init(void *arg __attribute__((unused)))
 }
 
 
+/*
+  The copies of libraries this process holds are let go, so that others
+  can remove them; the virtual machine itself stays, as at any time.
+*/
+static int java_udf_deinit(void *arg __attribute__((unused)))
+{
+  if (!jvm.is_running() || !java.libraries)
+    return 0;
+  Java_thread thread(jvm);
+  if (JNIEnv *env= thread.env())
+  {
+    env->CallStaticVoidMethod(java.libraries, java.shutdown_libraries);
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+  }
+  return 0;
+}
+
+
 static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 {
   Java_call call(jvm, thd, NULL, true);
@@ -279,6 +340,75 @@ static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
   (*handle)->descriptor= descriptor;
   (*handle)->invoker= NULL;
   return 0;
+}
+
+
+/* The warnings of the load which succeeded, for OPTIMIZE LIBRARY's rows */
+
+static void report_notes(JNIEnv *env)
+{
+  jobjectArray notes= (jobjectArray)
+    env->CallStaticObjectMethod(java.libraries, java.library_notes);
+  jsize count= notes && !env->ExceptionCheck() ?
+    env->GetArrayLength(notes) : 0;
+  std::string text;
+
+  for (jsize i= 0; i < count; i++)
+  {
+    jstring note= (jstring) env->GetObjectArrayElement(notes, i);
+    if (note && !get_utf8_text(env, note, &text))
+      my_printf_error(ER_UNKNOWN_ERROR, "Java: %s", MYF(ME_WARNING),
+                      text.c_str());
+    if (note)
+      env->DeleteLocalRef(note);
+  }
+  env->ExceptionClear();
+}
+
+
+/*
+  load_library(): the jar of an EXTERNAL NAME, which the server gives by its
+  full path, and the jars its Class-Path names are copied into the library's
+  tree, or the tree goes. A failed load leaves the tree as it was.
+*/
+static int java_udf_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
+                                 const struct st_mysql_psm_library *library)
+{
+  if (java_start())
+    return 1;
+  /* A drop gets some time also in a session which was killed */
+  Java_call call(jvm, thd, NULL, op == PSM_LIBRARY_DROP);
+  JNIEnv *env= call.env();
+  jstring db, name, body, failure= NULL;
+  std::string message;
+
+  if (!env)
+  {
+    report_error("can not attach the thread");
+    return 1;
+  }
+  if ((db= new_java_string_utf8(env, library->db, library->db_length)) &&
+      (name= new_java_string_utf8(env, library->name,
+                                  library->name_length)) &&
+      (body= new_java_string_utf8(env, library->body,
+                                  library->body_length)))
+    failure= (jstring) env->CallStaticObjectMethod(java.libraries,
+                                                   java.load_library,
+                                                   (jint) op, db, name,
+                                                   (jboolean) library->external,
+                                                   body);
+  if (env->ExceptionCheck())
+    message= get_exception(env);
+  else if (failure && get_utf8_text(env, failure, &message))
+    message= get_exception(env);
+  else if (!failure)
+  {
+    report_notes(env);
+    return call.end();
+  }
+  if (!call.end())
+    report_error(message.c_str());
+  return 1;
 }
 
 
@@ -349,7 +479,7 @@ static struct st_mysql_psmlanguage java_udf_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                    */
   java_udf_find,                    /* function resolution function */
   NULL,                             /* compile: no javac inside     */
-  NULL,                             /* load_library: no libraries */
+  java_udf_load_library,            /* load_library                 */
   java_udf_release,                 /* function release function   */
   java_udf_execute,                 /* execute function */
   NULL,                             /* close session function       */
@@ -370,10 +500,18 @@ static MYSQL_SYSVAR_STR(config_file, java_config_file, PLUGIN_VAR_READONLY,
   "File with the options of the Java virtual machine, one in each line",
   NULL, NULL, DEFAULT_JVM_OPTIONS_FILE);
 
+static MYSQL_SYSVAR_STR(class_path_dirs, java_class_path_dirs,
+  PLUGIN_VAR_READONLY,
+  "Directories, separated by ':', outside psm_library_dir in which a jar "
+  "named by the Class-Path of a library's jar may be. The entry names the "
+  "jar there: the directories are not searched",
+  NULL, NULL, "");
+
 static struct st_mysql_sys_var *java_udf_variables[]=
 {
   MYSQL_SYSVAR(library),
   MYSQL_SYSVAR(config_file),
+  MYSQL_SYSVAR(class_path_dirs),
   NULL
 };
 
@@ -390,7 +528,7 @@ maria_declare_plugin(java)
   "Java External Routines", /* description                     */
   PLUGIN_LICENSE_GPL,
   java_udf_init,            /* init function (when loaded)     */
-  NULL,                     /* deinit function (when unloaded) */
+  java_udf_deinit,          /* deinit function (when unloaded) */
   0x0100,                   /* version                         */
   java_udf_status,          /* status variables                */
   java_udf_variables,       /* system variables                */

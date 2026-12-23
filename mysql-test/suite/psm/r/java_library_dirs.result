@@ -1,0 +1,8 @@
+SELECT @@java_class_path_dirs;
+@@java_class_path_dirs
+VARDIR/permitted
+SET GLOBAL java_class_path_dirs= '/tmp';
+ERROR HY000: Variable 'java_class_path_dirs' is a read only variable
+CREATE LIBRARY ld LANGUAGE Java EXTERNAL NAME 'psm_lib_d.jar';
+ld: 000-psm_lib_d.jar 001-psm_lib_b.jar (new); copies 1
+DROP LIBRARY ld;

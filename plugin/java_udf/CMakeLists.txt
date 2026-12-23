@@ -82,7 +82,16 @@ FILE(GLOB PSMJAVA_TEST_SOURCES
      ${CMAKE_SOURCE_DIR}/mysql-test/suite/psm/java/*.java)
 ADD_JAR(java_udf_test SOURCES ${PSMJAVA_TEST_SOURCES}
         INCLUDE_JARS java_udf)
-ADD_DEPENDENCIES(psm_java java_udf java_udf_example java_udf_test)
+# Libraries for the tests: jars on no class path, which CREATE LIBRARY names
+SET(PSMJAVA_LIB_DIR ${CMAKE_SOURCE_DIR}/mysql-test/suite/psm/java/lib)
+ADD_JAR(psm_lib_b SOURCES ${PSMJAVA_LIB_DIR}/b/PsmLibB.java)
+ADD_JAR(psm_lib_a SOURCES ${PSMJAVA_LIB_DIR}/a/PsmLibA.java
+        INCLUDE_JARS psm_lib_b MANIFEST ${PSMJAVA_LIB_DIR}/a.mf)
+ADD_JAR(psm_lib_c SOURCES ${PSMJAVA_LIB_DIR}/c/PsmLibA.java)
+ADD_JAR(psm_lib_d SOURCES ${PSMJAVA_LIB_DIR}/d/PsmLibD.java
+        INCLUDE_JARS psm_lib_b MANIFEST ${PSMJAVA_LIB_DIR}/d.mf)
+ADD_DEPENDENCIES(psm_java java_udf java_udf_example java_udf_test
+                 psm_lib_a psm_lib_b psm_lib_c psm_lib_d)
 
 # The unit tests need JUnit 4
 IF(WITH_UNIT_TESTS)
@@ -143,7 +152,12 @@ IF(INSTALL_MYSQLTESTDIR)
   SET(PSMJAVA_CONNECTORJ_PATH "${PSMJAVA_CONNECTORJ_SAVED}")
   GET_TARGET_PROPERTY(PSMJAVA_EXAMPLE_JAR java_udf_example JAR_FILE)
   GET_TARGET_PROPERTY(PSMJAVA_TEST_JAR java_udf_test JAR_FILE)
-  INSTALL(FILES ${PSMJAVA_EXAMPLE_JAR} ${PSMJAVA_TEST_JAR}
+  SET(PSMJAVA_LIB_JARS)
+  FOREACH(lib psm_lib_a psm_lib_b psm_lib_c psm_lib_d)
+    GET_TARGET_PROPERTY(jar ${lib} JAR_FILE)
+    LIST(APPEND PSMJAVA_LIB_JARS ${jar})
+  ENDFOREACH()
+  INSTALL(FILES ${PSMJAVA_EXAMPLE_JAR} ${PSMJAVA_TEST_JAR} ${PSMJAVA_LIB_JARS}
                 ${CMAKE_CURRENT_BINARY_DIR}/install/jvm_options_test.cnf
                 ${CMAKE_CURRENT_BINARY_DIR}/install/jvm_options_test_no_connectorj.cnf
           DESTINATION ${INSTALL_MYSQLTESTDIR}/suite/psm/java COMPONENT Test)

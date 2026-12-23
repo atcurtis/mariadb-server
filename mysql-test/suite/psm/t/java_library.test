@@ -1,0 +1,91 @@
+#
+# Libraries in Java: a jar by EXTERNAL NAME, with the jars its manifest's
+# Class-Path names, laid out by the plugin under psm_cache_dir
+#
+--source include/have_psmjava_plugin.inc
+--source suite/psm/include/java_library_files.inc
+
+--echo #
+--echo # CREATE: the jar and those of its Class-Path
+--echo #
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+let $library= la;
+--source suite/psm/include/java_library_tree.inc
+
+--echo # A jar of its Class-Path is missing: the old copy stays
+--remove_file $libdir/psm_lib_b.jar
+--replace_result $libdir PSM_LIBRARY_DIR
+OPTIMIZE LIBRARY la;
+--source suite/psm/include/java_library_tree.inc
+--copy_file $PSMJAVA_PLUGIN_DIR/psm_lib_b.jar $libdir/psm_lib_b.jar
+OPTIMIZE LIBRARY la;
+--source suite/psm/include/java_library_tree.inc
+
+--echo # Not in psm_library_dir: the server's check
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY lx LANGUAGE Java EXTERNAL NAME 'nope.jar';
+
+--echo # A Class-Path entry outside psm_library_dir and java_class_path_dirs
+SELECT @@java_class_path_dirs;
+--replace_result $libdir PSM_LIBRARY_DIR $MYSQLTEST_VARDIR VARDIR
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY ld LANGUAGE Java EXTERNAL NAME 'psm_lib_d.jar';
+let $library= ld;
+--source suite/psm/include/java_library_tree.inc
+
+--echo #
+--echo # DROP: the copy goes
+--echo #
+DROP LIBRARY la;
+let $library= la;
+--source suite/psm/include/java_library_tree.inc
+
+--echo #
+--echo # Copies no library names: OPTIMIZE LIBRARY and the server's start
+--echo # remove them, unless a process which is alive holds them
+--echo #
+let $stray_copies= $MYSQLTEST_VARDIR/tmp/java_library_strays.pl;
+--write_file $stray_copies
+# make <name> <pid>: a copy of test.<name> with a lock of pid; pid 0 is
+# a process which is gone, and pid 1 is always alive; list: the copies of
+# those names
+my ($what, $name, $pid)= @ARGV;
+my $c= "$ENV{LIBRARY_CACHE}/java/cache";
+if ($what eq 'make') {
+  if ($pid == 0) {
+    $pid= fork();
+    exit 0 if !$pid;
+    waitpid($pid, 0);
+  }
+  my $d= "$c/test.$name.20000101-000000.000000000";
+  mkdir($d) or die "mkdir $d: $!";
+  open(my $f, '>', "$d/lock.$pid") or die; close($f);
+} else {
+  opendir(my $d, $c) or die;
+  my @found= sort grep { /^test\.(gone|held)\./ } readdir($d);
+  print "strays: ", (@found ? join(' ', @found) : 'none'), "\n";
+}
+EOF
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+--exec perl $stray_copies make gone 0
+--exec perl $stray_copies make held 1
+OPTIMIZE LIBRARY la;
+--exec perl $stray_copies list
+DROP LIBRARY la;
+--exec perl $stray_copies make gone 0
+--source include/restart_mysqld.inc
+--echo # The virtual machine starts at the first load, and looks then
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+--exec perl $stray_copies list
+DROP LIBRARY la;
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{LIBRARY_CACHE}/java/cache/test.held.20000101-000000.000000000");
+EOF
+--remove_file $stray_copies
+
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/permitted");
+EOF
