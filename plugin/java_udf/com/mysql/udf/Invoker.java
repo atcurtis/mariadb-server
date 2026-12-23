@@ -6,12 +6,15 @@ public class Invoker implements Context {
 
     private DataMarshal marshal;
 
+    private final ClassLoader loader;
+
     public Invoker(FunctionDescriptor fd, long ptr) {
         this(fd, new NativeUDFCallback(ptr));
     }
 
     public Invoker(FunctionDescriptor fd, UDFCallback callback) {
         // System.err.println("JAVA: invoker <init>");
+        this.loader = fd.loader();
         setClassLoader();
         this.marshal = new DataMarshal(fd, callback);
         this.instance = marshal.newInstance();
@@ -19,12 +22,13 @@ public class Invoker implements Context {
 
     /**
      * Many libraries use the class loader of the thread. A thread of the server
-     * has none, and is a new one for Java in each call.
+     * has none, and is a new one for Java in each call. It gets the routine's,
+     * which has the routine's libraries.
      */
-    private static void setClassLoader() {
+    private void setClassLoader() {
         Thread thread = Thread.currentThread();
         if (thread.getContextClassLoader() == null) {
-            thread.setContextClassLoader(Invoker.class.getClassLoader());
+            thread.setContextClassLoader(loader);
         }
     }
 

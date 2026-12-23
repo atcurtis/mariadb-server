@@ -41,6 +41,42 @@ let $library= la;
 --source suite/psm/include/java_library_tree.inc
 
 --echo #
+--echo # USING: a routine's classes come from its libraries, in their order
+--echo #
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+CREATE LIBRARY lc LANGUAGE Java EXTERNAL NAME 'psm_lib_c.jar';
+CREATE FUNCTION fa() RETURNS TEXT NO SQL LANGUAGE Java USING (la)
+  EXTERNAL NAME 'PsmLibA.answer';
+SELECT fa();
+CREATE FUNCTION fac() RETURNS TEXT NO SQL LANGUAGE Java USING (la, lc)
+  EXTERNAL NAME 'PsmLibA.answer';
+CREATE FUNCTION fca() RETURNS TEXT NO SQL LANGUAGE Java USING (lc, la)
+  EXTERNAL NAME 'PsmLibA.answer';
+SELECT fac(), fca();
+--echo # Without USING the class is not there
+CREATE FUNCTION fn() RETURNS TEXT NO SQL LANGUAGE Java
+  EXTERNAL NAME 'PsmLibA.answer';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fn();
+DROP FUNCTION fn;
+--echo # Two routines with one list; dropping one leaves the other working
+CREATE FUNCTION fa2() RETURNS TEXT NO SQL LANGUAGE Java USING (la)
+  EXTERNAL NAME 'PsmLibA.answer';
+SELECT fa(), fa2();
+DROP FUNCTION fa;
+SELECT fa2();
+--echo # OPTIMIZE with the same jars keeps the copy, and the calls go on
+OPTIMIZE LIBRARY la;
+SELECT fa2();
+--echo # A dropped library
+DROP LIBRARY lc;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fca();
+DROP FUNCTION fa2;
+DROP FUNCTION fac;
+DROP FUNCTION fca;
+
+--echo #
 --echo # Copies no library names: OPTIMIZE LIBRARY and the server's start
 --echo # remove them, unless a process which is alive holds them
 --echo #
@@ -66,7 +102,6 @@ if ($what eq 'make') {
   print "strays: ", (@found ? join(' ', @found) : 'none'), "\n";
 }
 EOF
-CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
 --exec perl $stray_copies make gone 0
 --exec perl $stray_copies make held 1
 OPTIMIZE LIBRARY la;

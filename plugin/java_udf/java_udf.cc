@@ -56,8 +56,11 @@ static struct
   jclass exception;
   jmethodID describe, to_string;
   jclass libraries;
-  jmethodID init_libraries, load_library, library_notes,
+  jmethodID init_libraries, load_library, library_notes, has_library,
             shutdown_libraries;
+  jclass loaders;
+  jmethodID release_loader, loader_of;
+  jclass string;
 } java;
 
 
@@ -169,8 +172,20 @@ static bool find_java_part(JNIEnv *env)
     !(java.library_notes= env->GetStaticMethodID(java.libraries, "notes",
                                                  "()[Ljava/lang/String;")) ||
     !(module= env->FindClass(UDF "UDFModule")) ||
-    !(java.find= env->GetMethodID(module, "find", "(Ljava/lang/String;)"
+    !(java.find= env->GetMethodID(module, "find", "(Ljava/lang/String;"
+                                  "[Ljava/lang/String;)"
                                   "L" UDF "FunctionDescriptor;")) ||
+    !(java.string= find_class(env, "java/lang/String")) ||
+    !(java.has_library= env->GetStaticMethodID(java.libraries, "has",
+                                               "(Ljava/lang/String;"
+                                               "Ljava/lang/String;)Z")) ||
+    !(java.loaders= find_class(env, LIBRARY "LibraryLoaders")) ||
+    !(java.release_loader= env->GetStaticMethodID(java.loaders, "release",
+                                                  "(Ljava/lang/ClassLoader;)V"))
+    ||
+    !(java.loader_of= env->GetMethodID(env->FindClass(UDF "FunctionDescriptor"),
+                                       "loader",
+                                       "()Ljava/lang/ClassLoader;")) ||
     !(new_module= env->GetMethodID(module, "<init>", "()V")) ||
     !(local= env->NewObject(module, new_module)) ||
     init_java_calls(env, jvm) ||
@@ -298,6 +313,10 @@ static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
       env->ExceptionClear();
       env->DeleteGlobalRef(handle->invoker);
     }
+    jobject loader= env->CallObjectMethod(handle->descriptor, java.loader_of);
+    if (!env->ExceptionCheck())
+      env->CallStaticVoidMethod(java.loaders, java.release_loader, loader);
+    env->ExceptionClear();
     env->DeleteGlobalRef(handle->descriptor);
   }
   delete handle;
@@ -305,18 +324,103 @@ static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 }
 
 
+/*
+  A library of USING which this process has not loaded, as when it was
+  created in another fence process or before a restart, is asked of the
+  server and loaded. Returns true for an error, which is reported, or with
+  an exception.
+*/
+static bool library_loaded(JNIEnv *env, MYSQL_THD thd,
+                           const struct st_mysql_psm_using *lib,
+                           jstring db, jstring name)
+{
+  struct st_mysql_psm_library library;
+  jstring body, failure;
+  std::string message;
+
+  jboolean has= env->CallStaticBooleanMethod(java.libraries,
+                                             java.has_library, db, name);
+  if (env->ExceptionCheck())
+    return true;
+  if (has)
+    return false;
+  switch (psm_library(thd, lib->db, lib->db_length, lib->name,
+                      lib->name_length, &library)) {
+  case 0:
+    break;
+  case 1:
+    my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                    "Java: LIBRARY %.*s.%.*s does not exist", MYF(0),
+                    (int) lib->db_length, lib->db, (int) lib->name_length,
+                    lib->name);
+    return true;
+  default:
+    return true;
+  }
+  if (!(body= new_java_string_utf8(env, library.body, library.body_length)))
+    return true;
+  failure= (jstring) env->CallStaticObjectMethod(java.libraries,
+                                                 java.load_library,
+                                                 (jint) PSM_LIBRARY_OPTIMIZE,
+                                                 db, name,
+                                                 (jboolean) library.external,
+                                                 body);
+  if (env->ExceptionCheck() || !failure)
+    return env->ExceptionCheck();
+  if (get_utf8_text(env, failure, &message))
+    return true;
+  report_error(message.c_str());
+  return true;
+}
+
+
+/*
+  The libraries of USING, in order, as db + "\0" + name, each loaded here.
+  NULL for an error, which is reported, or with an exception.
+*/
+static jobjectArray library_keys(JNIEnv *env, MYSQL_THD thd,
+                                 const struct st_mysql_psm_using *libs,
+                                 int lib_count)
+{
+  jobjectArray keys= env->NewObjectArray(lib_count, java.string, NULL);
+  std::string key;
+
+  for (int i= 0; keys && i < lib_count; i++)
+  {
+    const struct st_mysql_psm_using *lib= libs + i;
+    jstring db= new_java_string_utf8(env, lib->db, lib->db_length);
+    jstring name= db ? new_java_string_utf8(env, lib->name,
+                                            lib->name_length) : NULL;
+    if (!name || library_loaded(env, thd, lib, db, name))
+      return NULL;
+    key.assign(lib->db, lib->db_length);
+    key.push_back('\0');
+    key.append(lib->name, lib->name_length);
+    jstring text= new_java_string_utf8(env, key.data(), key.size());
+    if (!text)
+      return NULL;
+    env->SetObjectArrayElement(keys, i, text);
+    env->DeleteLocalRef(db);
+    env->DeleteLocalRef(name);
+    env->DeleteLocalRef(text);
+  }
+  return keys;
+}
+
+
 static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                          const char *name, size_t name_length,
                          const struct st_mysql_psm_param *params __attribute__((unused)),
                          int param_count __attribute__((unused)),
-                         const struct st_mysql_psm_using *libs __attribute__((unused)),
-                         int lib_count __attribute__((unused)))
+                         const struct st_mysql_psm_using *libs,
+                         int lib_count)
 {
   if (java_start())
     return -1;
   Java_call call(jvm, thd, NULL);
   JNIEnv *env= call.env();
   jstring text;
+  jobjectArray keys;
   jobject descriptor= NULL;
 
   if (!env)
@@ -324,9 +428,19 @@ static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
     report_error("can not attach the thread");
     return -1;
   }
+  if (!(keys= library_keys(env, thd, libs, lib_count)))
+  {
+    if (env->ExceptionCheck())
+    {
+      std::string message= get_exception(env);
+      if (!call.end())
+        report_error(message.c_str());
+    }
+    return -1;
+  }
   /* The name is in utf8mb4, whose functions a plugin can not use */
   if ((text= new_java_string_utf8(env, name, name_length)))
-    descriptor= env->CallObjectMethod(java.module, java.find, text);
+    descriptor= env->CallObjectMethod(java.module, java.find, text, keys);
   if (env->ExceptionCheck() || !descriptor ||
       !(descriptor= env->NewGlobalRef(descriptor)))
   {
