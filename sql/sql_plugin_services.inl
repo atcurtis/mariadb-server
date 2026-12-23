@@ -347,7 +347,8 @@ static struct psm_fence_service_st psm_fence_handler= {
 
 static struct psm_library_service_st psm_library_handler= {
   psm_library,
-  psm_cache_dir
+  psm_cache_dir,
+  psm_library_dir
 };
 
 static struct st_service_ref list_of_services[]=

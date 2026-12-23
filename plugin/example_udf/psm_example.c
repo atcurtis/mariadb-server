@@ -108,6 +108,7 @@ static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_status(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_cache_dir(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_library_dir(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_libraries(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_library_log(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context);
@@ -156,6 +157,7 @@ static const struct
   {"connection", test_connection},
   {"status", test_status},
   {"cache_dir", test_cache_dir},
+  {"library_dir", test_library_dir},
   {"library_log", test_library_log},
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
@@ -899,6 +901,15 @@ static int test_cache_dir(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
                           MYSQL_PSM_CONTEXT context)
 {
   const char *dir= psm_cache_dir();
+  return context->cb->store_string(context, -1, dir, strlen(dir), NULL);
+}
+
+
+/* psm_library_dir(): where the files of EXTERNAL NAME libraries are */
+static int test_library_dir(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                            MYSQL_PSM_CONTEXT context)
+{
+  const char *dir= psm_library_dir();
   return context->cb->store_string(context, -1, dir, strlen(dir), NULL);
 }
 

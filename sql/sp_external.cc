@@ -177,6 +177,11 @@ extern "C" const char *psm_cache_dir(void)
   return opt_psm_cache_dir;
 }
 
+extern "C" const char *psm_library_dir(void)
+{
+  return opt_psm_library_dir;
+}
+
 thread_local const st_mysql_psmlanguage *psm_library_caller= NULL;
 
 

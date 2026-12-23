@@ -251,6 +251,7 @@ static bool hello(Fence *f, const char *option, Reply *reply)
   w.bytes("english", 7);
   w.bytes("", 0);
   w.bytes("/psm_cache", 10);
+  w.bytes("/psm_lib", 8);
   w.u32(option ? 1 : 0);
   if (option)
     w.bytes(option, strlen(option));

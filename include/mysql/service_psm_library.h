@@ -42,6 +42,11 @@
   @return the directory, zero terminated, where each language plugin keeps a
   subdirectory of its own for what it makes of its libraries: the server's
   psm_cache_dir
+
+  psm_library_dir()
+  @return the directory, zero terminated, in which the files that libraries
+  name by EXTERNAL NAME are: the server's psm_library_dir. A language which
+  follows a library file to other files can keep to it as the server does.
 */
 
 #ifdef __cplusplus
@@ -55,6 +60,7 @@ extern struct psm_library_service_st {
                       const char *name, size_t name_length,
                       struct st_mysql_psm_library *library);
   const char *(*cache_dir_func)(void);
+  const char *(*library_dir_func)(void);
 } *psm_library_service;
 
 #ifdef MYSQL_DYNAMIC_PLUGIN
@@ -63,6 +69,7 @@ extern struct psm_library_service_st {
   psm_library_service->library_func(thd, db, db_length, name, name_length, \
                                     library)
 #define psm_cache_dir() psm_library_service->cache_dir_func()
+#define psm_library_dir() psm_library_service->library_dir_func()
 
 #else
 
@@ -70,6 +77,7 @@ int psm_library(MYSQL_THD thd, const char *db, size_t db_length,
                 const char *name, size_t name_length,
                 struct st_mysql_psm_library *library);
 const char *psm_cache_dir(void);
+const char *psm_library_dir(void);
 
 #endif
 

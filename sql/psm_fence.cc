@@ -930,6 +930,7 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
   w.bytes(charsets_dir ? charsets_dir : "",
           charsets_dir ? strlen(charsets_dir) : 0);
   w.bytes(psm_cache_dir(), strlen(psm_cache_dir()));
+  w.bytes(psm_library_dir(), strlen(psm_library_dir()));
   plugin_vars_to_options(thd, p, false, &globals);
   for (const std::string &option : globals)
   {

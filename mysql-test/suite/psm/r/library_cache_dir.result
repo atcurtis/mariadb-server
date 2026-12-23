@@ -10,10 +10,22 @@ same
 SET GLOBAL psm_cache_dir= '/tmp';
 ERROR HY000: Variable 'psm_cache_dir' is a read only variable
 DROP FUNCTION cache_dir;
+CREATE FUNCTION library_dir() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'library_dir';
+SELECT library_dir() = @@psm_library_dir AS same_library_dir;
+same_library_dir
+1
+DROP FUNCTION library_dir;
 CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL
 LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'cache_dir';
 SELECT cache_dir() = @@psm_cache_dir AS same_fenced;
 same_fenced
 1
 DROP FUNCTION cache_dir;
+CREATE FUNCTION library_dir() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'library_dir';
+SELECT library_dir() = @@psm_library_dir AS same_library_dir_fenced;
+same_library_dir_fenced
+1
+DROP FUNCTION library_dir;
 UNINSTALL PLUGIN Deep_Thought;

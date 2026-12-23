@@ -725,11 +725,13 @@ extern struct psm_library_service_st {
                       const char *name, size_t name_length,
                       struct st_mysql_psm_library *library);
   const char *(*cache_dir_func)(void);
+  const char *(*library_dir_func)(void);
 } *psm_library_service;
 int psm_library(THD* thd, const char *db, size_t db_length,
                 const char *name, size_t name_length,
                 struct st_mysql_psm_library *library);
 const char *psm_cache_dir(void);
+const char *psm_library_dir(void);
 }
 typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
 typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
