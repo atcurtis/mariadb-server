@@ -1,0 +1,69 @@
+include/master-slave.inc
+[connection master]
+#
+# Libraries on a replica: its applier loads them, and one which fails
+# to load is stored all the same, with a warning in its error log
+#
+connection slave;
+call mtr.add_suppression("LIBRARY test.l3 was stored, but failed to load");
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+connection master;
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$x$$;
+CREATE LIBRARY l2 LANGUAGE Deep_Thought EXTERNAL NAME 'both.x';
+OPTIMIZE LIBRARY l1;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+OPTIMIZE LOCAL LIBRARY l2;
+Library	Op	Msg_type	Msg_text
+test.l2	optimize	status	OK
+OPTIMIZE NO_WRITE_TO_BINLOG LIBRARY l2;
+Library	Op	Msg_type	Msg_text
+test.l2	optimize	status	OK
+DROP LIBRARY l1;
+SELECT library_log();
+library_log()
+create test.l1 AS x; create test.l2 EXTERNAL PSM_LIBRARY_DIR/both.x; optimize test.l1 AS x; optimize test.l2 EXTERNAL PSM_LIBRARY_DIR/both.x; optimize test.l2 EXTERNAL PSM_LIBRARY_DIR/both.x; drop test.l1
+connection slave;
+# The replica: OPTIMIZE LOCAL stays on the primary
+SELECT library_log();
+library_log()
+create test.l1 AS x; create test.l2 EXTERNAL REPLICA_LIBRARY_DIR/both.x; optimize test.l1 AS x; drop test.l1
+#
+# A file which only the primary has: the replica goes on
+#
+connection master;
+CREATE LIBRARY l3 LANGUAGE Deep_Thought EXTERNAL NAME 'primary.x';
+CREATE LIBRARY l5 LANGUAGE Deep_Thought AS $$y$$;
+SELECT library_log();
+library_log()
+create test.l3 EXTERNAL PSM_LIBRARY_DIR/primary.x; create test.l5 AS y
+include/sync_slave_sql_with_master.inc
+SELECT db, name, type FROM mysql.proc WHERE type = 'LIBRARY' ORDER BY name;
+db	name	type
+test	l2	LIBRARY
+test	l3	LIBRARY
+test	l5	LIBRARY
+SELECT library_log();
+library_log()
+create test.l5 AS y
+FOUND 1 /LIBRARY test.l3 was stored, but failed to load/ in mysqld.2.err
+# Once the file is there, OPTIMIZE LIBRARY on the replica loads it
+OPTIMIZE LOCAL LIBRARY l3;
+Library	Op	Msg_type	Msg_text
+test.l3	optimize	status	OK
+SELECT library_log();
+library_log()
+optimize test.l3 EXTERNAL REPLICA_LIBRARY_DIR/primary.x
+connection master;
+DROP LIBRARY l2;
+DROP LIBRARY l3;
+DROP LIBRARY l5;
+DROP FUNCTION library_log;
+connection slave;
+UNINSTALL PLUGIN Deep_Thought;
+connection master;
+UNINSTALL PLUGIN Deep_Thought;
+include/rpl_end.inc

@@ -4,6 +4,8 @@
 --source include/not_embedded.inc
 --source include/not_fenced.inc
 --source include/have_deep_thought.inc
+# Reading library_log() empties it: a statement runs once
+--disable_ps2_protocol
 
 CREATE DATABASE lg;
 CREATE FUNCTION lg.library_log() RETURNS TEXT NO SQL

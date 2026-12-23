@@ -3069,6 +3069,10 @@ sp_head::set_chistics(const st_sp_chistics &chistics)
     m_chistics.language.str= strmake_root(mem_root,
                                           m_chistics.language.str,
                                           m_chistics.language.length);
+  if (m_chistics.libraries.length)
+    m_chistics.libraries.str= strmake_root(mem_root,
+                                           m_chistics.libraries.str,
+                                           m_chistics.libraries.length);
 }
 
 

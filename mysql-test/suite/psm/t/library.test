@@ -4,6 +4,8 @@
 # load_library calls, which library_log() returns and empties.
 --source include/not_embedded.inc
 --source suite/psm/include/have_deep_thought.inc
+# Reading library_log() empties it: a statement runs once
+--disable_ps2_protocol
 --replace_regex /\.dll/.so/
 eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
 

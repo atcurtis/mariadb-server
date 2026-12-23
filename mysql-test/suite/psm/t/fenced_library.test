@@ -5,6 +5,8 @@
 --source include/not_embedded.inc
 --source include/have_psm_fence.inc
 --source include/have_deep_thought.inc
+# Reading library_log() empties it: a statement runs once
+--disable_ps2_protocol
 --replace_regex /\.dll/.so/
 eval INSTALL PLUGIN Deep_Fenced SONAME '$PSM_EXAMPLE_SO';
 
