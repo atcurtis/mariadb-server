@@ -1,0 +1,105 @@
+#
+# Libraries in JavaScript: a module after AS, or a module file by EXTERNAL
+# NAME with the files it imports, checked and laid out by the plugin under
+# psm_cache_dir
+#
+--source include/have_psmjavascript_plugin.inc
+
+let $libdir= $MYSQLTEST_VARDIR/psm_lib;
+perl;
+  use File::Path qw(make_path rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib/js");
+  make_path("$ENV{MYSQLTEST_VARDIR}/psm_lib/js/util");
+EOF
+--write_file $libdir/js/main.js
+import { twice } from './util/u.js';
+export const four = twice(2);
+EOF
+--write_file $libdir/js/util/u.js
+export function twice(x) { return 2 * x; }
+EOF
+
+--echo #
+--echo # AS: the module, checked without running it
+--echo #
+CREATE LIBRARY m1 LANGUAGE JavaScript AS $$export const x = 1;$$;
+let $library= m1;
+--source suite/psm/include/js_library_tree.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY m2 LANGUAGE JavaScript AS $$export const = ;$$;
+let $library= m2;
+--source suite/psm/include/js_library_tree.inc
+--echo # Its code does not run at CREATE
+CREATE LIBRARY m3 LANGUAGE JavaScript AS $$throw new Error('ran');$$;
+--echo # Another library it imports needn't exist yet
+CREATE LIBRARY m4 LANGUAGE JavaScript AS $$import { y } from 'later'; export const z = y;$$;
+--echo # A module of AS has no file to import from
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY m5 LANGUAGE JavaScript AS $$import { y } from './y.js';$$;
+
+--echo #
+--echo # EXTERNAL NAME: the file and those it imports
+--echo #
+CREATE LIBRARY f1 LANGUAGE JavaScript EXTERNAL NAME 'js/main.js';
+let $library= f1;
+--source suite/psm/include/js_library_tree.inc
+--echo # A file it imports is missing
+--move_file $libdir/js/util/u.js $libdir/js/util/u.away
+OPTIMIZE LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+--move_file $libdir/js/util/u.away $libdir/js/util/u.js
+OPTIMIZE LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+
+--echo #
+--echo # Copies no library names: OPTIMIZE LIBRARY and the server's start
+--echo # remove them, unless a process which is alive holds them
+--echo #
+let $stray_copies= $MYSQLTEST_VARDIR/tmp/js_library_strays.pl;
+--write_file $stray_copies
+# make <name> <pid>: a copy of test.<name> with a lock of pid; pid 0 is
+# a process which is gone, and pid 1 is always alive; list: the copies of
+# those names
+my ($what, $name, $pid)= @ARGV;
+my $c= "$ENV{LIBRARY_CACHE}/quickjs/cache";
+if ($what eq 'make') {
+  if ($pid == 0) {
+    $pid= fork();
+    exit 0 if !$pid;
+    waitpid($pid, 0);
+  }
+  my $d= "$c/test.$name.20000101-000000.000000000";
+  mkdir($d) or die "mkdir $d: $!";
+  open(my $f, '>', "$d/lock.$pid") or die; close($f);
+} else {
+  opendir(my $d, $c) or die;
+  my @found= sort grep { /^test\.(gone|held)\./ } readdir($d);
+  print "strays: ", (@found ? join(' ', @found) : 'none'), "\n";
+}
+EOF
+--exec perl $stray_copies make gone 0
+--exec perl $stray_copies make held 1
+--exec perl $stray_copies list
+OPTIMIZE LIBRARY m1;
+--exec perl $stray_copies list
+--exec perl $stray_copies make gone 0
+--source include/restart_mysqld.inc
+--exec perl $stray_copies list
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{LIBRARY_CACHE}/quickjs/cache/test.held.20000101-000000.000000000");
+EOF
+--remove_file $stray_copies
+
+--echo #
+--echo # DROP: the copy goes
+--echo #
+DROP LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+DROP LIBRARY m1;
+DROP LIBRARY m3;
+DROP LIBRARY m4;
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib/js");
+EOF

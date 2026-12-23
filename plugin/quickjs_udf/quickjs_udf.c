@@ -397,6 +397,12 @@ static size_t stack_size(MYSQL_THD thd)
 }
 
 
+size_t js_stack_size(MYSQL_THD thd)
+{
+  return stack_size(thd);
+}
+
+
 /*
   Around compile() and execute(). The outermost one sets the limits: the
   thread can be another than at the last statement, and the variables can
@@ -817,6 +823,7 @@ static int js_plugin_init(void *arg __attribute__((unused)))
   int error= -1;
 
   js_sql_init();
+  js_store_init();
   rt= JS_NewRuntime();
   ctx= rt ? JS_NewContext(rt) : NULL;
   if (!ctx)
@@ -863,6 +870,7 @@ end:
 
 static int js_plugin_deinit(void *arg __attribute__((unused)))
 {
+  js_store_deinit();
   free(prelude_bytecode);
   prelude_bytecode= NULL;
   prelude_size= 0;
@@ -877,7 +885,7 @@ static struct st_mysql_psmlanguage js_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,
   js_find,
   js_compile,
-  NULL,
+  js_load_library,
   js_release,
   js_execute,
   js_close_session,

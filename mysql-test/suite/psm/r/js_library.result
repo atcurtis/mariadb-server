@@ -1,0 +1,49 @@
+#
+# AS: the module, checked without running it
+#
+CREATE LIBRARY m1 LANGUAGE JavaScript AS $$export const x = 1;$$;
+m1: main index.js; index.js (new); copies 1
+CREATE LIBRARY m2 LANGUAGE JavaScript AS $$export const = ;$$;
+ERROR HY000: JavaScript: SyntaxError: variable name expected at line 1
+m2: no copy; copies 0
+# Its code does not run at CREATE
+CREATE LIBRARY m3 LANGUAGE JavaScript AS $$throw new Error('ran');$$;
+# Another library it imports needn't exist yet
+CREATE LIBRARY m4 LANGUAGE JavaScript AS $$import { y } from 'later'; export const z = y;$$;
+# A module of AS has no file to import from
+CREATE LIBRARY m5 LANGUAGE JavaScript AS $$import { y } from './y.js';$$;
+ERROR HY000: JavaScript: ReferenceError: cannot import ./y.js: a library after AS has no files
+#
+# EXTERNAL NAME: the file and those it imports
+#
+CREATE LIBRARY f1 LANGUAGE JavaScript EXTERNAL NAME 'js/main.js';
+f1: main main.js; main.js util/u.js (new); copies 1
+# A file it imports is missing
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	Error	JavaScript: ReferenceError: cannot import ./util/u.js: No such file or directory
+test.f1	optimize	status	Operation failed
+f1: main main.js; main.js util/u.js (same); copies 1
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+f1: main main.js; main.js util/u.js (same); copies 1
+#
+# Copies no library names: OPTIMIZE LIBRARY and the server's start
+# remove them, unless a process which is alive holds them
+#
+strays: test.gone.20000101-000000.000000000 test.held.20000101-000000.000000000
+OPTIMIZE LIBRARY m1;
+Library	Op	Msg_type	Msg_text
+test.m1	optimize	status	OK
+strays: test.held.20000101-000000.000000000
+# restart
+strays: test.held.20000101-000000.000000000
+#
+# DROP: the copy goes
+#
+DROP LIBRARY f1;
+f1: no copy; copies 0
+DROP LIBRARY m1;
+DROP LIBRARY m3;
+DROP LIBRARY m4;
