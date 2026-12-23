@@ -1,0 +1,118 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+CREATE DATABASE db2;
+CREATE LIBRARY a LANGUAGE Deep_Thought AS $$A$$;
+CREATE LIBRARY b LANGUAGE Deep_Thought AS $$B$$;
+CREATE LIBRARY db2.c LANGUAGE Deep_Thought AS $$C$$;
+#
+# The language gets them in the order of USING
+#
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (a, b AS bb, db2.c) EXTERNAL NAME 'libraries';
+SELECT f();
+f()
+a=test.a:AS:A, bb=test.b:AS:B, c=db2.c:AS:C
+SHOW CREATE FUNCTION f;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+f	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `f`() RETURNS text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `Deep_Thought`
+    USING (`test`.`a` AS `a`, `test`.`b` AS `bb`, `db2`.`c` AS `c`)
+    NO SQL
+EXTERNAL NAME 'libraries'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SELECT libraries FROM mysql.proc WHERE db = 'test' AND name = 'f';
+libraries
+`test`.`a` AS `a`
+`test`.`b` AS `bb`
+`db2`.`c` AS `c`
+CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (b, a) AS $$libraries$$;
+SELECT g();
+g()
+b=test.b:AS:B, a=test.a:AS:A
+SHOW CREATE FUNCTION g;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+g	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `g`() RETURNS text CHARSET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci
+    LANGUAGE `Deep_Thought`
+    USING (`test`.`b` AS `b`, `test`.`a` AS `a`)
+    NO SQL
+AS $$libraries$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# A name without a database is in the routine's
+CREATE FUNCTION db2.h() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (c, test.a) EXTERNAL NAME 'libraries';
+SELECT db2.h();
+db2.h()
+c=db2.c:AS:C, a=test.a:AS:A
+DROP FUNCTION db2.h;
+# A procedure too
+CREATE PROCEDURE p() LANGUAGE Deep_Thought USING (a)
+EXTERNAL NAME 'answer';
+SHOW CREATE PROCEDURE p;
+Procedure	sql_mode	Create Procedure	character_set_client	collation_connection	Database Collation
+p	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` PROCEDURE `p`()
+    LANGUAGE `Deep_Thought`
+    USING (`test`.`a` AS `a`)
+EXTERNAL NAME 'answer'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP PROCEDURE p;
+#
+# Refused at CREATE
+#
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (nosuch) EXTERNAL NAME 'libraries';
+ERROR 42000: LIBRARY test.nosuch does not exist
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (f) EXTERNAL NAME 'libraries';
+ERROR 42000: LIBRARY test.f does not exist
+CREATE FUNCTION h() RETURNS INT NO SQL USING (a) RETURN 1;
+ERROR HY000: Incorrect usage of USING and LANGUAGE SQL
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Session
+USING (a) EXTERNAL NAME 'answer';
+ERROR HY000: LANGUAGE Deep_Session does not support libraries
+#
+# A library dropped since: the language finds it missing
+#
+DROP LIBRARY b;
+SELECT f();
+f()
+a=test.a:AS:A, bb=test.b:missing, c=db2.c:AS:C
+#
+# psm_library() for a library a routine doesn't name
+#
+CREATE FUNCTION fl() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+EXTERNAL NAME 'library:test.a';
+SELECT fl();
+fl()
+test.a:AS:A
+CREATE FUNCTION fl_invoker() RETURNS TEXT NO SQL SQL SECURITY INVOKER
+LANGUAGE Deep_Thought EXTERNAL NAME 'library:test.a';
+CREATE FUNCTION fl_definer() RETURNS TEXT NO SQL SQL SECURITY DEFINER
+LANGUAGE Deep_Thought EXTERNAL NAME 'library:test.a';
+CREATE USER u@localhost;
+GRANT EXECUTE ON FUNCTION test.fl_invoker TO u@localhost;
+GRANT EXECUTE ON FUNCTION test.fl_definer TO u@localhost;
+GRANT CREATE ROUTINE ON test.* TO u@localhost;
+# An external routine needs SUPER, see check_external_routine_access()
+GRANT SUPER ON *.* TO u@localhost;
+connect  u, localhost, u,, test;
+# The invoker may not use a
+SELECT fl_invoker();
+ERROR 42000: execute command denied to user 'u'@'localhost' for routine 'test.a'
+# The definer may
+SELECT fl_definer();
+fl_definer()
+test.a:AS:A
+# Nor may u name it in USING
+CREATE FUNCTION u_f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (a) EXTERNAL NAME 'libraries';
+ERROR 42000: execute command denied to user 'u'@'localhost' for routine 'test.a'
+disconnect u;
+connection default;
+DROP USER u@localhost;
+DROP FUNCTION fl;
+DROP FUNCTION fl_invoker;
+DROP FUNCTION fl_definer;
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP LIBRARY a;
+DROP DATABASE db2;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

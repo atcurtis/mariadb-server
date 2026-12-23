@@ -744,6 +744,11 @@ bool st_sp_chistics::read_from_mysql_proc_row(THD *thd, TABLE *table)
   set_language(str);
   result_sets= 0;
   fence= SP_FENCE_DEFAULT;
+  libraries= null_clex_str;
+  if (proc_table_has_libraries(table) &&
+      table->field[MYSQL_PROC_FIELD_LIBRARIES]->
+        val_str_nopad(thd->mem_root, &libraries))
+    return true;
 
   return false;
 }
@@ -1487,7 +1492,8 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
     my_error(ER_SP_STORE_FAILED, MYF(0), type_str(), sp->m_name.str);
     goto done;
   }
-  else if (type() == SP_TYPE_LIBRARY && !proc_table_has_libraries(table))
+  else if ((type() == SP_TYPE_LIBRARY || sp->chistics().libraries.length) &&
+           !proc_table_has_libraries(table))
   {
     push_warning(thd, Sql_condition::WARN_LEVEL_WARN, ER_UNKNOWN_ERROR,
                  "mysql.proc does not support libraries. "
@@ -1678,6 +1684,11 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
         table->field[MYSQL_PROC_FIELD_PATH]->
           store(sql_path, system_charset_info);
     }
+
+    if (sp->chistics().libraries.length)
+      store_failed= store_failed ||
+        table->field[MYSQL_PROC_FIELD_LIBRARIES]->
+          store(sp->chistics().libraries, system_charset_info);
 
     if (type() == SP_TYPE_FUNCTION &&
         !trust_function_creators && mysql_bin_log.is_open())
@@ -3435,6 +3446,7 @@ Sp_handler::show_create_sp(THD *thd, String *buf,
     buf->append(STRING_WITH_LEN("    LANGUAGE "));
     append_identifier(thd, buf, &chistics.language);
     buf->append('\n');
+    psm_show_using(buf, chistics.libraries);
   }
   switch (chistics.daccess) {
   case SP_NO_SQL:

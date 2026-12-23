@@ -52,6 +52,10 @@ SHOW WARNINGS;
 Level	Code	Message
 Warning	1105	mysql.proc does not support libraries. Please use mariadb-upgrade to fix this
 Error	1607	Cannot create stored routine `l1`. Check warnings
+# nor USING, as no library can be there
+CREATE FUNCTION test.u1() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (l1) EXTERNAL NAME 'libraries';
+ERROR 42000: LIBRARY test.l1 does not exist
 # Upgrade
 SELECT COLUMN_NAME, COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
 FROM INFORMATION_SCHEMA.COLUMNS

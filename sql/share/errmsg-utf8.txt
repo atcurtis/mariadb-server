@@ -12396,3 +12396,5 @@ ER_SP_EXTERNAL_NO_LIBRARIES
         eng "LANGUAGE %s does not support libraries"
 ER_SP_LIBRARY_NOT_FOUND
         eng "Library file '%-.192s' not found in psm_library_dir"
+ER_SP_LIBRARY_OTHER_LANGUAGE
+        eng "LIBRARY %s is of LANGUAGE %s"

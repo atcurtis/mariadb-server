@@ -177,14 +177,7 @@ extern "C" const char *psm_cache_dir(void)
   return opt_psm_cache_dir;
 }
 
-extern "C" int psm_library(MYSQL_THD thd, const char *db, size_t db_length,
-                           const char *name, size_t name_length,
-                           struct st_mysql_psm_library *library)
-{
-  my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "LIBRARY",
-           ErrConvString(name, name_length, &my_charset_utf8mb4_bin).ptr());
-  return 1;
-}
+thread_local const st_mysql_psmlanguage *psm_library_caller= NULL;
 
 
 /*
@@ -375,8 +368,12 @@ static bool psm_compile(THD *thd, Psm_language *language,
                         sp_head *sp, const st_mysql_psm_param *params,
                         int count)
 {
+  st_mysql_psm_using *libs;
+  int lib_count= psm_using_list(thd, sp->chistics().libraries, &libs);
+  if (lib_count < 0)
+    return true;
   if (!language->compile(thd, handle, code.str, code.length, params, count,
-                         NULL, 0))
+                         libs, lib_count))
     return false;
   /* A KILL can be why it failed: then its error, as for execute() */
   if (!thd->is_error() && !thd->check_killed())
@@ -399,15 +396,15 @@ static bool psm_compile(THD *thd, Psm_language *language,
 
 /*
   The key of a handle: the code or EXTERNAL NAME, then the mode, name and
-  type of each parameter, a zero byte after each part. On the statement's
-  MEM_ROOT.
+  type of each parameter, a zero byte after each part, then the libraries
+  of USING. On the statement's MEM_ROOT.
 */
 
 static bool psm_signature(THD *thd, const LEX_CSTRING &code,
                           const st_mysql_psm_param *params, int count,
-                          LEX_CSTRING *to)
+                          const LEX_CSTRING &libraries, LEX_CSTRING *to)
 {
-  size_t length= code.length + 1;
+  size_t length= code.length + 1 + libraries.length;
   char *key;
   for (int i= 0; i < count; i++)
     length+= params[i].name_length + params[i].type_length + 3;
@@ -428,6 +425,8 @@ static bool psm_signature(THD *thd, const LEX_CSTRING &code,
     key+= params[i].type_length;
     *key++= 0;
   }
+  if (libraries.length)
+    memcpy(key, libraries.str, libraries.length);
   return false;
 }
 
@@ -623,31 +622,45 @@ static bool psm_library_failed(THD *thd, const LEX_CSTRING &db,
   gives the new definition, OPTIMIZE the stored one.
 */
 
+/*
+  What a language gets of a library: path is where the full path of its
+  EXTERNAL NAME is put, FN_REFLEN long
+*/
+
+static bool psm_library_of(const sp_head *sp, st_mysql_psm_library *library,
+                           char *path)
+{
+  const sp_instr_external *instr= external_instr(sp);
+  DBUG_ASSERT(instr);
+  library->db= sp->m_db.str;
+  library->db_length= sp->m_db.length;
+  library->name= sp->m_name.str;
+  library->name_length= sp->m_name.length;
+  library->external= instr && !instr->m_inline;
+  library->body= instr ? instr->m_name.str : "";
+  library->body_length= instr ? instr->m_name.length : 0;
+  if (library->external)
+  {
+    if (psm_library_file(instr->m_name, path))
+      return true;
+    library->body= path;
+    library->body_length= strlen(path);
+  }
+  return false;
+}
+
+
 bool psm_load_library(THD *thd, enum enum_psm_library_op op,
                       const sp_head *sp)
 {
   const st_sp_chistics &chistics= sp->chistics();
-  const sp_instr_external *instr= external_instr(sp);
   st_mysql_psm_library library;
   char path[FN_REFLEN];
   plugin_ref plugin;
   bool fenced;
 
-  DBUG_ASSERT(instr);
-  library.db= sp->m_db.str;
-  library.db_length= sp->m_db.length;
-  library.name= sp->m_name.str;
-  library.name_length= sp->m_name.length;
-  library.external= instr && !instr->m_inline;
-  library.body= instr ? instr->m_name.str : "";
-  library.body_length= instr ? instr->m_name.length : 0;
-  if (library.external)
-  {
-    if (psm_library_file(instr->m_name, path))
-      return psm_library_failed(thd, sp->m_db, sp->m_name);
-    library.body= path;
-    library.body_length= strlen(path);
-  }
+  if (psm_library_of(sp, &library, path))
+    return psm_library_failed(thd, sp->m_db, sp->m_name);
 
   if (!(plugin= lock_language(thd, &chistics.language)) ||
       psm_is_fenced(chistics, plugin, &fenced))
@@ -666,6 +679,201 @@ bool psm_load_library(THD *thd, enum enum_psm_library_op op,
     my_error(ER_CANT_INITIALIZE_UDF, MYF(0), sp->m_name.str,
              "the library does not load");
   return psm_library_failed(thd, sp->m_db, sp->m_name);
+}
+
+
+/*
+  The libraries of USING are kept in mysql.proc.libraries one on each line,
+  in order, as `db`.`name` AS `alias`, with a backquote in a name doubled.
+*/
+
+static bool append_quoted(String *to, const LEX_CSTRING &name)
+{
+  if (to->append('`'))
+    return true;
+  for (size_t i= 0; i < name.length; i++)
+    if ((name.str[i] == '`' && to->append('`')) || to->append(name.str[i]))
+      return true;
+  return to->append('`');
+}
+
+
+bool psm_append_using(String *to, const LEX_CSTRING &db,
+                      const LEX_CSTRING &name, const LEX_CSTRING &alias)
+{
+  return append_quoted(to, db) || to->append('.') ||
+         append_quoted(to, name) || to->append(STRING_WITH_LEN(" AS ")) ||
+         append_quoted(to, alias);
+}
+
+
+/* A name in backquotes at p, into to; NULL if there is none */
+
+static const char *read_quoted(THD *thd, const char *p, const char *end,
+                               const char **to, size_t *to_length)
+{
+  char *name, *n;
+  if (p >= end || *p++ != '`' || !(name= n= (char *) thd->alloc(end - p + 1)))
+    return NULL;
+  for (; p < end; p++)
+  {
+    if (*p == '`' && (p + 1 == end || p[1] != '`'))
+    {
+      *n= 0;
+      *to= name;
+      *to_length= n - name;
+      return p + 1;
+    }
+    *n++= *p;
+    if (*p == '`')
+      p++;
+  }
+  return NULL;
+}
+
+
+/*
+  USING as find() and compile() get it, on the statement's MEM_ROOT.
+  Returns the count, -1 after an error.
+*/
+
+int psm_using_list(THD *thd, const LEX_CSTRING &libraries,
+                   st_mysql_psm_using **list)
+{
+  const char *p= libraries.str, *end= p + libraries.length;
+  int count= 0;
+  *list= NULL;
+  if (!libraries.length)
+    return 0;
+  /* An entry is at least ``.`` AS `` long */
+  if (!(*list= (st_mysql_psm_using *)
+        thd->alloc(sizeof(**list) * (libraries.length / 11 + 1))))
+    return -1;
+  while (p < end)
+  {
+    st_mysql_psm_using *entry= *list + count++;
+    if (!(p= read_quoted(thd, p, end, &entry->db, &entry->db_length)) ||
+        p >= end || *p++ != '.' ||
+        !(p= read_quoted(thd, p, end, &entry->name, &entry->name_length)) ||
+        end - p < 4 || memcmp(p, " AS ", 4) ||
+        !(p= read_quoted(thd, p + 4, end, &entry->alias,
+                         &entry->alias_length)) ||
+        (p < end && *p++ != '\n'))
+    {
+      my_error(ER_SP_PROC_TABLE_CORRUPT, MYF(0), "libraries", 0);
+      return -1;
+    }
+  }
+  return count;
+}
+
+
+/* USING (...) of SHOW CREATE: the lines of libraries joined by ", " */
+
+bool psm_show_using(String *buf, const LEX_CSTRING &libraries)
+{
+  bool quoted= false;
+  if (!libraries.length)
+    return false;
+  if (buf->append(STRING_WITH_LEN("    USING (")))
+    return true;
+  for (size_t i= 0; i < libraries.length; i++)
+  {
+    char c= libraries.str[i];
+    if (c == '`')
+      quoted= !quoted;
+    if (c == '\n' && !quoted ? buf->append(STRING_WITH_LEN(", "))
+                             : buf->append(c))
+      return true;
+  }
+  return buf->append(STRING_WITH_LEN(")\n"));
+}
+
+
+/*
+  A library, which the session must be allowed to execute, and which is of
+  the language desc (when it is not NULL). NULL if it doesn't exist, with
+  no error set; or after an error.
+*/
+
+static sp_head *psm_find_library(THD *thd, const LEX_CSTRING &db,
+                                 const LEX_CSTRING &name,
+                                 const st_mysql_psmlanguage *desc)
+{
+  Database_qualified_name qname(Lex_ident_db(db), name);
+  sp_head *sp;
+  plugin_ref plugin;
+  if (check_routine_access(thd, EXECUTE_ACL, &db, &name, &sp_handler_library,
+                           false) ||
+      !(sp= sp_handler_library.sp_find_routine(thd, &qname, false)))
+    return NULL;
+  if (desc)
+  {
+    if (!(plugin= lock_language(thd, &sp->chistics().language)))
+      return NULL;
+    if ((const st_mysql_psmlanguage *) plugin_decl(plugin)->info != desc)
+    {
+      my_error(ER_SP_LIBRARY_OTHER_LANGUAGE, MYF(0),
+               ErrConvDQName(&qname).ptr(), sp->chistics().language.str);
+      return NULL;
+    }
+  }
+  return sp;
+}
+
+
+/*
+  At CREATE of a routine with USING: its language has libraries, and each
+  library exists, is of that language, and may be used by the creator
+*/
+
+static bool psm_check_using(THD *thd, const sp_head *sp, plugin_ref plugin)
+{
+  const st_mysql_psmlanguage *desc=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  st_mysql_psm_using *list;
+  int count;
+  if (!desc->load_library)
+  {
+    my_error(ER_SP_EXTERNAL_NO_LIBRARIES, MYF(0),
+             sp->chistics().language.str);
+    return true;
+  }
+  if ((count= psm_using_list(thd, sp->chistics().libraries, &list)) < 0)
+    return true;
+  for (int i= 0; i < count; i++)
+  {
+    LEX_CSTRING db= { list[i].db, list[i].db_length };
+    LEX_CSTRING name= { list[i].name, list[i].name_length };
+    if (!psm_find_library(thd, db, name, desc))
+    {
+      Database_qualified_name qname(Lex_ident_db(db), name);
+      if (!thd->is_error())
+        my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "LIBRARY",
+                 ErrConvDQName(&qname).ptr());
+      return true;
+    }
+  }
+  return false;
+}
+
+
+extern "C" int psm_library(MYSQL_THD thd, const char *db, size_t db_length,
+                           const char *name, size_t name_length,
+                           struct st_mysql_psm_library *library)
+{
+  LEX_CSTRING db_name, library_name;
+  char *path;
+  sp_head *sp;
+  if (!(db_name.str= thd->strmake(db, db_length)) ||
+      !(library_name.str= thd->strmake(name, name_length)) ||
+      !(path= (char *) thd->alloc(FN_REFLEN)))
+    return -1;
+  db_name.length= db_length;
+  library_name.length= name_length;
+  if (!(sp= psm_find_library(thd, db_name, library_name, psm_library_caller)))
+    return thd->is_error() ? -1 : 1;
+  return psm_library_of(sp, library, path) ? -1 : 0;
 }
 
 
@@ -821,6 +1029,11 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
 
   if (!chistics.is_external())
   {
+    if (chistics.libraries.length)
+    {
+      my_error(ER_WRONG_USAGE, MYF(0), "USING", "LANGUAGE SQL");
+      return true;
+    }
     /* Not in the parser: information_schema uses a body of its own */
     if (!sp->is_table_function())
       return false;
@@ -837,7 +1050,8 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
     return true;
   Psm_language_in_process language(plugin);
   bool fenced;
-  if (psm_is_fenced(chistics, plugin, &fenced))
+  if (psm_is_fenced(chistics, plugin, &fenced) ||
+      (chistics.libraries.length && psm_check_using(thd, sp, plugin)))
     return true;
   const sp_instr_external *instr= external_instr(sp);
   if (!instr || !instr->m_inline)
@@ -1693,11 +1907,15 @@ static bool psm_find_again(THD *thd, Psm_routine *routine,
       return true;
     owner->impl= impl;
     owner->handle= NULL;
+    st_mysql_psm_using *libs;
+    int lib_count;
     if (owner->is_inline ?
         psm_compile(thd, owner->impl, &owner->handle, code, sp, params,
                     count) :
-        owner->impl->find(thd, &owner->handle, code.str, code.length,
-                          params, count, NULL, 0))
+        ((lib_count= psm_using_list(thd, sp->chistics().libraries,
+                                    &libs)) < 0 ||
+         owner->impl->find(thd, &owner->handle, code.str, code.length,
+                           params, count, libs, lib_count)))
       return true;
     owner->serial= psm_fence_serial(owner->impl);
   }
@@ -1770,7 +1988,8 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
 
   /* The statement's MEM_ROOT can be that of a call, which ends earlier */
   if (!(params= psm_routine_params(thd, sp, &count)) ||
-      psm_signature(thd, code, params, count, &signature) ||
+      psm_signature(thd, code, params, count, sp->chistics().libraries,
+                    &signature) ||
       !my_multi_malloc(PSI_INSTRUMENT_ME, MYF(MY_WME | MY_THREAD_SPECIFIC),
                        &routine, sizeof(*routine),
                        &language_copy, language.length + 1,
@@ -1825,12 +2044,17 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
         break;
       }
     }
+    st_mysql_psm_using *libs;
+    int lib_count;
     if (!routine->owner &&
         (is_inline ? psm_compile(thd, routine->impl,
                                  &routine->handle, code, sp, params, count)
-                   : routine->impl->find(thd, &routine->handle,
-                                             code.str, code.length,
-                                             params, count, NULL, 0)))
+                   : ((lib_count= psm_using_list(thd,
+                                                 sp->chistics().libraries,
+                                                 &libs)) < 0 ||
+                      routine->impl->find(thd, &routine->handle,
+                                          code.str, code.length,
+                                          params, count, libs, lib_count))))
       goto err_unlock;
     if (!routine->owner)
       routine->serial= routine->fenced ? psm_fence_serial(routine->impl) : 0;

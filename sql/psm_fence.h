@@ -57,6 +57,24 @@ public:
 };
 
 
+/*
+  The language whose find(), compile() or load_library() runs in this
+  thread, for psm_library(), which refuses a library of another language
+*/
+
+extern thread_local const st_mysql_psmlanguage *psm_library_caller;
+
+class Psm_library_caller
+{
+  const st_mysql_psmlanguage *m_saved;
+public:
+  explicit Psm_library_caller(const st_mysql_psmlanguage *descriptor)
+   :m_saved(psm_library_caller)
+  { psm_library_caller= descriptor; }
+  ~Psm_library_caller() { psm_library_caller= m_saved; }
+};
+
+
 /* The plugin in the server */
 
 class Psm_language_in_process : public Psm_language
@@ -71,6 +89,7 @@ public:
            size_t name_length, const st_mysql_psm_param *params,
            int count, const st_mysql_psm_using *libs, int lib_count) override
   {
+    Psm_library_caller caller(m_descriptor);
     return m_descriptor->find(thd, handle, name, name_length, params, count,
                               libs, lib_count);
   }
@@ -79,6 +98,7 @@ public:
               int count, const st_mysql_psm_using *libs,
               int lib_count) override
   {
+    Psm_library_caller caller(m_descriptor);
     return m_descriptor->compile(thd, handle, body, body_length, params,
                                  count, libs, lib_count);
   }
@@ -87,7 +107,10 @@ public:
   { return m_descriptor->load_library; }
   int load_library(THD *thd, enum_psm_library_op op,
                    const st_mysql_psm_library *library) override
-  { return m_descriptor->load_library(thd, op, library); }
+  {
+    Psm_library_caller caller(m_descriptor);
+    return m_descriptor->load_library(thd, op, library);
+  }
   int release(THD *thd, MYSQL_PSM_ROUTINE handle) override
   { return m_descriptor->release(thd, handle); }
   int execute(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context) override

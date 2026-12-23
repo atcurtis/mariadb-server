@@ -1373,7 +1373,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
         DECIMAL_NUM FLOAT_NUM NUM LONG_NUM DOLLAR_QUOTED_TEXT
         HEX_NUM HEX_STRING
         LEX_HOSTNAME ULONGLONG_NUM field_ident select_alias ident_or_text
-        TEXT_STRING_sys TEXT_STRING_literal
+        TEXT_STRING_sys TEXT_STRING_literal opt_sp_using_alias
         key_cache_name
         sp_opt_label BIN_NUM TEXT_STRING_filesystem
         opt_constraint constraint opt_ident
@@ -1904,6 +1904,7 @@ rule:
         sp_c_chistics sp_a_chistics sp_chistic sp_c_chistic xa
         sp_external_body sp_body_standalone
         sp_library_body opt_sp_library_comment optimize_library_list
+        sp_using_list sp_using
         opt_field_or_var_spec fields_or_vars opt_load_data_set_spec
         view_list_opt view_list view_select
         trigger_tail event_tail
@@ -3385,6 +3386,31 @@ sp_c_chistic:
           }
         | DYNAMIC_RESULT_SETS_SYM ulong_num
           { Lex->sp_chistics.result_sets= (uint) MY_MIN($2, UINT_MAX32); }
+        | USING '(' sp_using_list ')' { }
+        ;
+
+/* The libraries of an external routine, see LEX::sp_add_using() */
+sp_using_list:
+          sp_using
+        | sp_using_list ',' sp_using
+        ;
+
+sp_using:
+          ident opt_sp_using_alias
+          {
+            if (unlikely(Lex->sp_add_using(thd, NULL, $1, $2)))
+              MYSQL_YYABORT;
+          }
+        | ident '.' ident opt_sp_using_alias
+          {
+            if (unlikely(Lex->sp_add_using(thd, &$1, $3, $4)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+opt_sp_using_alias:
+          _empty     { $$= null_clex_str; }
+        | AS ident   { $$= $2; }
         ;
 
 /*

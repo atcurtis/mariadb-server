@@ -41,6 +41,10 @@ DROP FUNCTION test.answer2;
 --error ER_CANT_CREATE_SROUTINE
 CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS $$x$$;
 SHOW WARNINGS;
+--echo # nor USING, as no library can be there
+--error ER_SP_DOES_NOT_EXIST
+CREATE FUNCTION test.u1() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (l1) EXTERNAL NAME 'libraries';
 
 --echo # Upgrade
 --exec $MYSQL_UPGRADE --upgrade-system-tables --force --silent > $MYSQLTEST_VARDIR/tmp/upgrade.log 2>&1

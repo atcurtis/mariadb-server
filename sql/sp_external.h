@@ -107,6 +107,11 @@ bool psm_load_library(THD *thd, enum enum_psm_library_op op,
 void psm_drop_library(THD *thd, const LEX_CSTRING &db,
                       const LEX_CSTRING &name, const LEX_CSTRING &language);
 bool sp_external_block_check(THD *thd, sp_head *sp);
+bool psm_append_using(String *to, const LEX_CSTRING &db,
+                      const LEX_CSTRING &name, const LEX_CSTRING &alias);
+int psm_using_list(THD *thd, const LEX_CSTRING &libraries,
+                   st_mysql_psm_using **list);
+bool psm_show_using(String *buf, const LEX_CSTRING &libraries);
 
 /*
   OPTIMIZE [LOCAL | NO_WRITE_TO_BINLOG] LIBRARY name [, name ...]: each

@@ -58,6 +58,8 @@ struct st_mysql_psmroutine
   char *signature;
   int name_count;
   int runs;                     /* of the handle, for code which says "runs" */
+  /* What psm_library() said, for "libraries" and "library:", see below */
+  char *libraries;
 };
 
 static char *ultimate_answer;
@@ -106,6 +108,7 @@ static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_status(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_cache_dir(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_libraries(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_library_log(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -243,17 +246,109 @@ static char *make_signature(const struct st_mysql_psm_param *params,
 }
 
 
-static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
+/*
+  What psm_library() says of a library, appended to to (size room):
+  "db.name:AS:<code>", "db.name:EXTERNAL:<path>" or "db.name:missing".
+  Returns the length added, -1 after an error of psm_library().
+*/
+static int describe_library(MYSQL_THD thd, const char *db, size_t db_length,
+                            const char *name, size_t name_length,
+                            char *to, size_t room)
+{
+  struct st_mysql_psm_library library;
+  int rc= psm_library(thd, db, db_length, name, name_length, &library);
+  int length;
+  if (rc < 0)
+    return -1;
+  if (rc)
+    length= snprintf(to, room, "%.*s.%.*s:missing", (int) db_length, db,
+                     (int) name_length, name);
+  else
+    length= snprintf(to, room, "%.*s.%.*s:%s:%.*s", (int) db_length, db,
+                     (int) name_length, name,
+                     library.external ? "EXTERNAL" : "AS",
+                     (int) library.body_length, library.body);
+  return length < 0 ? 0 : MY_MIN(length, (int) room - 1);
+}
+
+
+/*
+  For "libraries": each library of USING, in order, as "alias=" and what
+  describe_library() says, joined by ", ". For "library:db.name": what it
+  says of that one, which needn't be in USING. NULL after an error.
+*/
+static char *describe_libraries(MYSQL_THD thd, const char *what,
+                                size_t what_length,
+                                const struct st_mysql_psm_using *libs,
+                                int lib_count)
+{
+  size_t room= 4096, length= 0;
+  char *text= malloc(room);
+  int i, added;
+  if (!text)
+    return NULL;
+  *text= 0;
+  if (what_length > 8 && !memcmp(what, "library:", 8))
+  {
+    const char *db= what + 8, *dot;
+    if (!(dot= memchr(db, '.', what_length - 8)) ||
+        describe_library(thd, db, dot - db, dot + 1,
+                         what + what_length - dot - 1, text, room) < 0)
+      goto err;
+    return text;
+  }
+  for (i= 0; i < lib_count; i++)
+  {
+    added= snprintf(text + length, room - length, "%s%.*s=",
+                    i ? ", " : "", (int) libs[i].alias_length, libs[i].alias);
+    if (added > 0)
+      length+= MY_MIN((size_t) added, room - length - 1);
+    if ((added= describe_library(thd, libs[i].db, libs[i].db_length,
+                                 libs[i].name, libs[i].name_length,
+                                 text + length, room - length)) < 0)
+      goto err;
+    length+= added;
+  }
+  return text;
+err:
+  free(text);
+  return NULL;
+}
+
+
+static int is_libraries(const char *name, size_t name_length)
+{
+  return (name_length == 9 && !memcmp(name, "libraries", 9)) ||
+         (name_length > 8 && !memcmp(name, "library:", 8));
+}
+
+
+static int simple_psm_find(MYSQL_THD thd,
                            MYSQL_PSM_ROUTINE *handle,
                            const char *name, size_t name_length,
                            const struct st_mysql_psm_param *params,
                            int param_count,
-                           const struct st_mysql_psm_using *libs __attribute__((unused)),
-                           int lib_count __attribute__((unused)))
+                           const struct st_mysql_psm_using *libs,
+                           int lib_count)
 {
   dispatch_ptr dispatch= NULL;
   size_t i;
   number_of_finds++;
+
+  if (is_libraries(name, name_length))
+  {
+    if (!(*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
+      return -1;
+    (*handle)->dispatch= test_libraries;
+    if (!((*handle)->libraries= describe_libraries(thd, name, name_length,
+                                                   libs, lib_count)))
+    {
+      free(*handle);
+      *handle= NULL;
+      return -1;
+    }
+    return 0;
+  }
 
   for (i= 0; i < array_elements(routines); i++)
   {
@@ -327,6 +422,7 @@ static int simple_psm_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
   free(handle->names);
   free(handle->returns);
   free(handle->signature);
+  free(handle->libraries);
   free(handle);
   return 0;
 }
@@ -344,8 +440,8 @@ static int simple_psm_compile(MYSQL_THD thd,
                               const char *body, size_t body_length,
                               const struct st_mysql_psm_param *params,
                               int param_count,
-                              const struct st_mysql_psm_using *libs __attribute__((unused)),
-                              int lib_count __attribute__((unused)))
+                              const struct st_mysql_psm_using *libs,
+                              int lib_count)
 {
   MYSQL_PSM_ROUTINE routine;
   size_t names_length= 0;
@@ -375,6 +471,14 @@ static int simple_psm_compile(MYSQL_THD thd,
   if (!(routine= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(*routine))))
     return -1;
   routine->dispatch= test_inline;
+  /* Code which is "libraries" is as EXTERNAL NAME 'libraries' */
+  if (is_libraries(body, body_length))
+  {
+    routine->dispatch= test_libraries;
+    if (!(routine->libraries= describe_libraries(thd, body, body_length,
+                                                 libs, lib_count)))
+      goto err;
+  }
   for (i= 0; i < param_count; i++)
     names_length+= params[i].name_length + 1;
   if (!(routine->code= malloc(body_length + 1)) ||
@@ -796,6 +900,13 @@ static int test_cache_dir(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 {
   const char *dir= psm_cache_dir();
   return context->cb->store_string(context, -1, dir, strlen(dir), NULL);
+}
+
+
+static int test_libraries(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
+{
+  return context->cb->store_string(context, -1, handle->libraries,
+                                   strlen(handle->libraries), NULL);
 }
 
 

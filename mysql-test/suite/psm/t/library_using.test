@@ -1,0 +1,97 @@
+#
+# USING names the libraries of a routine, which its language gets at
+# find() and compile() and asks the server about with psm_library()
+#
+--source include/not_embedded.inc
+--source include/not_fenced.inc
+--source include/have_deep_thought.inc
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+
+CREATE DATABASE db2;
+CREATE LIBRARY a LANGUAGE Deep_Thought AS $$A$$;
+CREATE LIBRARY b LANGUAGE Deep_Thought AS $$B$$;
+CREATE LIBRARY db2.c LANGUAGE Deep_Thought AS $$C$$;
+
+--echo #
+--echo # The language gets them in the order of USING
+--echo #
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (a, b AS bb, db2.c) EXTERNAL NAME 'libraries';
+SELECT f();
+SHOW CREATE FUNCTION f;
+SELECT libraries FROM mysql.proc WHERE db = 'test' AND name = 'f';
+CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (b, a) AS $$libraries$$;
+SELECT g();
+SHOW CREATE FUNCTION g;
+--echo # A name without a database is in the routine's
+CREATE FUNCTION db2.h() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (c, test.a) EXTERNAL NAME 'libraries';
+SELECT db2.h();
+DROP FUNCTION db2.h;
+--echo # A procedure too
+CREATE PROCEDURE p() LANGUAGE Deep_Thought USING (a)
+  EXTERNAL NAME 'answer';
+SHOW CREATE PROCEDURE p;
+DROP PROCEDURE p;
+
+--echo #
+--echo # Refused at CREATE
+--echo #
+--error ER_SP_DOES_NOT_EXIST
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (nosuch) EXTERNAL NAME 'libraries';
+--error ER_SP_DOES_NOT_EXIST
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (f) EXTERNAL NAME 'libraries';
+--error ER_WRONG_USAGE
+CREATE FUNCTION h() RETURNS INT NO SQL USING (a) RETURN 1;
+--error ER_SP_EXTERNAL_NO_LIBRARIES
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Session
+  USING (a) EXTERNAL NAME 'answer';
+
+--echo #
+--echo # A library dropped since: the language finds it missing
+--echo #
+DROP LIBRARY b;
+SELECT f();
+
+--echo #
+--echo # psm_library() for a library a routine doesn't name
+--echo #
+CREATE FUNCTION fl() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  EXTERNAL NAME 'library:test.a';
+SELECT fl();
+CREATE FUNCTION fl_invoker() RETURNS TEXT NO SQL SQL SECURITY INVOKER
+  LANGUAGE Deep_Thought EXTERNAL NAME 'library:test.a';
+CREATE FUNCTION fl_definer() RETURNS TEXT NO SQL SQL SECURITY DEFINER
+  LANGUAGE Deep_Thought EXTERNAL NAME 'library:test.a';
+CREATE USER u@localhost;
+GRANT EXECUTE ON FUNCTION test.fl_invoker TO u@localhost;
+GRANT EXECUTE ON FUNCTION test.fl_definer TO u@localhost;
+GRANT CREATE ROUTINE ON test.* TO u@localhost;
+--echo # An external routine needs SUPER, see check_external_routine_access()
+GRANT SUPER ON *.* TO u@localhost;
+connect (u, localhost, u,, test);
+--echo # The invoker may not use a
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT fl_invoker();
+--echo # The definer may
+SELECT fl_definer();
+--echo # Nor may u name it in USING
+--error ER_PROCACCESS_DENIED_ERROR
+CREATE FUNCTION u_f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (a) EXTERNAL NAME 'libraries';
+disconnect u;
+connection default;
+
+DROP USER u@localhost;
+DROP FUNCTION fl;
+DROP FUNCTION fl_invoker;
+DROP FUNCTION fl_definer;
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP LIBRARY a;
+DROP DATABASE db2;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

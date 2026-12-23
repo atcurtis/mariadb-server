@@ -32,8 +32,10 @@
   @param db      the database of the library, utf8mb4
   @param name    the name of the library, utf8mb4
   @param library filled in; what it points to lasts until the statement ends
-  @return 0 for success; 1 if the library doesn't exist, is of another
-  language or may not be used, with the error set in the session
+  @return 0 for success; 1 if the library doesn't exist, with no error set,
+  which the language can report as it sees fit; -1 if it is of another
+  language or may not be used, or after another error, with the error set
+  in the session
 
   psm_cache_dir()
   @return the directory, zero terminated, where each language plugin keeps a
