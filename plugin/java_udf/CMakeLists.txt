@@ -56,6 +56,7 @@ ADD_DEFINITIONS(
   -DDEFAULT_JAVA_LIBRARY="${JAVA_JVM_LIBRARY}")
 
 MYSQL_ADD_PLUGIN(psm_java java_udf.cc java_call.cc jnicallback.cc native_jvm.cc
+  jdbc_natives.cc
   LINK_LIBRARIES ${CMAKE_DL_LIBS}
   MODULE_ONLY MODULE_OUTPUT_NAME "psm_java" COMPONENT java-psm)
 
@@ -69,10 +70,12 @@ IF(CMAKE_SYSTEM_NAME MATCHES "Linux|FreeBSD|SunOS")
                LINK_FLAGS " -Wl,-z,nodelete")
 ENDIF()
 
-FILE(GLOB PSMJAVA_UDF_SOURCES com/mysql/udf/*.java com/mysql/udf/util/*.java)
+FILE(GLOB PSMJAVA_UDF_SOURCES com/mysql/udf/*.java com/mysql/udf/util/*.java
+     org/mariadb/psm/jdbc/*.java)
 FILE(GLOB PSMJAVA_EXAMPLE_SOURCES org/example/mysql/udf/*.java)
 
-ADD_JAR(java_udf ${PSMJAVA_UDF_SOURCES})
+# The service file registers jdbc:default:connection's driver for DriverManager
+ADD_JAR(java_udf ${PSMJAVA_UDF_SOURCES} META-INF/services/java.sql.Driver)
 ADD_JAR(java_udf_example SOURCES ${PSMJAVA_EXAMPLE_SOURCES}
         INCLUDE_JARS java_udf)
 FILE(GLOB PSMJAVA_TEST_SOURCES
@@ -87,12 +90,14 @@ IF(WITH_UNIT_TESTS)
   FIND_JAR(PSMJAVA_HAMCREST_JAR NAMES hamcrest-core hamcrest-all hamcrest)
   MARK_AS_ADVANCED(PSMJAVA_JUNIT_JAR PSMJAVA_HAMCREST_JAR)
   IF(PSMJAVA_JUNIT_JAR AND PSMJAVA_HAMCREST_JAR)
-    FILE(GLOB_RECURSE PSMJAVA_UNIT_SOURCES com/mysql/udf/test/*.java)
+    FILE(GLOB_RECURSE PSMJAVA_UNIT_SOURCES com/mysql/udf/test/*.java
+         org/mariadb/psm/jdbc/test/*.java)
     ADD_JAR(java_udf_unit SOURCES ${PSMJAVA_UNIT_SOURCES}
             INCLUDE_JARS java_udf java_udf_example ${PSMJAVA_JUNIT_JAR})
     ADD_DEPENDENCIES(psm_java java_udf_unit)
     FILE(GLOB_RECURSE PSMJAVA_UNIT_CLASSES
-         RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} com/mysql/udf/test/*Test.java)
+         RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} com/mysql/udf/test/*Test.java
+         org/mariadb/psm/jdbc/test/*Test.java)
     STRING(REPLACE ".java" "" PSMJAVA_UNIT_CLASSES "${PSMJAVA_UNIT_CLASSES}")
     STRING(REPLACE "/" "." PSMJAVA_UNIT_CLASSES "${PSMJAVA_UNIT_CLASSES}")
     SET(PSMJAVA_UNIT_PATH java_udf.jar java_udf_example.jar java_udf_unit.jar
@@ -105,22 +110,41 @@ IF(WITH_UNIT_TESTS)
   ENDIF()
 ENDIF()
 
+# MariaDB Connector/J as the distribution packages it, for jdbc:default:connection
+FIND_JAR(PSMJAVA_CONNECTORJ_JAR NAMES mariadb-java-client)
+MARK_AS_ADVANCED(PSMJAVA_CONNECTORJ_JAR)
+IF(PSMJAVA_CONNECTORJ_JAR)
+  SET(PSMJAVA_CONNECTORJ_PATH ":${PSMJAVA_CONNECTORJ_JAR}")
+ELSE()
+  SET(PSMJAVA_CONNECTORJ_PATH "")
+ENDIF()
+
 CONFIGURE_FILE(jvm_options.cnf.in jvm_options.cnf @ONLY)
 
 # For the tests, where the jars were built and where they are installed
 SET(PSMJAVA_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR})
 SET(PSMJAVA_TEST_JAR_DIR ${CMAKE_CURRENT_BINARY_DIR})
 CONFIGURE_FILE(jvm_options_test.cnf.in jvm_options_test.cnf @ONLY)
+# The same without Connector/J, for the test of its absence
+SET(PSMJAVA_CONNECTORJ_SAVED "${PSMJAVA_CONNECTORJ_PATH}")
+SET(PSMJAVA_CONNECTORJ_PATH "")
+CONFIGURE_FILE(jvm_options_test.cnf.in jvm_options_test_no_connectorj.cnf @ONLY)
+SET(PSMJAVA_CONNECTORJ_PATH "${PSMJAVA_CONNECTORJ_SAVED}")
 IF(INSTALL_MYSQLTESTDIR)
   SET(PSMJAVA_JAR_DIR ${PSMJAVA_DIR})
   SET(PSMJAVA_TEST_JAR_DIR
       ${CMAKE_INSTALL_PREFIX}/${INSTALL_MYSQLTESTDIR}/suite/psm/java)
   CONFIGURE_FILE(jvm_options_test.cnf.in
                  install/jvm_options_test.cnf @ONLY)
+  SET(PSMJAVA_CONNECTORJ_PATH "")
+  CONFIGURE_FILE(jvm_options_test.cnf.in
+                 install/jvm_options_test_no_connectorj.cnf @ONLY)
+  SET(PSMJAVA_CONNECTORJ_PATH "${PSMJAVA_CONNECTORJ_SAVED}")
   GET_TARGET_PROPERTY(PSMJAVA_EXAMPLE_JAR java_udf_example JAR_FILE)
   GET_TARGET_PROPERTY(PSMJAVA_TEST_JAR java_udf_test JAR_FILE)
   INSTALL(FILES ${PSMJAVA_EXAMPLE_JAR} ${PSMJAVA_TEST_JAR}
                 ${CMAKE_CURRENT_BINARY_DIR}/install/jvm_options_test.cnf
+                ${CMAKE_CURRENT_BINARY_DIR}/install/jvm_options_test_no_connectorj.cnf
           DESTINATION ${INSTALL_MYSQLTESTDIR}/suite/psm/java COMPONENT Test)
 ENDIF()
 

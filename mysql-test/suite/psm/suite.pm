@@ -17,6 +17,14 @@ $ENV{PSMJAVA_PLUGIN_OPT} = '--plugin-maturity=experimental';
 ($ENV{PSMJAVA_PLUGIN_DIR}) = grep { -e "$_/jvm_options_test.cnf" }
   "$::bindir/plugin/java_udf", "$::glob_mysql_test_dir/suite/psm/java";
 
+# MariaDB Connector/J, if the test options of the Java language have it
+$ENV{PSMJAVA_CONNECTORJ} = '';
+if ($ENV{PSMJAVA_PLUGIN_DIR} &&
+    open(my $options, '<', "$ENV{PSMJAVA_PLUGIN_DIR}/jvm_options_test.cnf")) {
+  $ENV{PSMJAVA_CONNECTORJ} = 1 if grep { /mariadb-java-client/ } <$options>;
+  close($options);
+}
+
 # The JavaScript language, on QuickJS
 $ENV{PSMJS_PLUGIN} = $ENV{PSM_QUICKJS_SO} || '';
 $ENV{PSMJS_PLUGIN_OPT} = '--plugin-maturity=experimental';

@@ -26,6 +26,7 @@
 #include "native_jvm.h"
 #include "java_call.h"
 #include "jnicallback.h"
+#include "jdbc_natives.h"
 
 #define UDF "com/mysql/udf/"
 
@@ -132,6 +133,7 @@ static bool find_java_part(JNIEnv *env)
     !(new_module= env->GetMethodID(module, "<init>", "()V")) ||
     !(local= env->NewObject(module, new_module)) ||
     init_java_calls(env, jvm) ||
+    jdbc_register_natives(env) ||
     !(java.module= env->NewGlobalRef(local));
 }
 
@@ -309,12 +311,6 @@ static bool call_routine(JNIEnv *env, MYSQL_PSM_ROUTINE handle,
 static int java_udf_execute(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context)
 {
-  if (!context->no_sql)
-  {
-    report_error("the routine must be declared NO SQL");
-    return 1;
-  }
-
   Java_call call(jvm, context->thd, context);
   JNIEnv *env= call.env();
   if (!env)
@@ -322,7 +318,12 @@ static int java_udf_execute(MYSQL_PSM_ROUTINE handle,
     report_error("can not attach the thread");
     return 1;
   }
-  bool error= call_routine(env, handle, &call);
+  bool error;
+  {
+    /* Its SQL, through jdbc:default:connection, is on this thread */
+    Jdbc_routine_scope routine(&call);
+    error= call_routine(env, handle, &call);
+  }
   std::string message;
   /* The text comes from the routine, so it must be possible to stop that */
   if (error && !call.failed)

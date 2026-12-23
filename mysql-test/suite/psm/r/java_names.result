@@ -134,9 +134,3 @@ f1(1)	f0()	f1(2)
 instance 11	static	instance 12
 DROP FUNCTION f0;
 DROP FUNCTION f1;
-# SQL from Java is not possible
-CREATE FUNCTION f1(a INT) RETURNS TEXT
-LANGUAGE Java EXTERNAL NAME 'PsmNames.over';
-SELECT f1(1);
-ERROR HY000: Java: the routine must be declared NO SQL
-DROP FUNCTION f1;

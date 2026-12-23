@@ -1,0 +1,5 @@
+CREATE FUNCTION j_same() RETURNS TEXT READS SQL DATA
+LANGUAGE Java EXTERNAL NAME 'PsmJdbc.same';
+SELECT j_same();
+ERROR HY000: Java: java.sql.SQLException: MariaDB Connector/J (org.mariadb.jdbc.Driver) is not on the class path
+DROP FUNCTION j_same;
