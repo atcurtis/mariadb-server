@@ -1,0 +1,57 @@
+#
+# Java libraries in fence processes: each loads what it doesn't have from
+# the server's definition, and all share the copies under psm_cache_dir
+#
+--source include/have_psmjava_plugin.inc
+--source suite/psm/include/have_psm_fence.inc
+--source include/count_sessions.inc
+--source suite/psm/include/java_library_files.inc
+call mtr.add_suppression("The fence process [0-9]+ of Java did not end");
+
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= 'Java';
+CREATE FUNCTION j_pid(a INT) RETURNS BIGINT NO SQL
+  LANGUAGE Java EXTERNAL NAME 'PsmTest.pid';
+
+--echo # The load runs in this session's fence process
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+let $library= la;
+--source suite/psm/include/java_library_tree.inc
+CREATE FUNCTION fa() RETURNS TEXT NO SQL LANGUAGE Java USING (la)
+  EXTERNAL NAME 'PsmLibA.answer';
+SELECT fa();
+let $pid1= `SELECT j_pid(0)`;
+
+--echo # Another connection, another fence process
+connect (con2, localhost, root,,);
+SELECT fa();
+let $pid2= `SELECT j_pid(0)`;
+--disable_query_log
+eval SELECT $pid1 <> $pid2 AS other_process;
+--enable_query_log
+
+--echo # A load in the first: the second's next call has the new jar
+connection default;
+--remove_file $libdir/psm_lib_a.jar
+--copy_file $libdir/psm_lib_c.jar $libdir/psm_lib_a.jar
+OPTIMIZE LIBRARY la;
+--echo # Both processes' class loaders hold the old copy, so it stays
+--source suite/psm/include/java_library_tree.inc
+connection con2;
+SELECT fa();
+disconnect con2;
+connection default;
+--echo # It goes when the last of them takes the new one
+SELECT fa();
+--source suite/psm/include/java_library_tree.inc
+
+DROP FUNCTION fa;
+DROP FUNCTION j_pid;
+DROP LIBRARY la;
+SET GLOBAL psm_fenced= @fenced;
+--source include/wait_until_count_sessions.inc
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/permitted");
+EOF
