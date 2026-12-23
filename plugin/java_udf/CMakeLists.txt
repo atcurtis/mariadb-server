@@ -71,7 +71,7 @@ IF(CMAKE_SYSTEM_NAME MATCHES "Linux|FreeBSD|SunOS")
 ENDIF()
 
 FILE(GLOB PSMJAVA_UDF_SOURCES com/mysql/udf/*.java com/mysql/udf/util/*.java
-     org/mariadb/psm/jdbc/*.java)
+     org/mariadb/psm/jdbc/*.java org/mariadb/psm/library/*.java)
 FILE(GLOB PSMJAVA_EXAMPLE_SOURCES org/example/mysql/udf/*.java)
 
 # The service file registers jdbc:default:connection's driver for DriverManager
@@ -91,13 +91,14 @@ IF(WITH_UNIT_TESTS)
   MARK_AS_ADVANCED(PSMJAVA_JUNIT_JAR PSMJAVA_HAMCREST_JAR)
   IF(PSMJAVA_JUNIT_JAR AND PSMJAVA_HAMCREST_JAR)
     FILE(GLOB_RECURSE PSMJAVA_UNIT_SOURCES com/mysql/udf/test/*.java
-         org/mariadb/psm/jdbc/test/*.java)
+         org/mariadb/psm/jdbc/test/*.java org/mariadb/psm/library/test/*.java)
     ADD_JAR(java_udf_unit SOURCES ${PSMJAVA_UNIT_SOURCES}
             INCLUDE_JARS java_udf java_udf_example ${PSMJAVA_JUNIT_JAR})
     ADD_DEPENDENCIES(psm_java java_udf_unit)
     FILE(GLOB_RECURSE PSMJAVA_UNIT_CLASSES
          RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} com/mysql/udf/test/*Test.java
-         org/mariadb/psm/jdbc/test/*Test.java)
+         org/mariadb/psm/jdbc/test/*Test.java
+         org/mariadb/psm/library/test/*Test.java)
     STRING(REPLACE ".java" "" PSMJAVA_UNIT_CLASSES "${PSMJAVA_UNIT_CLASSES}")
     STRING(REPLACE "/" "." PSMJAVA_UNIT_CLASSES "${PSMJAVA_UNIT_CLASSES}")
     SET(PSMJAVA_UNIT_PATH java_udf.jar java_udf_example.jar java_udf_unit.jar
