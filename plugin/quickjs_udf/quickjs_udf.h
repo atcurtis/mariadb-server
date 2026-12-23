@@ -44,6 +44,13 @@ struct js_session
     for it is not reported again, and the call fails
   */
   int server_error;
+  /*
+    Calls of compile() which are running: only then may a library be asked
+    of the server, with psm_library()
+  */
+  int compiling;
+  /* The copies of libraries it holds until its outermost call returns */
+  struct js_holds *holds;
 };
 
 /*
@@ -154,6 +161,8 @@ size_t js_stack_size(MYSQL_THD thd);
 /* load_library() of the descriptor */
 int js_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
                     const struct st_mysql_psm_library *library);
+/* The module loader of a session's runtime, for libraries */
+void js_library_loader(JSRuntime *rt, struct js_session *session);
 
 /* js_store.c */
 
@@ -181,6 +190,13 @@ int js_store_install(const char *key, const struct js_file *files, int count,
                      const char *main);
 /* The library <key> is no more */
 void js_store_drop(const char *key);
+/*
+  The directory of the copy of the library <key> which the session holds,
+  until js_store_release(): 0, 1 when there is none, -1 with errno set
+*/
+int js_store_hold(struct js_session *session, const char *key, char *dir,
+                  size_t size);
+void js_store_release(struct js_session *session);
 /* Removes the copies no library names and no process uses */
 void js_store_scan(void);
 /* At the plugin's init, in the server only, and deinit */

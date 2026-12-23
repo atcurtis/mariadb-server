@@ -67,6 +67,18 @@ struct js_use
 static struct js_use *uses;
 static pthread_mutex_t uses_mutex= PTHREAD_MUTEX_INITIALIZER;
 
+/* The copies a session holds until its outermost call returns */
+struct js_holds
+{
+  int count, allocated;
+  struct js_hold
+  {
+    char key[JS_KEY_LENGTH];
+    char copy[COPY_LENGTH];
+  } *hold;
+};
+
+
 /* <psm_cache_dir>/quickjs/<sub>[/<name>[/<file>]]; non-zero if too long */
 static int path_of(char *to, size_t size, const char *sub, const char *name,
                    const char *file)
@@ -287,6 +299,44 @@ static void make_zombie(const char *copy)
 }
 
 
+/* A use of a copy by this process, with its lock file for the first */
+static int use_copy(const char *copy)
+{
+  struct js_use *use;
+  int error= 0;
+
+  pthread_mutex_lock(&uses_mutex);
+  if ((use= use_of(copy)))
+    use->count++;
+  else if (!(use= (struct js_use *) calloc(1, sizeof(*use))))
+    error= ENOMEM;
+  else
+  {
+    char name[32], path[JS_PATH_LENGTH];
+    int fd;
+    snprintf(name, sizeof(name), "lock.%ld", (long) getpid());
+    if (path_of(path, sizeof(path), "cache", copy, name))
+      error= ENAMETOOLONG;
+    else if ((fd= open(path, O_CREAT | O_WRONLY, 0600)) < 0)
+      error= errno;
+    else
+      close(fd);
+    if (error)
+      free(use);
+    else
+    {
+      strcpy(use->copy, copy);
+      use->count= 1;
+      use->next= uses;
+      uses= use;
+    }
+  }
+  pthread_mutex_unlock(&uses_mutex);
+  errno= error;
+  return error != 0;
+}
+
+
 /* The end of a use; the last removes the lock, and a zombie may go then */
 static void unuse_copy(const char *copy)
 {
@@ -314,6 +364,76 @@ static void unuse_copy(const char *copy)
   free(use);
   if (has_zombie(copy))
     try_delete(copy);
+}
+
+
+int js_store_hold(struct js_session *session, const char *key, char *dir,
+                  size_t size)
+{
+  struct js_holds *holds= session->holds;
+  char copy[COPY_LENGTH];
+  int i, tries;
+
+  for (i= 0; holds && i < holds->count; i++)
+    if (!strcmp(holds->hold[i].key, key))
+      return path_of(dir, size, "cache", holds->hold[i].copy, NULL) ? -1 : 0;
+
+  if (!holds)
+  {
+    if (!(holds= (struct js_holds *) calloc(1, sizeof(*holds))))
+      return -1;
+    session->holds= holds;
+  }
+  if (holds->count == holds->allocated)
+  {
+    int allocated= holds->allocated ? 2 * holds->allocated : 4;
+    struct js_hold *hold= (struct js_hold *)
+      realloc(holds->hold, allocated * sizeof(*hold));
+    if (!hold)
+      return -1;
+    holds->hold= hold;
+    holds->allocated= allocated;
+  }
+
+  /* A copy which became a zombie meanwhile: the link names a newer one */
+  for (tries= 0; tries < 8; tries++)
+  {
+    int found= resolve(key, copy);
+    if (found)
+      return found;
+    if (use_copy(copy))
+    {
+      if (errno == ENOENT)
+        continue;
+      return -1;
+    }
+    if (has_zombie(copy))
+    {
+      unuse_copy(copy);
+      continue;
+    }
+    strcpy(holds->hold[holds->count].key, key);
+    strcpy(holds->hold[holds->count].copy, copy);
+    holds->count++;
+    return path_of(dir, size, "cache", copy, NULL) ? -1 : 0;
+  }
+  errno= EAGAIN;
+  return -1;
+}
+
+
+void js_store_release(struct js_session *session)
+{
+  struct js_holds *holds= session->holds;
+  int i;
+
+  if (!holds)
+    return;
+  for (i= 0; i < holds->count; i++)
+    unuse_copy(holds->hold[i].copy);
+  free(holds->hold);
+  free(holds);
+  session->holds= NULL;
 }
 
 

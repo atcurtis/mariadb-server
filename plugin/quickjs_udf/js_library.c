@@ -430,3 +430,386 @@ int js_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
   return failed;
 }
 
+
+/*
+  The modules of a session's runtime. A library is library:<db>/<name> and
+  a file of it library:<db>/<name>/<path>, with the names encoded as in the
+  trees, so that a name holds no '/'. A bare specifier is a library of the
+  importing one's database, db.name one of that database; from a routine's
+  own code, which has no database here, only db.name. ./ and ../ are files
+  of the importing library's tree, which must stay in it.
+*/
+
+#define LIBRARY_PREFIX "library:"
+#define LIBRARY_PREFIX_LENGTH (sizeof(LIBRARY_PREFIX) - 1)
+
+
+static void put_utf8(char *to, size_t *pos, unsigned long c)
+{
+  if (c < 0x80)
+    to[(*pos)++]= (char) c;
+  else if (c < 0x800)
+  {
+    to[(*pos)++]= (char) (0xc0 | (c >> 6));
+    to[(*pos)++]= (char) (0x80 | (c & 0x3f));
+  }
+  else if (c < 0x10000)
+  {
+    to[(*pos)++]= (char) (0xe0 | (c >> 12));
+    to[(*pos)++]= (char) (0x80 | ((c >> 6) & 0x3f));
+    to[(*pos)++]= (char) (0x80 | (c & 0x3f));
+  }
+  else
+  {
+    to[(*pos)++]= (char) (0xf0 | (c >> 18));
+    to[(*pos)++]= (char) (0x80 | ((c >> 12) & 0x3f));
+    to[(*pos)++]= (char) (0x80 | ((c >> 6) & 0x3f));
+    to[(*pos)++]= (char) (0x80 | (c & 0x3f));
+  }
+}
+
+
+/* encode() back into to, which has length + 1 bytes or more */
+static size_t decode(const char *name, size_t length, char *to)
+{
+  size_t pos= 0, i= 0;
+  unsigned long high= 0;
+
+  while (i < length)
+  {
+    unsigned long c= (unsigned char) name[i];
+    char hex[5];
+    if (c == '@' && i + 5 <= length)
+    {
+      memcpy(hex, name + i + 1, 4);
+      hex[4]= 0;
+      c= strtoul(hex, NULL, 16);
+      i+= 5;
+      if (c >= 0xd800 && c < 0xdc00)
+      {
+        high= c;
+        continue;
+      }
+      if (high && c >= 0xdc00 && c < 0xe000)
+        c= 0x10000 + ((high - 0xd800) << 10) + (c - 0xdc00);
+      high= 0;
+    }
+    else
+      i++;
+    put_utf8(to, &pos, c);
+  }
+  to[pos]= 0;
+  return pos;
+}
+
+
+/* Whether a name is as encode() makes it, so it is one segment of a path */
+static int is_encoded(const char *name, size_t length)
+{
+  size_t i;
+  for (i= 0; i < length; i++)
+  {
+    if (name[i] == '@')
+    {
+      size_t j;
+      for (j= 1; j <= 4; j++)
+        if (i + j >= length || !isxdigit((unsigned char) name[i + j]))
+          return 0;
+      i+= 4;
+    }
+    else if (!isalnum((unsigned char) name[i]) && name[i] != '_')
+      return 0;
+  }
+  return length > 0;
+}
+
+
+/*
+  Splits library:<db>/<name>[/<path>]: the lengths of the encoded db and
+  name, and the path, NULL for the library's own module. Non-zero if name
+  is not one of a library: a routine's code can name a module so, and
+  only names encode() makes stay in the plugin's directory.
+*/
+static int split_name(const char *name, size_t *db_length,
+                      size_t *name_length, const char **path)
+{
+  const char *db, *slash, *end;
+
+  if (strncmp(name, LIBRARY_PREFIX, LIBRARY_PREFIX_LENGTH))
+    return 1;
+  db= name + LIBRARY_PREFIX_LENGTH;
+  if (!(slash= strchr(db, '/')) || slash == db)
+    return 1;
+  *db_length= (size_t) (slash - db);
+  end= strchr(slash + 1, '/');
+  *name_length= end ? (size_t) (end - slash - 1) : strlen(slash + 1);
+  *path= end ? end + 1 : NULL;
+  return !is_encoded(db, *db_length) || !is_encoded(slash + 1, *name_length);
+}
+
+
+/*
+  The directory of the library's copy, from encoded names, which the
+  session holds until its outermost call returns: 0, 1 when the library
+  has no copy, -1 with errno set
+*/
+static int tree_dir(struct js_session *session, const char *edb,
+                    size_t edb_length, const char *ename, size_t ename_length,
+                    char *path, size_t size)
+{
+  char key[JS_KEY_LENGTH];
+
+  if (edb_length + 1 + ename_length >= sizeof(key))
+    return 1;
+  memcpy(key, edb, edb_length);
+  key[edb_length]= '.';
+  memcpy(key + edb_length + 1, ename, ename_length);
+  key[edb_length + 1 + ename_length]= 0;
+  return js_store_hold(session, key, path, size);
+}
+
+
+/* The name of the module of the copy in dir, from its file main */
+static int main_of(const char *dir, char *main, size_t size)
+{
+  char path[PATH_LENGTH];
+  char *text;
+  size_t length;
+
+  if (snprintf(path, sizeof(path), "%s/main", dir) >= (int) sizeof(path) ||
+      !(text= js_read_file(path, &length)))
+    return 1;
+  if (length >= size)
+  {
+    free(text);
+    return 1;
+  }
+  memcpy(main, text, length + 1);
+  free(text);
+  return 0;
+}
+
+
+static char *session_normalize(JSContext *ctx, const char *base,
+                               const char *spec, void *opaque)
+{
+  struct js_session *session= (struct js_session *) opaque;
+  char edb[NAME_LEN * 5 + 1], ename[NAME_LEN * 5 + 1];
+  char path[PATH_LENGTH], dir[PATH_LENGTH], real[PATH_LENGTH],
+       real_dir[PATH_LENGTH], main[PATH_LENGTH];
+  size_t db_length, name_length, real_length;
+  const char *file, *dot, *slash, *s;
+  int is_library= !split_name(base, &db_length, &name_length, &file);
+
+  if (!strncmp(spec, "./", 2) || !strncmp(spec, "../", 3))
+  {
+    const char *name= base + LIBRARY_PREFIX_LENGTH + db_length + 1;
+    if (!is_library ||
+        tree_dir(session, base + LIBRARY_PREFIX_LENGTH, db_length, name,
+                 name_length, dir, sizeof(dir)) ||
+        main_of(dir, main, sizeof(main)) ||
+        strlen(dir) + sizeof("/files") > sizeof(dir))
+    {
+      JS_ThrowReferenceError(ctx, "cannot import %s", spec);
+      return NULL;
+    }
+    strcat(dir, "/files");
+    if (!file)
+      file= main;
+    slash= strrchr(file, '/');
+    if (snprintf(path, sizeof(path), "%s/%.*s%s", dir,
+                 slash ? (int) (slash - file + 1) : 0, file, spec) >=
+        (int) sizeof(path) || real_path(path, real, sizeof(real)) ||
+        real_path(dir, real_dir, sizeof(real_dir)))
+    {
+      JS_ThrowReferenceError(ctx, "cannot import %s: %s", spec,
+                             strerror(errno));
+      return NULL;
+    }
+    real_length= strlen(real_dir);
+    if (strncmp(real, real_dir, real_length) || real[real_length] != '/')
+    {
+      JS_ThrowReferenceError(ctx, "cannot import %s: it is outside the "
+                             "library", spec);
+      return NULL;
+    }
+    /* The library's own module is one, by whichever name it is imported */
+    if (!strcmp(real + real_length + 1, main))
+      snprintf(path, sizeof(path), LIBRARY_PREFIX "%.*s",
+               (int) (db_length + 1 + name_length),
+               base + LIBRARY_PREFIX_LENGTH);
+    else
+      snprintf(path, sizeof(path), LIBRARY_PREFIX "%.*s/%s",
+               (int) (db_length + 1 + name_length),
+               base + LIBRARY_PREFIX_LENGTH, real + real_length + 1);
+    return js_strdup(ctx, path);
+  }
+
+  for (s= spec; *s; s++)
+    if (!(isalnum((unsigned char) *s) || *s == '_' || *s == '$' ||
+          (*s == '.' && s != spec && s[1] && !strchr(s + 1, '.'))))
+    {
+      JS_ThrowReferenceError(ctx, "cannot import %s", spec);
+      return NULL;
+    }
+  if (!*spec)
+  {
+    JS_ThrowReferenceError(ctx, "cannot import an empty name");
+    return NULL;
+  }
+  if ((dot= strchr(spec, '.')))
+  {
+    if (encode(spec, (size_t) (dot - spec), edb, sizeof(edb)) < 0)
+    {
+      JS_ThrowReferenceError(ctx, "cannot import %s", spec);
+      return NULL;
+    }
+    spec= dot + 1;
+  }
+  else if (is_library)
+  {
+    memcpy(edb, base + LIBRARY_PREFIX_LENGTH, db_length);
+    edb[db_length]= 0;
+  }
+  else
+  {
+    JS_ThrowReferenceError(ctx, "cannot import %s: a routine names the "
+                           "database of the library, or has it in USING",
+                           spec);
+    return NULL;
+  }
+  if (encode(spec, strlen(spec), ename, sizeof(ename)) < 0)
+  {
+    JS_ThrowReferenceError(ctx, "cannot import %s", spec);
+    return NULL;
+  }
+  snprintf(path, sizeof(path), LIBRARY_PREFIX "%s/%s", edb, ename);
+  return js_strdup(ctx, path);
+}
+
+
+/*
+  A library without a tree in this process's view, as one created before
+  the cache was emptied, is asked of the server and loaded; that is allowed
+  only while a routine compiles. Non-zero with an exception.
+*/
+static int load_missing(JSContext *ctx, struct js_session *session,
+                        const char *edb, size_t edb_length,
+                        const char *ename, size_t ename_length)
+{
+  char db[NAME_LEN * 4 + 1], name[NAME_LEN * 4 + 1];
+  struct st_mysql_psm_library library;
+  size_t db_length, name_length;
+
+  if (edb_length > NAME_LEN * 5 || ename_length > NAME_LEN * 5)
+  {
+    JS_ThrowReferenceError(ctx, "the name of the library is too long");
+    return 1;
+  }
+  db_length= decode(edb, edb_length, db);
+  name_length= decode(ename, ename_length, name);
+  if (!session->compiling)
+  {
+    JS_ThrowReferenceError(ctx, "LIBRARY %s.%s does not exist, or is not "
+                           "loaded: OPTIMIZE LIBRARY loads it", db, name);
+    return 1;
+  }
+  switch (psm_library(session->thd, db, db_length, name, name_length,
+                      &library)) {
+  case 0:
+    if (!js_load_library(session->thd, PSM_LIBRARY_OPTIMIZE, &library))
+      return 0;
+    break;
+  case 1:
+    JS_ThrowReferenceError(ctx, "LIBRARY %s.%s does not exist", db, name);
+    return 1;
+  default:
+    break;
+  }
+  /* The server has the error */
+  session->server_error= 1;
+  JS_ThrowReferenceError(ctx, "LIBRARY %s.%s can not be loaded", db, name);
+  return 1;
+}
+
+
+static JSModuleDef *session_loader(JSContext *ctx, const char *module_name,
+                                   void *opaque)
+{
+  struct js_session *session= (struct js_session *) opaque;
+  char dir[PATH_LENGTH], path[PATH_LENGTH], main[PATH_LENGTH];
+  size_t db_length, name_length, length;
+  const char *file, *edb, *ename;
+  char *code;
+  int found;
+  JSValue module, meta;
+  JSModuleDef *m;
+
+  if (split_name(module_name, &db_length, &name_length, &file))
+  {
+    JS_ThrowReferenceError(ctx, "cannot import %s", module_name);
+    return NULL;
+  }
+  edb= module_name + LIBRARY_PREFIX_LENGTH;
+  ename= edb + db_length + 1;
+  if ((found= tree_dir(session, edb, db_length, ename, name_length, dir,
+                      sizeof(dir))) < 0)
+  {
+    JS_ThrowReferenceError(ctx, "cannot read the library %s: %s",
+                           module_name, strerror(errno));
+    return NULL;
+  }
+  if (found)
+  {
+    if (load_missing(ctx, session, edb, db_length, ename, name_length))
+      return NULL;
+    if (tree_dir(session, edb, db_length, ename, name_length, dir,
+                 sizeof(dir)))
+    {
+      JS_ThrowReferenceError(ctx, "cannot import %s", module_name);
+      return NULL;
+    }
+  }
+  if (!file)
+  {
+    if (main_of(dir, main, sizeof(main)))
+    {
+      JS_ThrowReferenceError(ctx, "cannot read the library %s",
+                             module_name);
+      return NULL;
+    }
+    file= main;
+  }
+  if (snprintf(path, sizeof(path), "%s/files/%s", dir, file) >=
+      (int) sizeof(path) ||
+      !(code= js_read_file(path, &length)))
+  {
+    JS_ThrowReferenceError(ctx, "cannot read %s: %s", module_name,
+                           strerror(errno));
+    return NULL;
+  }
+  module= JS_Eval(ctx, code, length, module_name,
+                  JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+  free(code);
+  if (JS_IsException(module))
+    return NULL;
+  /* The context keeps the module */
+  m= (JSModuleDef *) JS_VALUE_GET_PTR(module);
+  JS_FreeValue(ctx, module);
+  meta= JS_GetImportMeta(ctx, m);
+  if (JS_IsException(meta) ||
+      JS_SetPropertyStr(ctx, meta, "url",
+                        JS_NewString(ctx, module_name)) < 0)
+  {
+    JS_FreeValue(ctx, meta);
+    return NULL;
+  }
+  JS_FreeValue(ctx, meta);
+  return m;
+}
+
+
+void js_library_loader(JSRuntime *rt, struct js_session *session)
+{
+  JS_SetModuleLoaderFunc(rt, session_normalize, session_loader, session);
+}

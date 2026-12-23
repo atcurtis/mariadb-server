@@ -363,6 +363,7 @@ static struct js_session *get_session(MYSQL_THD thd)
   session->thd= thd;
   JS_SetRuntimeOpaque(session->rt, session);
   JS_SetInterruptHandler(session->rt, interrupt, session);
+  js_library_loader(session->rt, session);
   THDVAR(thd, session)= session;
   return session;
 }
@@ -424,7 +425,9 @@ static void enter(struct js_session *session, MYSQL_PSM_CONTEXT context,
 
 static void leave(struct js_session *session, MYSQL_PSM_CONTEXT outer)
 {
-  session->depth--;
+  /* The libraries' copies are read: others may let them go */
+  if (!--session->depth)
+    js_store_release(session);
   session->context= outer;
 }
 
@@ -570,6 +573,7 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   }
 
   enter(session, session->context, &outer);
+  session->compiling++;
   if (!(routine->ctx= new_context(session)))
     goto end;
 
@@ -636,6 +640,7 @@ end:
     free_routine(routine);
   else
     *phandle= routine;
+  session->compiling--;
   leave(session, outer);
   return error;
 }
