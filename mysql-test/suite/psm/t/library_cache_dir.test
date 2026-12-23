@@ -19,6 +19,21 @@ CREATE FUNCTION library_dir() RETURNS TEXT NO SQL
 SELECT library_dir() = @@psm_library_dir AS same_library_dir;
 DROP FUNCTION library_dir;
 
+--echo # The plugins' directories in the data directory are not a database
+let PSM_CACHE_DIR= `SELECT @@psm_cache_dir`;
+let PSM_MADE= $MYSQLTEST_VARDIR/tmp/psm_cache_made;
+perl;
+  unless (-d $ENV{PSM_CACHE_DIR}) {
+    mkdir($ENV{PSM_CACHE_DIR}) or die "mkdir: $!";
+    open(my $f, '>', $ENV{PSM_MADE}) or die; close($f);
+  }
+EOF
+SHOW DATABASES LIKE '%psm_cache%';
+SELECT @@ignore_db_dirs LIKE '%#psm_cache%' AS ignored;
+perl;
+  if (-e $ENV{PSM_MADE}) { rmdir($ENV{PSM_CACHE_DIR}); unlink($ENV{PSM_MADE}); }
+EOF
+
 if ($PSM_FENCE)
 {
   CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL

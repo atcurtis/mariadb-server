@@ -16,6 +16,12 @@ SELECT library_dir() = @@psm_library_dir AS same_library_dir;
 same_library_dir
 1
 DROP FUNCTION library_dir;
+# The plugins' directories in the data directory are not a database
+SHOW DATABASES LIKE '%psm_cache%';
+Database (%psm_cache%)
+SELECT @@ignore_db_dirs LIKE '%#psm_cache%' AS ignored;
+ignored
+1
 CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL
 LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'cache_dir';
 SELECT cache_dir() = @@psm_cache_dir AS same_fenced;

@@ -1,7 +1,7 @@
 call mtr.add_suppression("table or database name '.otherdir'");
 select @@ignore_db_dirs;
 @@ignore_db_dirs
-e,lost+found,.mysqlgui,ignored_db
+e,lost+found,.mysqlgui,ignored_db,#psm_cache
 # Check that SHOW DATABASES ignores all directories from
 # @@ignore_db_dirs and all directories with names starting
 # with '.'

@@ -41,6 +41,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sql_parse.h"
 #include "sql_prepare.h"
 #include "sql_db.h"
+#include "sql_show.h"                           // ignore_db_dirs_append
 #include "sql_admin.h"
 #include "sql_table.h"
 #include "sql_cache.h"
@@ -127,7 +128,8 @@ extern "C" int psm_in_fence(void)
 /*
   The server's side of psm_library_service. Where each language plugin keeps
   what it makes of its libraries, see psm_cache_dir(): by default
-  #psm_cache in the data directory, which is never taken for a database.
+  #psm_cache in the data directory, which is never taken for a database: it
+  is added to ignore_db_dirs, as the binary log's cache directory is.
 */
 
 READ_ONLY_SYSVAR char *opt_psm_cache_dir;
@@ -170,6 +172,19 @@ void psm_library_init()
               MY_UNPACK_FILENAME | MY_SAFE_PATH);
     opt_psm_library_dir= library_path;
   }
+}
+
+/*
+  The default psm_cache_dir, in the data directory, is not a database. This
+  is called once ignore_db_dirs is read and before plugins start.
+*/
+void psm_library_ignore_db_dir()
+{
+  char path[FN_REFLEN];
+  fn_format(path, "#psm_cache", mysql_real_data_home, "",
+            MY_UNPACK_FILENAME | MY_SAFE_PATH);
+  if (!strcmp(path, opt_psm_cache_dir))
+    ignore_db_dirs_append("#psm_cache");
 }
 
 extern "C" const char *psm_cache_dir(void)

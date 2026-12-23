@@ -5562,6 +5562,7 @@ static int init_server_components()
   /* ignore_db_dirs is read-only once plugins are initialized */
   if (opt_bin_log)
     ignore_db_dirs_append(BINLOG_CACHE_DIR);
+  psm_library_ignore_db_dir();
 
   /*
     Plugins may not be completed because system table DDLs are only

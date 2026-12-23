@@ -84,6 +84,8 @@ extern char *psm_fenced_languages;
 extern char *opt_psm_cache_dir;
 extern char *opt_psm_library_dir;
 void psm_library_init();
+/* Adds the default psm_cache_dir to ignore_db_dirs */
+void psm_library_ignore_db_dir();
 
 void psm_release_routines(THD *thd);
 void psm_close_sessions(THD *thd);
