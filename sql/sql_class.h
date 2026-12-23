@@ -3099,9 +3099,11 @@ public:
   sp_cache *sp_func_cache;
   sp_cache *sp_package_spec_cache;
   sp_cache *sp_package_body_cache;
+  sp_cache *sp_library_cache;
   Sp_caches()
    :m_sp_cache_version(0), sp_proc_cache(NULL), sp_func_cache(NULL),
-    sp_package_spec_cache(NULL), sp_package_body_cache(NULL)
+    sp_package_spec_cache(NULL), sp_package_body_cache(NULL),
+    sp_library_cache(NULL)
   { }
   ~Sp_caches()
   {
@@ -3110,6 +3112,7 @@ public:
     DBUG_ASSERT(sp_func_cache == NULL);
     DBUG_ASSERT(sp_package_spec_cache == NULL);
     DBUG_ASSERT(sp_package_body_cache == NULL);
+    DBUG_ASSERT(sp_library_cache == NULL);
   }
   void sp_caches_clear();
   /**

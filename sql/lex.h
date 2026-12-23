@@ -345,6 +345,7 @@ SYMBOL symbols[] = {
   { "LEFT",		SYM(LEFT)},
   { "LESS",             SYM(LESS_SYM)},
   { "LEVEL",		SYM(LEVEL_SYM)},
+  { "LIBRARY",		SYM(LIBRARY_SYM)},
   { "LIKE",		SYM(LIKE)},
   { "LIMIT",		SYM(LIMIT)},
   { "LINEAR",		SYM(LINEAR_SYM)},

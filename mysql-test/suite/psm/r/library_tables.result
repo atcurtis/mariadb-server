@@ -45,6 +45,13 @@ p1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_
 SELECT 'old table' AS p1	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
 DROP PROCEDURE test.p1;
 DROP FUNCTION test.answer2;
+# Only a library can't be created there, and the warning says why
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS $$x$$;
+ERROR HY000: Cannot create stored routine `l1`. Check warnings
+SHOW WARNINGS;
+Level	Code	Message
+Warning	1105	mysql.proc does not support libraries. Please use mariadb-upgrade to fix this
+Error	1607	Cannot create stored routine `l1`. Check warnings
 # Upgrade
 SELECT COLUMN_NAME, COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
 FROM INFORMATION_SCHEMA.COLUMNS

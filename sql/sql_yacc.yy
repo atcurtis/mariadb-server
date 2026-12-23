@@ -963,6 +963,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  <kwd>  LEAVES
 %token  <kwd>  LESS_SYM
 %token  <kwd>  LEVEL_SYM
+%token  <kwd>  LIBRARY_SYM
 %token  <kwd>  LIST_SYM
 %token  <kwd>  LOCAL_SYM                     /* SQL-2003-R */
 %token  <kwd>  LOCKED_SYM
@@ -1330,7 +1331,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %left   TRANSACTION_SYM TIMESTAMP PERIOD_SYM SYSTEM USER COMMENT_SYM
 
 %left   PREC_BELOW_SP_OBJECT_TYPE
-%left   PACKAGE_MARIADB_SYM FUNCTION_SYM
+%left   PACKAGE_MARIADB_SYM FUNCTION_SYM LIBRARY_SYM
 
 
 /*
@@ -1901,6 +1902,7 @@ rule:
         statement
         sp_c_chistics sp_a_chistics sp_chistic sp_c_chistic xa
         sp_external_body sp_body_standalone
+        sp_library_body opt_sp_library_comment
         opt_field_or_var_spec fields_or_vars opt_load_data_set_spec
         view_list_opt view_list view_select
         trigger_tail event_tail
@@ -3299,6 +3301,7 @@ sp_handler:
         | PROCEDURE_SYM                      { $$= &sp_handler_procedure; }
         | sp_handler_package_spec
         | sp_handler_package_body
+        | LIBRARY_SYM                        { $$= &sp_handler_library; }
         ;
 
 sp_handler_package_spec:
@@ -3413,6 +3416,35 @@ sp_external_body:
             if (unlikely(Lex->sp_body_inline(thd, $2, false, $3)))
               MYSQL_YYABORT;
           }
+        ;
+
+/* The code or external name of a library, as of a routine */
+sp_library_body:
+          EXTERNAL_SYM NAME_SYM TEXT_STRING
+          {
+            if (unlikely(Lex->sp_body_external(thd, &$3, 0)))
+              MYSQL_YYABORT;
+          }
+        | AS DOLLAR_QUOTED_TEXT
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, true, 0)))
+              MYSQL_YYABORT;
+          }
+        | AS TEXT_STRING
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, false, 0)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+/*
+  A list, as sp_c_chistics is: its end is seen from the token after it, from
+  which sp_library_body starts
+*/
+opt_sp_library_comment:
+          _empty {}
+        | opt_sp_library_comment COMMENT_SYM TEXT_STRING_sys
+          { Lex->sp_chistics.comment= $3; }
         ;
 
 opt_sp_external_parameter_style:
@@ -7666,6 +7698,16 @@ alter:
               MYSQL_YYABORT;
           }
           sp_a_chistics
+          stmt_end {}
+        | ALTER LIBRARY_SYM sp_name
+          {
+            if (Lex->stmt_alter_library_start($3))
+              MYSQL_YYABORT;
+          }
+          COMMENT_SYM TEXT_STRING_sys
+          {
+            Lex->sp_chistics.comment= $6;
+          }
           stmt_end {}
         | ALTER view_algorithm definer_opt opt_view_suid VIEW_SYM table_ident
           {
@@ -15101,6 +15143,12 @@ show_param:
             lex->sql_command = SQLCOM_SHOW_CREATE_PACKAGE;
             lex->spname= $3;
           }
+        | CREATE LIBRARY_SYM sp_name
+          {
+            LEX *lex= Lex;
+            lex->sql_command = SQLCOM_SHOW_CREATE_LIBRARY;
+            lex->spname= $3;
+          }
         | CREATE PACKAGE_ORACLE_SYM sp_name
           {
             LEX *lex= Lex;
@@ -15161,6 +15209,13 @@ show_param:
           {
             LEX *lex= Lex;
             lex->sql_command= SQLCOM_SHOW_STATUS_PACKAGE;
+            if (unlikely(prepare_schema_table(thd, lex, 0, SCH_PROCEDURES)))
+              MYSQL_YYABORT;
+          }
+        | LIBRARY_SYM STATUS_SYM wild_and_where
+          {
+            LEX *lex= Lex;
+            lex->sql_command= SQLCOM_SHOW_STATUS_LIBRARY;
             if (unlikely(prepare_schema_table(thd, lex, 0, SCH_PROCEDURES)))
               MYSQL_YYABORT;
           }
@@ -17066,6 +17121,7 @@ keyword_func_sp_var_and_label:
         | LEAVES
         | LESS_SYM
         | LEVEL_SYM
+        | LIBRARY_SYM
         | LIST_SYM
         | LOCKED_SYM
         | LOCKS_SYM
@@ -20705,7 +20761,27 @@ sp_body_standalone:
 
 
 create_routine:
-          create_or_replace definer_opt PROCEDURE_SYM opt_if_not_exists
+          create_or_replace definer_opt LIBRARY_SYM opt_if_not_exists sp_name
+          {
+            if (Lex->stmt_create_library_start(thd, $1 | $4, $5))
+              MYSQL_YYABORT;
+          }
+          LANGUAGE_SYM ident
+          {
+            Lex->sp_chistics.set_language($8);
+            /* A body in $$ can follow, see sp_external_body */
+            YYLIP->m_expect_inline_body= true;
+          }
+          opt_sp_library_comment
+          {
+            Lex->sphead->set_c_chistics(Lex->sp_chistics);
+            Lex->sphead->set_body_start(thd, YYLIP->get_cpp_tok_start());
+          }
+          sp_library_body remember_end_opt
+          {
+            Lex->stmt_create_library_finalize(thd, $13);
+          }
+        | create_or_replace definer_opt PROCEDURE_SYM opt_if_not_exists
           {
             if (Lex->stmt_create_procedure_start($1 | $4))
               MYSQL_YYABORT;

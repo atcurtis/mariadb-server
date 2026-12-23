@@ -1,0 +1,192 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+#
+# CREATE and SHOW
+#
+CREATE LIBRARY l1 LANGUAGE Deep_Thought COMMENT 'c' AS $$x$$;
+SELECT library_log();
+library_log()
+create test.l1 AS x
+SHOW CREATE LIBRARY l1;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+l1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `l1`
+    LANGUAGE `Deep_Thought`
+    COMMENT 'c'
+AS $$x$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SHOW LIBRARY STATUS LIKE 'l1';
+Db	Name	Type	Definer	Modified	Created	Security_type	Comment	character_set_client	collation_connection	Database Collation
+test	l1	LIBRARY	root@localhost	#	#	DEFINER	c	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SELECT db, name, type, language, body, comment FROM mysql.proc
+WHERE name = 'l1';
+db	name	type	language	body	comment
+test	l1	LIBRARY	Deep_Thought	AS $$x$$	c
+# The same name again
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$y$$;
+ERROR 42000: LIBRARY l1 already exists
+CREATE LIBRARY IF NOT EXISTS l1 LANGUAGE Deep_Thought AS $$y$$;
+Warnings:
+Note	1304	LIBRARY l1 already exists
+SELECT library_log();
+library_log()
+
+# A replacement which fails to load leaves the library as it was
+CREATE OR REPLACE LIBRARY l1 LANGUAGE Deep_Thought AS $$fail$$;
+ERROR HY000: Deep_Thought: library l1 fails to load
+SELECT library_log();
+library_log()
+create test.l1 AS fail
+SHOW CREATE LIBRARY l1;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+l1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `l1`
+    LANGUAGE `Deep_Thought`
+    COMMENT 'c'
+AS $$x$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# A warning of load_library is the statement's
+CREATE OR REPLACE LIBRARY l1 LANGUAGE Deep_Thought COMMENT 'c' AS 'warn';
+Warnings:
+Warning	1105	Deep_Thought: library l1 has a warning
+SELECT library_log();
+library_log()
+create test.l1 AS warn
+SHOW CREATE LIBRARY l1;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+l1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `l1`
+    LANGUAGE `Deep_Thought`
+    COMMENT 'c'
+AS 'warn'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+#
+# ALTER changes the comment, without loading
+#
+ALTER LIBRARY l1 COMMENT 'd';
+SELECT library_log();
+library_log()
+
+SHOW CREATE LIBRARY l1;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+l1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `l1`
+    LANGUAGE `Deep_Thought`
+    COMMENT 'd'
+AS 'warn'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+ALTER LIBRARY nosuch COMMENT 'd';
+ERROR 42000: LIBRARY test.nosuch does not exist
+#
+# A function of the same name is another routine
+#
+CREATE FUNCTION l1() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT l1();
+l1()
+Forty-Two
+DROP FUNCTION l1;
+SHOW CREATE LIBRARY l1;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+l1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `l1`
+    LANGUAGE `Deep_Thought`
+    COMMENT 'd'
+AS 'warn'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+CREATE FUNCTION l1() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+DROP LIBRARY l1;
+SELECT library_log();
+library_log()
+drop test.l1
+SELECT l1();
+l1()
+Forty-Two
+DROP FUNCTION l1;
+#
+# DROP
+#
+DROP LIBRARY l1;
+ERROR 42000: LIBRARY test.l1 does not exist
+DROP LIBRARY IF EXISTS l1;
+Warnings:
+Note	1305	LIBRARY test.l1 does not exist
+SELECT library_log();
+library_log()
+
+#
+# EXTERNAL NAME: a file in psm_library_dir, which the language gets
+# by its full path
+#
+SELECT @@psm_library_dir;
+@@psm_library_dir
+PSM_LIBRARY_DIR
+SET GLOBAL psm_library_dir= '/tmp';
+ERROR HY000: Variable 'psm_library_dir' is a read only variable
+CREATE LIBRARY e1 LANGUAGE Deep_Thought EXTERNAL NAME 'lib.x';
+CREATE LIBRARY e2 LANGUAGE Deep_Thought EXTERNAL NAME 'sub/lib.y';
+# A symbolic link which stays inside
+CREATE LIBRARY e3 LANGUAGE Deep_Thought EXTERNAL NAME 'in/lib.y';
+SELECT library_log();
+library_log()
+create test.e1 EXTERNAL PSM_LIBRARY_DIR/lib.x; create test.e2 EXTERNAL PSM_LIBRARY_DIR/sub/lib.y; create test.e3 EXTERNAL PSM_LIBRARY_DIR/in/lib.y
+SHOW CREATE LIBRARY e2;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+e2	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `e2`
+    LANGUAGE `Deep_Thought`
+EXTERNAL NAME 'sub/lib.y'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# Not found, or outside psm_library_dir: the language is not called
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'missing.x';
+ERROR HY000: Library file 'missing.x' not found in psm_library_dir
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME '../outside.x';
+ERROR HY000: Library file '../outside.x' not found in psm_library_dir
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'sub/../../outside.x';
+ERROR HY000: Library file 'sub/../../outside.x' not found in psm_library_dir
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME '/etc/passwd';
+ERROR HY000: Library file '/etc/passwd' not found in psm_library_dir
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'passwd';
+ERROR HY000: Library file 'passwd' not found in psm_library_dir
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'sub';
+ERROR HY000: Library file 'sub' not found in psm_library_dir
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME '';
+ERROR HY000: Library file '' not found in psm_library_dir
+SELECT library_log();
+library_log()
+
+DROP LIBRARY e1;
+DROP LIBRARY e2;
+DROP LIBRARY e3;
+SELECT library_log();
+library_log()
+drop test.e1; drop test.e2; drop test.e3
+#
+# A language without load_library has no libraries
+#
+CREATE LIBRARY s1 LANGUAGE Deep_Session AS $$x$$;
+ERROR HY000: LANGUAGE Deep_Session does not support libraries
+CREATE LIBRARY s1 LANGUAGE nosuch AS $$x$$;
+ERROR HY000: Plugin 'nosuch' is not loaded
+CREATE LIBRARY s1 LANGUAGE SQL AS $$x$$;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'SQL AS $$x$$' at line 1
+CREATE LIBRARY s1 LANGUAGE Deep_Thought DETERMINISTIC AS $$x$$;
+ERROR 42000: You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near 'DETERMINISTIC AS $$x$$' at line 1
+SHOW LIBRARY STATUS WHERE Db = 'test';
+Db	Name	Type	Definer	Modified	Created	Security_type	Comment	character_set_client	collation_connection	Database Collation
+#
+# DROP DATABASE drops its libraries, as DROP LIBRARY does
+#
+CREATE DATABASE d1;
+CREATE LIBRARY d1.b LANGUAGE Deep_Thought AS $$b$$;
+CREATE LIBRARY d1.a LANGUAGE Deep_Thought AS $$a$$;
+CREATE FUNCTION d1.f() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT library_log();
+library_log()
+create d1.b AS b; create d1.a AS a
+SHOW LIBRARY STATUS WHERE Db = 'd1';
+Db	Name	Type	Definer	Modified	Created	Security_type	Comment	character_set_client	collation_connection	Database Collation
+d1	a	LIBRARY	root@localhost	#	#	DEFINER		latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+d1	b	LIBRARY	root@localhost	#	#	DEFINER		latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP DATABASE d1;
+SELECT library_log();
+library_log()
+drop d1.a; drop d1.b
+SELECT COUNT(*) FROM mysql.proc WHERE db = 'd1';
+COUNT(*)
+0
+DROP FUNCTION library_log;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

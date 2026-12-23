@@ -719,6 +719,7 @@ static bool initialized=0;
 static bool allow_all_hosts=1;
 static HASH acl_check_hosts, column_priv_hash, proc_priv_hash, func_priv_hash;
 static HASH package_spec_priv_hash, package_body_priv_hash;
+static HASH library_priv_hash;
 static DYNAMIC_ARRAY acl_wild_hosts;
 static Hash_filo<acl_entry> *acl_cache;
 static uint grant_version=0; /* Version of priv tables. incremented by acl_load */
@@ -779,6 +780,12 @@ HASH *Sp_handler_package_spec::get_priv_hash() const
 HASH *Sp_handler_package_body::get_priv_hash() const
 {
   return &package_body_priv_hash;
+}
+
+
+HASH *Sp_handler_library::get_priv_hash() const
+{
+  return &library_priv_hash;
 }
 
 
@@ -2269,6 +2276,7 @@ enum enum_acl_lists
   FUNC_PRIVILEGES_HASH,
   PACKAGE_SPEC_PRIVILEGES_HASH,
   PACKAGE_BODY_PRIVILEGES_HASH,
+  LIBRARY_PRIVILEGES_HASH,
   PROXY_USERS_ACL,
   ROLES_MAPPINGS_HASH
 };
@@ -6521,7 +6529,8 @@ struct PRIVS_TO_MERGE
 {
   enum what
   {
-    ALL, GLOBAL, DB, TABLE_COLUMN, PROC, FUNC, PACKAGE_SPEC, PACKAGE_BODY
+    ALL, GLOBAL, DB, TABLE_COLUMN, PROC, FUNC, PACKAGE_SPEC, PACKAGE_BODY,
+    LIBRARY
   } what;
   const char *db, *name;
   bool initial_load; // acl_reload(): grants are calculated, not updated
@@ -6540,6 +6549,7 @@ static enum PRIVS_TO_MERGE::what sp_privs_to_merge(enum_sp_type type)
   case SP_TYPE_PACKAGE_BODY:
     return PRIVS_TO_MERGE::PACKAGE_BODY;
   case SP_TYPE_LIBRARY:
+    return PRIVS_TO_MERGE::LIBRARY;
   case SP_TYPE_EVENT:
   case SP_TYPE_TRIGGER:
     break;
@@ -7425,6 +7435,10 @@ static int merge_role_privileges(ACL_USER_BASE *,
     changed|= merge_role_routine_grant_privileges(grantee,
                             data->db, data->name, &role_hash,
                             &package_body_priv_hash);
+  if (all || data->what == PRIVS_TO_MERGE::LIBRARY)
+    changed|= merge_role_routine_grant_privileges(grantee,
+                            data->db, data->name, &role_hash,
+                            &library_priv_hash);
   return !changed && !data->initial_load;
 }
 
@@ -8393,6 +8407,7 @@ void  grant_free(void)
   my_hash_free(&func_priv_hash);
   my_hash_free(&package_spec_priv_hash);
   my_hash_free(&package_body_priv_hash);
+  my_hash_free(&library_priv_hash);
   free_root(&grant_memroot,MYF(0));
   DBUG_VOID_RETURN;
 }
@@ -8462,6 +8477,8 @@ static bool grant_load(THD *thd,
   (void) my_hash_init(key_memory_acl_memex, &package_spec_priv_hash,
                       &my_charset_utf8mb3_bin, 0, 0, 0, get_grant_table, 0, 0);
   (void) my_hash_init(key_memory_acl_memex, &package_body_priv_hash,
+                      &my_charset_utf8mb3_bin, 0, 0, 0, get_grant_table, 0, 0);
+  (void) my_hash_init(key_memory_acl_memex, &library_priv_hash,
                       &my_charset_utf8mb3_bin, 0, 0, 0, get_grant_table, 0, 0);
   init_sql_alloc(key_memory_acl_mem, &grant_memroot, ACL_ALLOC_BLOCK_SIZE, 0, MYF(0));
 
@@ -8611,6 +8628,7 @@ bool grant_reload(THD *thd)
 {
   HASH old_column_priv_hash, old_proc_priv_hash, old_func_priv_hash;
   HASH old_package_spec_priv_hash, old_package_body_priv_hash;
+  HASH old_library_priv_hash;
   MEM_ROOT old_mem;
   int result;
   DBUG_ENTER("grant_reload");
@@ -8632,6 +8650,7 @@ bool grant_reload(THD *thd)
   old_func_priv_hash= func_priv_hash;
   old_package_spec_priv_hash= package_spec_priv_hash;
   old_package_body_priv_hash= package_body_priv_hash;
+  old_library_priv_hash= library_priv_hash;
 
   /*
     Create a new memory pool but save the current memory pool to make an undo
@@ -8651,6 +8670,7 @@ bool grant_reload(THD *thd)
     func_priv_hash= old_func_priv_hash;
     package_spec_priv_hash= old_package_spec_priv_hash;
     package_body_priv_hash= old_package_body_priv_hash;
+    library_priv_hash= old_library_priv_hash;
     grant_memroot= old_mem;                     /* purecov: deadcode */
   }
   else
@@ -8660,6 +8680,7 @@ bool grant_reload(THD *thd)
     my_hash_free(&old_func_priv_hash);
     my_hash_free(&old_package_spec_priv_hash);
     my_hash_free(&old_package_body_priv_hash);
+    my_hash_free(&old_library_priv_hash);
     free_root(&old_mem,MYF(0));
   }
 
@@ -9291,7 +9312,8 @@ bool check_grant_db(THD *thd, const char *db)
     error= check_grant_db_routine(thd, db, &proc_priv_hash) &&
            check_grant_db_routine(thd, db, &func_priv_hash) &&
            check_grant_db_routine(thd, db, &package_spec_priv_hash) &&
-           check_grant_db_routine(thd, db, &package_body_priv_hash);
+           check_grant_db_routine(thd, db, &package_body_priv_hash) &&
+           check_grant_db_routine(thd, db, &library_priv_hash);
 
   mysql_rwlock_unlock(&LOCK_grant);
 
@@ -9698,6 +9720,10 @@ static bool print_grants_for_role(THD *thd, ACL_ROLE * role)
                           buff, sizeof(buff)))
     return TRUE;
 
+  if (show_routine_grants(thd, role->user.str, "", &sp_handler_library,
+                          buff, sizeof(buff)))
+    return TRUE;
+
   return FALSE;
 
 }
@@ -9971,6 +9997,10 @@ bool mysql_show_grants(THD *thd, LEX_USER *lex_user)
       goto end;
 
     if (show_routine_grants(thd, username, hostname, &sp_handler_package_body,
+                            buff, sizeof(buff)))
+      goto end;
+
+    if (show_routine_grants(thd, username, hostname, &sp_handler_library,
                             buff, sizeof(buff)))
       goto end;
 
@@ -10931,6 +10961,10 @@ static int handle_grant_struct(enum enum_acl_lists struct_no, bool drop,
     grant_name_hash= &package_body_priv_hash;
     elements= grant_name_hash->records;
     break;
+  case LIBRARY_PRIVILEGES_HASH:
+    grant_name_hash= &library_priv_hash;
+    elements= grant_name_hash->records;
+    break;
   case PROXY_USERS_ACL:
     elements= int(acl_proxy_users.elements);
     break;
@@ -10980,6 +11014,7 @@ static int handle_grant_struct(enum enum_acl_lists struct_no, bool drop,
       case FUNC_PRIVILEGES_HASH:
       case PACKAGE_SPEC_PRIVILEGES_HASH:
       case PACKAGE_BODY_PRIVILEGES_HASH:
+      case LIBRARY_PRIVILEGES_HASH:
         grant_name= (GRANT_NAME*) my_hash_element(grant_name_hash, idx);
         user= grant_name->user;
         host= grant_name->host.hostname;
@@ -11062,6 +11097,7 @@ static int handle_grant_struct(enum enum_acl_lists struct_no, bool drop,
         case FUNC_PRIVILEGES_HASH:
         case PACKAGE_SPEC_PRIVILEGES_HASH:
         case PACKAGE_BODY_PRIVILEGES_HASH:
+        case LIBRARY_PRIVILEGES_HASH:
           my_hash_delete(grant_name_hash, (uchar*) grant_name);
           restart= true;
           break;
@@ -11099,6 +11135,7 @@ static int handle_grant_struct(enum enum_acl_lists struct_no, bool drop,
         case FUNC_PRIVILEGES_HASH:
         case PACKAGE_SPEC_PRIVILEGES_HASH:
         case PACKAGE_BODY_PRIVILEGES_HASH:
+        case LIBRARY_PRIVILEGES_HASH:
           {
             /*
               Save old hash key and its length to be able to properly update
@@ -11291,6 +11328,16 @@ static int handle_grant_data(THD *thd, Grant_tables& tables, bool drop,
     }
     /* Handle package body array. */
     if ((handle_grant_struct(PACKAGE_BODY_PRIVILEGES_HASH,
+                             drop, user_from, user_to) || found)
+        && ! result)
+    {
+      result= 1; /* At least one record/element found. */
+      /* If search is requested, we do not need to search further. */
+      if (search_only)
+        goto end;
+    }
+    /* Handle library array. */
+    if ((handle_grant_struct(LIBRARY_PRIVILEGES_HASH,
                              drop, user_from, user_to) || found)
         && ! result)
     {
@@ -12148,7 +12195,8 @@ bool mysql_revoke_all(THD *thd,  List <LEX_USER> &list)
     if (mysql_revoke_sp_privs(thd, &tables, &sp_handler_function, lex_user) ||
         mysql_revoke_sp_privs(thd, &tables, &sp_handler_procedure, lex_user) ||
         mysql_revoke_sp_privs(thd, &tables, &sp_handler_package_spec, lex_user) ||
-        mysql_revoke_sp_privs(thd, &tables, &sp_handler_package_body, lex_user))
+        mysql_revoke_sp_privs(thd, &tables, &sp_handler_package_body, lex_user) ||
+        mysql_revoke_sp_privs(thd, &tables, &sp_handler_library, lex_user))
       result= -1;
 
     ACL_USER_BASE *user_or_role;
@@ -13072,6 +13120,7 @@ SHOW_VAR acl_statistics[] = {
   {"procedure_grants", (char*)&proc_priv_hash.records,     SHOW_ULONG},
   {"package_spec_grants", (char*)&package_spec_priv_hash.records, SHOW_ULONG},
   {"package_body_grants", (char*)&package_body_priv_hash.records, SHOW_ULONG},
+  {"library_grants",   (char*)&library_priv_hash.records,  SHOW_ULONG},
   {"proxy_users",      (char*)&acl_proxy_users.elements,   SHOW_SIZE_T},
   {"role_grants",      (char*)&acl_roles_mappings.records, SHOW_ULONG},
   {"roles",            (char*)&acl_roles.records,          SHOW_ULONG},

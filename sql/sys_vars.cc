@@ -1431,6 +1431,13 @@ static Sys_var_charptr Sys_psm_cache_dir(
        READ_ONLY GLOBAL_VAR(opt_psm_cache_dir), CMD_LINE(REQUIRED_ARG),
        DEFAULT(0));
 
+static Sys_var_charptr Sys_psm_library_dir(
+       "psm_library_dir", "The directory of the files which CREATE LIBRARY "
+       "names by EXTERNAL NAME, for every language; by default psm in the "
+       "share directory",
+       READ_ONLY GLOBAL_VAR(opt_psm_library_dir), CMD_LINE(REQUIRED_ARG),
+       DEFAULT(0));
+
 static Sys_var_mybool Sys_psm_fence(
        "psm_fence", "Fenced routines can run. The server starts the fmp "
        "leader, psm_fence_program, at its start; if it can't, or the leader "

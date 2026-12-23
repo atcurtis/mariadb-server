@@ -37,6 +37,10 @@ ALTER PROCEDURE test.p1 COMMENT 'changed';
 SHOW CREATE PROCEDURE test.p1;
 DROP PROCEDURE test.p1;
 DROP FUNCTION test.answer2;
+--echo # Only a library can't be created there, and the warning says why
+--error ER_CANT_CREATE_SROUTINE
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS $$x$$;
+SHOW WARNINGS;
 
 --echo # Upgrade
 --exec $MYSQL_UPGRADE --upgrade-system-tables --force --silent > $MYSQLTEST_VARDIR/tmp/upgrade.log 2>&1

@@ -29,7 +29,7 @@ perl;
                server-uid tls-version version.* password-reuse-check
                provider-bzip2 provider-lzma provider-lzo psm-fence-program
                password-reuse-check-interval analyze-max-length thread-stack
-               stack-trace psm-cache-dir/;
+               stack-trace psm-cache-dir psm-library-dir/;
 
   # Plugins which may or may not be there:
   @plugins=qw/innodb archive blackhole federated partition s3

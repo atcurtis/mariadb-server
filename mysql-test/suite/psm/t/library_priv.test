@@ -1,0 +1,65 @@
+# The privileges of libraries are those of routines: CREATE ROUTINE to
+# create one, ALTER ROUTINE to alter or drop it, SHOW CREATE ROUTINE (or
+# being its definer) to see it, and EXECUTE, granted ON LIBRARY. No SUPER.
+--source include/not_embedded.inc
+# load_library in a fence process is not there yet
+--source suite/psm/include/not_fenced.inc
+--source suite/psm/include/have_deep_thought.inc
+
+CREATE DATABASE db1;
+CREATE USER creator@localhost, other@localhost;
+GRANT CREATE ROUTINE ON db1.* TO creator@localhost;
+GRANT CREATE ROUTINE ON db1.* TO other@localhost;
+
+connect (creator, localhost, creator,, db1);
+CREATE LIBRARY l LANGUAGE Deep_Thought AS $$x$$;
+SHOW CREATE LIBRARY l;
+--echo # automatic_sp_privileges gave the creator ALTER ROUTINE and EXECUTE
+SHOW GRANTS;
+ALTER LIBRARY l COMMENT 'mine';
+
+connect (other, localhost, other,, db1);
+--error ER_PROCACCESS_DENIED_ERROR
+DROP LIBRARY l;
+--error ER_PROCACCESS_DENIED_ERROR
+ALTER LIBRARY l COMMENT 'theirs';
+--error ER_PROCACCESS_DENIED_ERROR
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$y$$;
+--echo # As for a function, a privilege on the database shows it, not its code
+SHOW CREATE LIBRARY l;
+--replace_column 5 # 6 #
+SHOW LIBRARY STATUS WHERE Db = 'db1';
+
+connection default;
+GRANT EXECUTE ON LIBRARY db1.l TO other@localhost;
+SHOW GRANTS FOR other@localhost;
+SELECT Db, User, Routine_name, Routine_type, Proc_priv FROM mysql.procs_priv
+WHERE User = 'other';
+--echo # A grant on a library is not one on a function of the same name
+--error ER_SP_DOES_NOT_EXIST
+GRANT EXECUTE ON FUNCTION db1.l TO other@localhost;
+GRANT SHOW CREATE ROUTINE ON db1.* TO other@localhost;
+
+--echo # The privileges of the current database are those of the connection's
+--echo # start, as for a function
+disconnect other;
+connect (other, localhost, other,, db1);
+SHOW CREATE LIBRARY l;
+
+connection default;
+REVOKE EXECUTE ON LIBRARY db1.l FROM other@localhost;
+SHOW GRANTS FOR other@localhost;
+GRANT ALTER ROUTINE ON LIBRARY db1.l TO other@localhost;
+
+connection other;
+DROP LIBRARY l;
+
+connection default;
+--echo # DROP removed the grants on the library
+SELECT COUNT(*) FROM mysql.procs_priv WHERE Db = 'db1';
+
+disconnect creator;
+disconnect other;
+DROP USER creator@localhost, other@localhost;
+DROP DATABASE db1;
+UNINSTALL PLUGIN Deep_Thought;

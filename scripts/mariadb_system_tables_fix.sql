@@ -581,6 +581,7 @@ ALTER TABLE proc MODIFY path TEXT COLLATE utf8mb3_bin DEFAULT 'CURRENT_SCHEMA' N
 # The libraries a routine names with USING
 ALTER TABLE proc ADD libraries text COLLATE utf8mb3_bin DEFAULT '' NOT NULL
                      AFTER path;
+ALTER TABLE proc MODIFY libraries text COLLATE utf8mb3_bin DEFAULT '' NOT NULL;
 
 # Update definer of Add/DropGeometryColumn procedures to 'mariadb.sys'
 # To consider the scenarios in MDEV-23102, only update the definer when it's 'root'

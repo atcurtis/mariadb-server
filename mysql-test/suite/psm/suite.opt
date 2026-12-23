@@ -1,2 +1,3 @@
 $PSM_FENCE_ON
 --psm-fence-program=$PSM_FENCE
+--psm-library-dir=$MYSQLTEST_VARDIR/psm_lib

@@ -467,6 +467,62 @@ public:
 };
 
 
+/*
+  A library of an external language: a row of mysql.proc which is never run.
+  The server gives it to its language's load_library, see psm_load_library().
+  It shares the MDL namespace of functions, as no lock is taken that would
+  need one of its own.
+*/
+
+class Sp_handler_library: public Sp_handler
+{
+public:
+  enum_sp_type type() const override { return SP_TYPE_LIBRARY; }
+  LEX_CSTRING type_lex_cstring() const override
+  {
+    static LEX_CSTRING m_type_str= {STRING_WITH_LEN("LIBRARY")};
+    return m_type_str;
+  }
+  enum_sql_command sqlcom_create() const override
+  {
+    return SQLCOM_CREATE_LIBRARY;
+  }
+  enum_sql_command sqlcom_drop() const override
+  {
+    return SQLCOM_DROP_LIBRARY;
+  }
+  const char *show_create_routine_col1_caption() const override
+  {
+    return "Library";
+  }
+  const char *show_create_routine_col3_caption() const override
+  {
+    return "Create Library";
+  }
+  MDL_key::enum_mdl_namespace get_mdl_type() const override
+  {
+    return MDL_key::FUNCTION;
+  }
+  sp_cache **get_cache(THD *) const override;
+#ifndef NO_EMBEDDED_ACCESS_CHECKS
+  HASH *get_priv_hash() const override;
+#endif
+  bool show_create_sp(THD *thd, String *buf,
+                      const LEX_CSTRING &db,
+                      const LEX_CSTRING &name,
+                      const LEX_CSTRING &params,
+                      const LEX_CSTRING &returns,
+                      const LEX_CSTRING &body,
+                      const st_sp_chistics &chistics,
+                      const AUTHID &definer,
+                      const DDL_options_st ddl_options,
+                      sql_mode_t sql_mode) const override;
+  int sp_find_and_drop_routine(THD *thd, TABLE *table,
+                               const Database_qualified_name *name)
+                               const override;
+};
+
+
 class Sp_handler_trigger: public Sp_handler
 {
 public:
@@ -500,6 +556,7 @@ extern MYSQL_PLUGIN_IMPORT Sp_handler_package_body sp_handler_package_body;
 extern MYSQL_PLUGIN_IMPORT Sp_handler_package_function sp_handler_package_function;
 extern MYSQL_PLUGIN_IMPORT Sp_handler_package_procedure sp_handler_package_procedure;
 extern MYSQL_PLUGIN_IMPORT Sp_handler_trigger sp_handler_trigger;
+extern MYSQL_PLUGIN_IMPORT Sp_handler_library sp_handler_library;
 
 
 inline const Sp_handler *Sp_handler::handler(enum_sql_command cmd)
@@ -530,6 +587,12 @@ inline const Sp_handler *Sp_handler::handler(enum_sql_command cmd)
   case SQLCOM_SHOW_STATUS_PACKAGE_BODY:
   case SQLCOM_SHOW_PACKAGE_BODY_CODE:
     return &sp_handler_package_body;
+  case SQLCOM_CREATE_LIBRARY:
+  case SQLCOM_ALTER_LIBRARY:
+  case SQLCOM_DROP_LIBRARY:
+  case SQLCOM_SHOW_CREATE_LIBRARY:
+  case SQLCOM_SHOW_STATUS_LIBRARY:
+    return &sp_handler_library;
   default:
     break;
   }
@@ -551,6 +614,7 @@ inline const Sp_handler *Sp_handler::handler(enum_sp_type type)
   case SP_TYPE_TRIGGER:
     return &sp_handler_trigger;
   case SP_TYPE_LIBRARY:
+    return &sp_handler_library;
   case SP_TYPE_EVENT:
     break;
   }

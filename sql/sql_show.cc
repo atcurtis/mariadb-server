@@ -7063,7 +7063,8 @@ int store_schema_params(THD *thd, TABLE *table, TABLE *proc_table,
                                       proc_table->field[MYSQL_PROC_MYSQL_TYPE]->
                                       val_int());
   if (!sph || sph->type() == SP_TYPE_PACKAGE ||
-      sph->type() == SP_TYPE_PACKAGE_BODY)
+      sph->type() == SP_TYPE_PACKAGE_BODY ||
+      sph->type() == SP_TYPE_LIBRARY)
     DBUG_RETURN(0);
 
   if (!full_access)
@@ -7187,7 +7188,8 @@ int store_schema_proc(THD *thd, TABLE *table, TABLE *proc_table,
   sph= Sp_handler::handler_mysql_proc((enum_sp_type)
                                       proc_table->field[MYSQL_PROC_MYSQL_TYPE]->
                                       val_int());
-  if (!sph)
+  /* A library is shown by SHOW LIBRARY STATUS, and is not a routine */
+  if (!sph || (sph->type() == SP_TYPE_LIBRARY && !is_show_command(thd)))
     return 0;
 
   if (!full_access)

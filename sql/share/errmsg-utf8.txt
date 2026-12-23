@@ -12392,3 +12392,7 @@ ER_CANT_CREATE_TMP_ALTER_TABLE
         eng "Can't create temporary table for ALTER TABLE %sQ.%sQ (errno: %iE)"
 ER_SP_EXTERNAL_NO_INLINE
         eng "LANGUAGE %s does not support AS"
+ER_SP_EXTERNAL_NO_LIBRARIES
+        eng "LANGUAGE %s does not support libraries"
+ER_SP_LIBRARY_NOT_FOUND
+        eng "Library file '%-.192s' not found in psm_library_dir"

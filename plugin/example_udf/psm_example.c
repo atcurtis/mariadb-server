@@ -106,6 +106,8 @@ static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_status(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_cache_dir(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_library_log(MYSQL_PSM_ROUTINE handle,
+                            MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -151,6 +153,7 @@ static const struct
   {"connection", test_connection},
   {"status", test_status},
   {"cache_dir", test_cache_dir},
+  {"library_log", test_library_log},
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
   {"signature", test_signature},
@@ -793,6 +796,68 @@ static int test_cache_dir(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 {
   const char *dir= psm_cache_dir();
   return context->cb->store_string(context, -1, dir, strlen(dir), NULL);
+}
+
+
+/*
+  Deep_Thought's libraries are only a list of the calls of load_library, as
+  "<op> <db>.<name> <AS|EXTERNAL> <body>", which library_log() returns and
+  empties. It is the process's, which the tests use from one session at a
+  time. A library whose body is "fail" fails to load, one whose body is
+  "warn" loads with a warning.
+*/
+
+static char library_log[4096];
+static size_t library_log_length= 0;
+
+static int simple_psm_load_library(MYSQL_THD thd __attribute__((unused)),
+                                   enum enum_psm_library_op op,
+                                   const struct st_mysql_psm_library *library)
+{
+  static const char *ops[]= { "create", "optimize", "drop" };
+  size_t room= sizeof(library_log) - library_log_length;
+  int length;
+  if (op == PSM_LIBRARY_DROP)
+    length= snprintf(library_log + library_log_length, room, "%s%s %.*s.%.*s",
+                     library_log_length ? "; " : "", ops[op],
+                     (int) library->db_length, library->db,
+                     (int) library->name_length, library->name);
+  else
+    length= snprintf(library_log + library_log_length, room,
+                     "%s%s %.*s.%.*s %s %.*s",
+                     library_log_length ? "; " : "", ops[op],
+                     (int) library->db_length, library->db,
+                     (int) library->name_length, library->name,
+                     library->external ? "EXTERNAL" : "AS",
+                     (int) library->body_length, library->body);
+  if (length > 0)
+    library_log_length+= MY_MIN((size_t) length, room - 1);
+  if (op == PSM_LIBRARY_DROP)
+    return 0;
+  if (library->body_length == 4 && !memcmp(library->body, "fail", 4))
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "Deep_Thought: library %.*s fails to load", MYF(0),
+                    (int) library->name_length, library->name);
+    return 1;
+  }
+  if (library->body_length == 4 && !memcmp(library->body, "warn", 4))
+    my_printf_error(ER_UNKNOWN_ERROR,
+                    "Deep_Thought: library %.*s has a warning",
+                    MYF(ME_WARNING), (int) library->name_length,
+                    library->name);
+  return 0;
+}
+
+
+/* The calls of load_library since the last call, see above */
+static int test_library_log(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                            MYSQL_PSM_CONTEXT context)
+{
+  int rc= context->cb->store_string(context, -1, library_log,
+                                    library_log_length, NULL);
+  library_log_length= 0;
+  return rc;
 }
 
 
@@ -1573,7 +1638,7 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                   */
   simple_psm_find,                  /* function resolution function */
   simple_psm_compile,               /* compile function */
-  NULL,                             /* load_library: no libraries */
+  simple_psm_load_library,          /* load_library function */
   simple_psm_release,               /* function release function   */
   simple_psm_execute,               /* execute function */
   NULL,                             /* close session function */
@@ -1654,7 +1719,7 @@ static struct st_mysql_psmlanguage fenced_psm_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED | PSM_FLAGS_FENCE_REQUIRED,
   simple_psm_find,
   simple_psm_compile,
-  NULL,
+  simple_psm_load_library,
   simple_psm_release,
   simple_psm_execute,
   NULL,

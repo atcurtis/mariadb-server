@@ -82,6 +82,7 @@ public:
 /* psm_fenced: the languages whose routines are fenced by default */
 extern char *psm_fenced_languages;
 extern char *opt_psm_cache_dir;
+extern char *opt_psm_library_dir;
 void psm_library_init();
 
 void psm_release_routines(THD *thd);
@@ -101,6 +102,10 @@ bool psm_check_locks(THD *thd, TABLE_LIST *tables);
 
 bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
 bool check_external_routine_create(THD *thd, const sp_head *sp);
+bool psm_load_library(THD *thd, enum enum_psm_library_op op,
+                      const sp_head *library);
+void psm_drop_library(THD *thd, const LEX_CSTRING &db,
+                      const LEX_CSTRING &name, const LEX_CSTRING &language);
 bool sp_external_block_check(THD *thd, sp_head *sp);
 bool sp_external_block_compile(THD *thd, sp_head *sp);
 bool check_external_routine_flags(const sp_head *sp,

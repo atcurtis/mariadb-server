@@ -130,14 +130,44 @@ extern "C" int psm_in_fence(void)
 
 READ_ONLY_SYSVAR char *opt_psm_cache_dir;
 
+/*
+  The files of libraries which are named by EXTERNAL NAME, for every
+  language: by default psm in the share directory, as the server finds that
+  for its messages.
+*/
+
+READ_ONLY_SYSVAR char *opt_psm_library_dir;
+
 void psm_library_init()
 {
-  static char path[FN_REFLEN];
-  if (opt_psm_cache_dir && *opt_psm_cache_dir)
-    return;
-  fn_format(path, "#psm_cache", mysql_real_data_home, "",
-            MY_UNPACK_FILENAME | MY_SAFE_PATH);
-  opt_psm_cache_dir= path;
+  static char path[FN_REFLEN], library_path[FN_REFLEN];
+  if (!opt_psm_cache_dir || !*opt_psm_cache_dir)
+  {
+    fn_format(path, "#psm_cache", mysql_real_data_home, "",
+              MY_UNPACK_FILENAME | MY_SAFE_PATH);
+    opt_psm_cache_dir= path;
+  }
+  if (!opt_psm_library_dir || !*opt_psm_library_dir)
+  {
+    /* SHAREDIR under the base directory is taken as relative to it */
+    char share[FN_REFLEN];
+    const char *dir= SHAREDIR;
+    if (test_if_hard_path(dir) && is_prefix(dir, DEFAULT_MYSQL_HOME) &&
+        strcmp(DEFAULT_MYSQL_HOME, FN_ROOTDIR))
+    {
+      dir+= strlen(DEFAULT_MYSQL_HOME);
+      while (*dir == FN_LIBCHAR || *dir == FN_LIBCHAR2)
+        dir++;
+    }
+    if (test_if_hard_path(dir))
+      strmake_buf(share, dir);
+    else
+      strxnmov(share, sizeof(share) - 1, mysql_home, dir, NullS);
+    convert_dirname(share, share, NullS);
+    fn_format(library_path, "psm", share, "",
+              MY_UNPACK_FILENAME | MY_SAFE_PATH);
+    opt_psm_library_dir= library_path;
+  }
 }
 
 extern "C" const char *psm_cache_dir(void)
@@ -510,6 +540,186 @@ sp_instr_external::~sp_instr_external()
 }
 
 
+/*
+  CREATE LIBRARY needs a language which has libraries. Unlike a routine it
+  needs no SUPER: what runs is only what a routine with USING runs.
+*/
+
+static bool check_library_create(THD *thd, const sp_head *sp)
+{
+  const st_sp_chistics &chistics= sp->chistics();
+  plugin_ref plugin= lock_language(thd, &chistics.language);
+  if (!plugin)
+    return true;
+  if (!Psm_language_in_process(plugin).can_load_library())
+  {
+    my_error(ER_SP_EXTERNAL_NO_LIBRARIES, MYF(0), chistics.language.str);
+    return true;
+  }
+  return false;
+}
+
+
+/*
+  The full path of the EXTERNAL NAME of a library, which must be a file in
+  psm_library_dir or below it: a name which is absolute, or which leaves the
+  directory by .. or by a symbolic link, is not found there. The path given
+  to the language is the one in psm_library_dir, as the name says.
+*/
+
+static bool psm_library_file(const LEX_CSTRING &name, char *path)
+{
+  char file[FN_REFLEN], real_dir[FN_REFLEN], real_file[FN_REFLEN];
+  MY_STAT stat;
+  size_t dir_length;
+
+  strmake(file, name.str, MY_MIN(name.length, sizeof(file) - 1));
+  if (!name.length || strlen(file) != name.length ||
+      test_if_hard_path(file) ||
+      strxnmov(path, FN_REFLEN - 1, opt_psm_library_dir, FN_DIRSEP, file,
+               NullS) >= path + FN_REFLEN - 1 ||
+      my_realpath(real_dir, opt_psm_library_dir, MYF(0)) ||
+      my_realpath(real_file, path, MYF(0)))
+    goto not_found;
+  dir_length= strlen(real_dir);
+  if (dir_length && real_dir[dir_length - 1] == FN_LIBCHAR)
+    dir_length--;
+  if (strncmp(real_file, real_dir, dir_length) ||
+      real_file[dir_length] != FN_LIBCHAR ||
+      !my_stat(real_file, &stat, MYF(0)) || MY_S_ISDIR(stat.st_mode))
+    goto not_found;
+  return false;
+
+not_found:
+  my_error(ER_SP_LIBRARY_NOT_FOUND, MYF(0), file);
+  return true;
+}
+
+
+/*
+  On a replica's applier a library which fails to load is stored all the
+  same, and replication goes on: the error goes to the error log, and the
+  routines which use the library fail until OPTIMIZE LIBRARY is run there.
+*/
+
+static bool psm_library_failed(THD *thd, const LEX_CSTRING &db,
+                               const LEX_CSTRING &name)
+{
+  if (!thd->slave_thread)
+    return true;
+  sql_print_warning("LIBRARY %s.%s was stored, but failed to load: %s",
+                    db.str, name.str,
+                    thd->is_error() ? thd->get_stmt_da()->message() : "");
+  thd->clear_error();
+  return false;
+}
+
+
+/*
+  The language's load_library for a library: in the server or in the
+  session's fence process, as its routines would run by default. CREATE
+  gives the new definition, OPTIMIZE the stored one.
+*/
+
+bool psm_load_library(THD *thd, enum enum_psm_library_op op,
+                      const sp_head *sp)
+{
+  const st_sp_chistics &chistics= sp->chistics();
+  const sp_instr_external *instr= external_instr(sp);
+  st_mysql_psm_library library;
+  char path[FN_REFLEN];
+  plugin_ref plugin;
+  bool fenced;
+
+  DBUG_ASSERT(instr);
+  library.db= sp->m_db.str;
+  library.db_length= sp->m_db.length;
+  library.name= sp->m_name.str;
+  library.name_length= sp->m_name.length;
+  library.external= instr && !instr->m_inline;
+  library.body= instr ? instr->m_name.str : "";
+  library.body_length= instr ? instr->m_name.length : 0;
+  if (library.external)
+  {
+    if (psm_library_file(instr->m_name, path))
+      return psm_library_failed(thd, sp->m_db, sp->m_name);
+    library.body= path;
+    library.body_length= strlen(path);
+  }
+
+  if (!(plugin= lock_language(thd, &chistics.language)) ||
+      psm_is_fenced(chistics, plugin, &fenced))
+    return psm_library_failed(thd, sp->m_db, sp->m_name);
+  Psm_language_in_process in_process(plugin);
+  Psm_language *language= &in_process;
+  if (fenced && !(language= psm_fence_language(thd, plugin)))
+    return psm_library_failed(thd, sp->m_db, sp->m_name);
+  if (!language->can_load_library())
+    my_error(ER_SP_EXTERNAL_NO_LIBRARIES, MYF(0), chistics.language.str);
+  else if ((!fenced && in_process.has_sessions() &&
+            psm_open_session(thd, plugin)) ||
+           !language->load_library(thd, op, &library))
+    return false;
+  else if (!thd->is_error())
+    my_error(ER_CANT_INITIALIZE_UDF, MYF(0), sp->m_name.str,
+             "the library does not load");
+  return psm_library_failed(thd, sp->m_db, sp->m_name);
+}
+
+
+/*
+  After a library was dropped, by DROP LIBRARY or DROP DATABASE: its
+  language forgets it. The library is gone whatever the language says, so
+  an error of the language is only a warning, and a language which is not
+  installed has nothing to forget.
+*/
+
+void psm_drop_library(THD *thd, const LEX_CSTRING &db,
+                      const LEX_CSTRING &name, const LEX_CSTRING &language)
+{
+  st_mysql_psm_library library;
+  plugin_ref plugin;
+  bool fenced;
+  st_sp_chistics chistics;
+
+  if (thd->is_error())                  // not to lose it, see below
+    return;
+  chistics.init();
+  chistics.language= language;
+  library.db= db.str;
+  library.db_length= db.length;
+  library.name= name.str;
+  library.name_length= name.length;
+  library.external= 0;
+  library.body= NULL;
+  library.body_length= 0;
+
+  if (!(plugin= lock_language(thd, &language)))
+  {
+    thd->clear_error();
+    return;
+  }
+  Psm_language_in_process in_process(plugin);
+  Psm_language *language_ptr= &in_process;
+  if (!psm_is_fenced(chistics, plugin, &fenced) &&
+      (!fenced || (language_ptr= psm_fence_language(thd, plugin))) &&
+      language_ptr->can_load_library() &&
+      (fenced || !in_process.has_sessions() ||
+       !psm_open_session(thd, plugin)) &&
+      language_ptr->load_library(thd, PSM_LIBRARY_DROP, &library) &&
+      !thd->is_error())
+    my_error(ER_CANT_INITIALIZE_UDF, MYF(0), name.str,
+             "the library is not forgotten");
+  if (thd->is_error())
+  {
+    push_warning(thd, Sql_condition::WARN_LEVEL_WARN,
+                 thd->get_stmt_da()->sql_errno(),
+                 thd->get_stmt_da()->message());
+    thd->clear_error();
+  }
+}
+
+
 bool check_external_routine_create(THD *thd, const sp_head *sp)
 {
   const st_sp_chistics &chistics= sp->chistics();
@@ -522,6 +732,8 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
     my_error(ER_WRONG_USAGE, MYF(0), "RETURNS TABLE", "an SQL routine body");
     return true;
   }
+  if (sp->m_handler->type() == SP_TYPE_LIBRARY)
+    return check_library_create(thd, sp);
   if (check_external_routine_access(thd, chistics) ||
       check_external_routine_flags(sp, chistics.daccess))
     return true;
