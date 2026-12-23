@@ -163,6 +163,13 @@ int js_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
                     const struct st_mysql_psm_library *library);
 /* The module loader of a session's runtime, for libraries */
 void js_library_loader(JSRuntime *rt, struct js_session *session);
+/*
+  The name of a library's module, library:<db>/<name>, into to; non-zero
+  if it does not fit. Its characters need no escape in a string of
+  JavaScript.
+*/
+int js_library_module(const struct st_mysql_psm_using *lib, char *to,
+                      size_t size);
 
 /* js_store.c */
 

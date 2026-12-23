@@ -645,6 +645,10 @@ static char *session_normalize(JSContext *ctx, const char *base,
     return js_strdup(ctx, path);
   }
 
+  /* A library by its module's name, as USING imports one */
+  if (!split_name(spec, &db_length, &name_length, &file) && !file)
+    return js_strdup(ctx, spec);
+
   for (s= spec; *s; s++)
     if (!(isalnum((unsigned char) *s) || *s == '_' || *s == '$' ||
           (*s == '.' && s != spec && s[1] && !strchr(s + 1, '.'))))
@@ -668,6 +672,7 @@ static char *session_normalize(JSContext *ctx, const char *base,
   }
   else if (is_library)
   {
+    split_name(base, &db_length, &name_length, &file);
     memcpy(edb, base + LIBRARY_PREFIX_LENGTH, db_length);
     edb[db_length]= 0;
   }
@@ -812,4 +817,15 @@ static JSModuleDef *session_loader(JSContext *ctx, const char *module_name,
 void js_library_loader(JSRuntime *rt, struct js_session *session)
 {
   JS_SetModuleLoaderFunc(rt, session_normalize, session_loader, session);
+}
+
+
+int js_library_module(const struct st_mysql_psm_using *lib, char *to,
+                      size_t size)
+{
+  char edb[NAME_LEN * 5 + 1], ename[NAME_LEN * 5 + 1];
+  if (encode(lib->db, lib->db_length, edb, sizeof(edb)) < 0 ||
+      encode(lib->name, lib->name_length, ename, sizeof(ename)) < 0)
+    return 1;
+  return snprintf(to, size, LIBRARY_PREFIX "%s/%s", edb, ename) >= (int) size;
 }

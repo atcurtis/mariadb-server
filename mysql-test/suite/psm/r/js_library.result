@@ -87,6 +87,96 @@ DROP FUNCTION dout;
 DROP FUNCTION dbare;
 DROP FUNCTION dnone;
 #
+# USING: a routine gets its libraries' exports by their names
+#
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(); $$;
+CREATE FUNCTION g(n INT) RETURNS TEXT LANGUAGE JavaScript
+USING (a AS lib, test.f1) AS $$ return lib.answer() + n + f1.four; $$;
+SELECT f(), g(1);
+f()	g(1)
+a:b	a:b14
+# An alias which is a parameter, or no variable of JavaScript
+CREATE FUNCTION h(x INT) RETURNS TEXT LANGUAGE JavaScript USING (a AS x)
+AS $$ return x; $$;
+ERROR HY000: JavaScript: the name `x` in USING is also the name of a parameter
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS `a-b`)
+AS $$ return 1; $$;
+ERROR HY000: JavaScript: the USING name `a-b` can not be a variable of JavaScript
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS mariadb)
+AS $$ return 1; $$;
+ERROR HY000: JavaScript: the USING name `mariadb` can not be a variable of JavaScript
+# A library whose code throws: the routine's call fails
+CREATE LIBRARY boom LANGUAGE JavaScript AS $$throw new Error('boom');$$;
+CREATE FUNCTION fb() RETURNS TEXT LANGUAGE JavaScript USING (boom)
+AS $$ return 'not here'; $$;
+SELECT fb();
+ERROR HY000: JavaScript: Error: boom
+# An error in the routine's code still has its line
+CREATE FUNCTION fl() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(
+; $$;
+ERROR HY000: JavaScript: SyntaxError: unexpected token in expression: ';' at line 2
+# OPTIMIZE: the next statement has the new code
+SELECT g(1);
+g(1)
+a:b14
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+SELECT g(1);
+g(1)
+a:b1104
+# The copy it had goes, as nothing holds it
+f1: main main.js; main.js util/u.js (changed); copies 1
+# Nothing changed: the copy stays
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+f1: main main.js; main.js util/u.js (same); copies 1
+# A copy in use stays until its user is done with it
+CREATE PROCEDURE hold(OUT r TEXT) LANGUAGE JavaScript AS $$
+const f1 = await import('test.f1');
+session.runSql("SELECT GET_LOCK('h', 300)");
+session.runSql("SELECT RELEASE_LOCK('h')");
+r = 'four ' + f1.four;
+$$;
+SELECT GET_LOCK('h', 0);
+GET_LOCK('h', 0)
+1
+connect  holder, localhost, root,,;
+CALL hold(@r);
+connection default;
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+the old copy stays
+SELECT RELEASE_LOCK('h');
+RELEASE_LOCK('h')
+1
+connection holder;
+SELECT @r;
+@r
+four 104
+disconnect holder;
+connection default;
+the old copy went
+f1: main main.js; main.js util/u.js (changed); copies 1
+DROP PROCEDURE hold;
+# A library which is not there any more
+DROP LIBRARY b;
+SELECT f();
+ERROR HY000: JavaScript: ReferenceError: LIBRARY test.b does not exist
+# Its copy gone, a library is loaded again when a routine compiles
+CREATE LIBRARY b LANGUAGE JavaScript AS $$export function name() { return 'B'; }$$;
+SELECT f();
+f()
+a:B
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP FUNCTION fb;
+DROP LIBRARY boom;
+#
 # Copies no library names: OPTIMIZE LIBRARY and the server's start
 # remove them, unless a process which is alive holds them
 #

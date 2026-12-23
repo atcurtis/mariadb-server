@@ -137,6 +137,110 @@ DROP FUNCTION dbare;
 DROP FUNCTION dnone;
 
 --echo #
+--echo # USING: a routine gets its libraries' exports by their names
+--echo #
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(); $$;
+CREATE FUNCTION g(n INT) RETURNS TEXT LANGUAGE JavaScript
+  USING (a AS lib, test.f1) AS $$ return lib.answer() + n + f1.four; $$;
+SELECT f(), g(1);
+--echo # An alias which is a parameter, or no variable of JavaScript
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION h(x INT) RETURNS TEXT LANGUAGE JavaScript USING (a AS x)
+AS $$ return x; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS `a-b`)
+AS $$ return 1; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS mariadb)
+AS $$ return 1; $$;
+--echo # A library whose code throws: the routine's call fails
+CREATE LIBRARY boom LANGUAGE JavaScript AS $$throw new Error('boom');$$;
+CREATE FUNCTION fb() RETURNS TEXT LANGUAGE JavaScript USING (boom)
+AS $$ return 'not here'; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fb();
+--echo # An error in the routine's code still has its line
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION fl() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(
+  ; $$;
+--echo # OPTIMIZE: the next statement has the new code
+--remove_file $libdir/js/main.js
+--write_file $libdir/js/main.js
+import { twice } from './util/u.js';
+export const four = twice(2) + 100;
+EOF
+SELECT g(1);
+OPTIMIZE LIBRARY f1;
+SELECT g(1);
+--echo # The copy it had goes, as nothing holds it
+let $library= f1;
+--source suite/psm/include/js_library_tree.inc
+--echo # Nothing changed: the copy stays
+OPTIMIZE LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+--echo # A copy in use stays until its user is done with it
+perl;
+  my $c= "$ENV{LIBRARY_CACHE}/quickjs";
+  my $t= readlink("$c/libs/test.f1") or die;
+  $t =~ s{^\.\./}{};
+  open(my $f, '>', "$ENV{MYSQLTEST_VARDIR}/tmp/js_library_old.inc") or die;
+  print $f "let OLD_COPY= $c/$t;\n";
+  close($f);
+EOF
+--source $MYSQLTEST_VARDIR/tmp/js_library_old.inc
+--remove_file $MYSQLTEST_VARDIR/tmp/js_library_old.inc
+let $old_copy_there= $MYSQLTEST_VARDIR/tmp/js_library_old.pl;
+--write_file $old_copy_there
+print "the old copy ", (-d $ENV{OLD_COPY} ? "stays" : "went"), "\n";
+EOF
+CREATE PROCEDURE hold(OUT r TEXT) LANGUAGE JavaScript AS $$
+  const f1 = await import('test.f1');
+  session.runSql("SELECT GET_LOCK('h', 300)");
+  session.runSql("SELECT RELEASE_LOCK('h')");
+  r = 'four ' + f1.four;
+$$;
+SELECT GET_LOCK('h', 0);
+connect (holder, localhost, root,,);
+send CALL hold(@r);
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE STATE = 'User lock';
+--source include/wait_condition.inc
+--remove_file $libdir/js/main.js
+--write_file $libdir/js/main.js
+import { twice } from './util/u.js';
+export const four = twice(2) + 200;
+EOF
+OPTIMIZE LIBRARY f1;
+--exec perl $old_copy_there
+SELECT RELEASE_LOCK('h');
+connection holder;
+reap;
+SELECT @r;
+disconnect holder;
+connection default;
+--exec perl $old_copy_there
+--remove_file $old_copy_there
+--source suite/psm/include/js_library_tree.inc
+DROP PROCEDURE hold;
+--echo # A library which is not there any more
+DROP LIBRARY b;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f();
+--echo # Its copy gone, a library is loaded again when a routine compiles
+CREATE LIBRARY b LANGUAGE JavaScript AS $$export function name() { return 'B'; }$$;
+perl;
+  unlink("$ENV{LIBRARY_CACHE}/quickjs/libs/test.b") or die "unlink: $!";
+EOF
+SELECT f();
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP FUNCTION fb;
+DROP LIBRARY boom;
+
+--echo #
 --echo # Copies no library names: OPTIMIZE LIBRARY and the server's start
 --echo # remove them, unless a process which is alive holds them
 --echo #
