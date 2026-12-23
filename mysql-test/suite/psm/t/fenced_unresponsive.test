@@ -56,6 +56,11 @@ connect (con2,localhost,root);
 let $id= `SELECT CONNECTION_ID()`;
 send SET STATEMENT max_statement_time=1 FOR SELECT test.f_answer();
 connection default;
+# The call is seen waiting first: until it has started, the wait for its
+# end could see none, and let the leader go on before it asks
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE id = $id AND info LIKE '%f_answer%';
+--source include/wait_condition.inc
 let $wait_timeout= 10;
 let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.processlist
   WHERE id = $id AND info LIKE '%f_answer%';
