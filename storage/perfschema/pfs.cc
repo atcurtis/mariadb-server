@@ -5793,6 +5793,9 @@ static inline enum_object_type sp_type_to_object_type(uint sp_type)
       return OBJECT_TYPE_PACKAGE;
     case SP_TYPE_PACKAGE_BODY:
       return OBJECT_TYPE_PACKAGE_BODY;
+    case SP_TYPE_LIBRARY:
+      /* A library never runs */
+      return NO_OBJECT_TYPE;
     case SP_TYPE_TRIGGER:
       return OBJECT_TYPE_TRIGGER;
     case SP_TYPE_EVENT:

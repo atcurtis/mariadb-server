@@ -1,0 +1,59 @@
+# Libraries are rows of mysql.proc of type LIBRARY, and grants on them rows
+# of mysql.procs_priv of Routine_type LIBRARY; mysql.proc.libraries keeps
+# the USING list of a routine
+--source include/not_embedded.inc
+--source suite/psm/include/have_deep_thought.inc
+
+SELECT COLUMN_NAME, COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA='mysql' AND
+        ((TABLE_NAME='proc' AND COLUMN_NAME IN ('type', 'path', 'libraries')) OR
+         (TABLE_NAME='procs_priv' AND COLUMN_NAME='Routine_type'))
+  ORDER BY TABLE_NAME, ORDINAL_POSITION;
+
+CREATE FUNCTION test.answer() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE PROCEDURE test.p0() SELECT 'before' AS p0;
+
+--echo #
+--echo # A table from an older version, before mariadb-upgrade has been run:
+--echo # every routine works as before
+--echo #
+
+ALTER TABLE mysql.proc DROP libraries,
+  MODIFY type enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY') NOT NULL;
+ALTER TABLE mysql.procs_priv MODIFY Routine_type
+  enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY') NOT NULL;
+FLUSH TABLES;
+
+SELECT test.answer();
+CALL test.p0();
+CREATE FUNCTION test.answer2() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT test.answer2();
+CREATE PROCEDURE test.p1() SELECT 'old table' AS p1;
+CALL test.p1();
+ALTER PROCEDURE test.p1 COMMENT 'changed';
+SHOW CREATE PROCEDURE test.p1;
+DROP PROCEDURE test.p1;
+DROP FUNCTION test.answer2;
+
+--echo # Upgrade
+--exec $MYSQL_UPGRADE --upgrade-system-tables --force --silent > $MYSQLTEST_VARDIR/tmp/upgrade.log 2>&1
+--remove_file $MYSQLTEST_VARDIR/tmp/upgrade.log
+
+SELECT COLUMN_NAME, COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+  FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA='mysql' AND
+        ((TABLE_NAME='proc' AND COLUMN_NAME IN ('type', 'path', 'libraries')) OR
+         (TABLE_NAME='procs_priv' AND COLUMN_NAME='Routine_type'))
+  ORDER BY TABLE_NAME, ORDINAL_POSITION;
+SELECT test.answer();
+CALL test.p0();
+DROP PROCEDURE test.p0;
+DROP FUNCTION test.answer;
+
+let $datadir= `SELECT @@datadir`;
+--error 0,1
+--remove_file $datadir/mariadb_upgrade_info
+UNINSTALL PLUGIN Deep_Thought;

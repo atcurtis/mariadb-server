@@ -58,8 +58,9 @@ enum enum_sp_type
   SP_TYPE_PROCEDURE=2,
   SP_TYPE_PACKAGE=3,
   SP_TYPE_PACKAGE_BODY=4,
-  SP_TYPE_TRIGGER=5,
-  SP_TYPE_EVENT=6,
+  SP_TYPE_LIBRARY=5,
+  SP_TYPE_TRIGGER=6,
+  SP_TYPE_EVENT=7,
 };
 
 class Sp_handler
@@ -549,6 +550,7 @@ inline const Sp_handler *Sp_handler::handler(enum_sp_type type)
     return &sp_handler_package_body;
   case SP_TYPE_TRIGGER:
     return &sp_handler_trigger;
+  case SP_TYPE_LIBRARY:
   case SP_TYPE_EVENT:
     break;
   }
@@ -620,6 +622,7 @@ enum
   MYSQL_PROC_FIELD_BODY_UTF8,
   MYSQL_PROC_FIELD_AGGREGATE,
   MYSQL_PROC_FIELD_PATH,
+  MYSQL_PROC_FIELD_LIBRARIES,
   MYSQL_PROC_FIELD_COUNT
 };
 

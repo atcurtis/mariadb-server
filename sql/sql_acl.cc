@@ -6539,6 +6539,7 @@ static enum PRIVS_TO_MERGE::what sp_privs_to_merge(enum_sp_type type)
     return PRIVS_TO_MERGE::PACKAGE_SPEC;
   case SP_TYPE_PACKAGE_BODY:
     return PRIVS_TO_MERGE::PACKAGE_BODY;
+  case SP_TYPE_LIBRARY:
   case SP_TYPE_EVENT:
   case SP_TYPE_TRIGGER:
     break;

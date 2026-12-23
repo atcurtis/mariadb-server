@@ -242,6 +242,11 @@ TABLE_FIELD_TYPE proc_table_fields[MYSQL_PROC_FIELD_COUNT] =
     { STRING_WITH_LEN("path") },
     { STRING_WITH_LEN("text") },
     { STRING_WITH_LEN("utf8mb") }
+  },
+  {
+    { STRING_WITH_LEN("libraries") },
+    { STRING_WITH_LEN("text") },
+    { STRING_WITH_LEN("utf8mb") }
   }
 };
 
@@ -275,8 +280,43 @@ static bool proc_table_has_enum_language(const TABLE *table)
 }
 
 
+/*
+  Without the libraries column, from before libraries: routines work as
+  before, but none can have USING, until mariadb-upgrade is run. The type
+  enum of either is checked up to 'PACKAGE BODY', so LIBRARY may be there
+  or not.
+*/
+static const struct Proc_table_def_no_libraries: public TABLE_FIELD_DEF
+{
+  Proc_table_def_no_libraries(const TABLE_FIELD_DEF &def)
+   :TABLE_FIELD_DEF(def)
+  {
+    count= MYSQL_PROC_FIELD_LIBRARIES;
+  }
+} proc_table_def_no_libraries(proc_table_def),
+  proc_table_def_enum_language_no_libraries(proc_table_def_enum_language);
+
+
+static bool proc_table_has_libraries(const TABLE *table)
+{
+  return table->s->fields > MYSQL_PROC_FIELD_LIBRARIES;
+}
+
+
+/* From before libraries: path is the last column, not a damaged table */
+static bool proc_table_before_libraries(const TABLE *table)
+{
+  return table->s->fields == MYSQL_PROC_FIELD_LIBRARIES &&
+         !strcmp(table->field[MYSQL_PROC_FIELD_PATH]->field_name.str, "path");
+}
+
+
 static const TABLE_FIELD_DEF *get_proc_table_def(const TABLE *table)
 {
+  if (proc_table_before_libraries(table))
+    return proc_table_has_enum_language(table) ?
+           &proc_table_def_enum_language_no_libraries :
+           &proc_table_def_no_libraries;
   return proc_table_has_enum_language(table) ? &proc_table_def_enum_language :
                                                &proc_table_def;
 }
@@ -772,7 +812,7 @@ Sp_handler::db_find_routine(THD *thd, const Database_qualified_name *name,
   if ((ret= db_find_routine_aux(thd, name, table)) != SP_OK)
     goto done;
 
-  if (table->s->fields < MYSQL_PROC_FIELD_COUNT)
+  if (table->s->fields < MYSQL_PROC_FIELD_LIBRARIES)
   {
     ret= SP_GET_FIELD_FAILED;
     goto done;
@@ -1447,6 +1487,7 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
         case SP_TYPE_PACKAGE_BODY:
         case SP_TYPE_FUNCTION:
         case SP_TYPE_PROCEDURE:
+        case SP_TYPE_LIBRARY:
           if (sp_drop_routine_internal(thd, sp, table))
             goto done;
           break;
@@ -1485,7 +1526,7 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
     /* NOTE: all needed privilege checks have been already done. */
     thd->lex->definer->set_lex_string(&definer, definer_buf);
 
-    if (table->s->fields < MYSQL_PROC_FIELD_COUNT)
+    if (table->s->fields < MYSQL_PROC_FIELD_LIBRARIES)
     {
       my_error(ER_SP_STORE_FAILED, MYF(0), type_str(), sp->m_name.str);
       goto done;

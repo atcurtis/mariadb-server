@@ -510,12 +510,14 @@ ALTER TABLE proc MODIFY language char(64) DEFAULT 'SQL' NOT NULL;
 ALTER TABLE proc MODIFY type enum('FUNCTION',
                                   'PROCEDURE',
                                   'PACKAGE',
-                                  'PACKAGE BODY') NOT NULL;
+                                  'PACKAGE BODY',
+                                  'LIBRARY') NOT NULL;
 
 ALTER TABLE procs_priv MODIFY Routine_type enum('FUNCTION',
                                                 'PROCEDURE',
                                                 'PACKAGE',
-                                                'PACKAGE BODY') NOT NULL;
+                                                'PACKAGE BODY',
+                                                'LIBRARY') NOT NULL;
 
 SELECT CASE WHEN COUNT(*) > 0 THEN 
 CONCAT ("WARNING: NULL values of the 'character_set_client' column ('mysql.proc' table) have been updated with a default value (", @@character_set_client, "). Please verify if necessary.")
@@ -575,6 +577,10 @@ ALTER TABLE proc ADD path text COLLATE utf8mb3_bin DEFAULT 'CURRENT_SCHEMA' NOT 
                      AFTER aggregate;
 
 ALTER TABLE proc MODIFY path TEXT COLLATE utf8mb3_bin DEFAULT 'CURRENT_SCHEMA' NOT NULL;
+
+# The libraries a routine names with USING
+ALTER TABLE proc ADD libraries text COLLATE utf8mb3_bin DEFAULT '' NOT NULL
+                     AFTER path;
 
 # Update definer of Add/DropGeometryColumn procedures to 'mariadb.sys'
 # To consider the scenarios in MDEV-23102, only update the definer when it's 'root'
