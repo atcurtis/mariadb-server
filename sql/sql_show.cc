@@ -40,6 +40,7 @@
 #include "sql_acl.h"     // TABLE_ACLS, check_grant, DB_ACLS, acl_get,
                          // check_grant_db
 #include "sp.h"
+#include "sp_external.h"
 #include "sp_head.h"
 #include "sp_pcontext.h"
 #include "set_var.h"
@@ -7318,6 +7319,149 @@ public:
 };
 
 
+/*
+  A row of INFORMATION_SCHEMA.LIBRARIES for a library in mysql.proc. Its
+  code, or EXTERNAL NAME, as written, is shown to whom SHOW CREATE LIBRARY
+  would show it.
+*/
+
+static int store_schema_library(THD *thd, TABLE *table, TABLE *proc_table,
+                                LOOKUP_FIELD_VALUES *lookup, bool full_access,
+                                const char *sp_user)
+{
+  CHARSET_INFO *cs= system_charset_info;
+  LEX_CSTRING db, name, definer, body;
+  int rc;
+
+  proc_table->field[MYSQL_PROC_FIELD_DB]->val_str_nopad(thd->mem_root, &db);
+  proc_table->field[MYSQL_PROC_FIELD_NAME]->val_str_nopad(thd->mem_root, &name);
+  CHARSET_INFO *name_cs= proc_table->field[MYSQL_PROC_FIELD_NAME]->charset();
+  if ((rc= check_proc_record(name_cs, lookup, db, name)) != -1)
+    return rc;
+  if (proc_table->field[MYSQL_PROC_MYSQL_TYPE]->val_int() != SP_TYPE_LIBRARY)
+    return 0;
+  proc_table->field[MYSQL_PROC_FIELD_DEFINER]->val_str_nopad(thd->mem_root,
+                                                             &definer);
+  if (!full_access)
+    full_access= !strcmp(sp_user, definer.str) ||
+                 !check_db_routine_access(thd, SHOW_CREATE_ROUTINE_ACL,
+                                          db.str, name.str,
+                                          &sp_handler_library, TRUE);
+  if (!full_access &&
+      check_some_routine_access(thd, db.str, name.str, &sp_handler_library))
+    return 0;
+
+  restore_record(table, s->default_values);
+  table->field[0]->store(STRING_WITH_LEN("def"), cs);
+  table->field[1]->store(db, cs);
+  table->field[2]->store(name, cs);
+  copy_field_as_string(table->field[3],
+                       proc_table->field[MYSQL_PROC_FIELD_LANGUAGE]);
+  proc_table->field[MYSQL_PROC_FIELD_BODY]->val_str_nopad(thd->mem_root,
+                                                          &body);
+  /* The body is AS ... or EXTERNAL NAME ..., see sp_library_body */
+  static const LEX_CSTRING external= { STRING_WITH_LEN("EXTERNAL NAME ") };
+  static const LEX_CSTRING as= { STRING_WITH_LEN("AS ") };
+  const LEX_CSTRING &kind= body.length >= external.length &&
+    !memcmp(body.str, external.str, external.length) ? external : as;
+  table->field[4]->store(kind.str, kind.length - (&kind == &external ?
+                                                  6 : 1), cs);
+  if (full_access && body.length >= kind.length)
+  {
+    table->field[5]->store(body.str + kind.length, body.length - kind.length,
+                           cs);
+    table->field[5]->set_notnull();
+  }
+  copy_field_as_string(table->field[6],
+                       proc_table->field[MYSQL_PROC_FIELD_COMMENT]);
+  table->field[7]->store(definer, cs);
+  proc_table->field[MYSQL_PROC_FIELD_CREATED]->save_in_field(table->field[8]);
+  proc_table->field[MYSQL_PROC_FIELD_MODIFIED]->save_in_field(table->field[9]);
+  return schema_table_store_record(thd, table);
+}
+
+
+/*
+  The rows of INFORMATION_SCHEMA.ROUTINE_LIBRARIES for a routine: one for
+  each library of its USING, in order. Shown to whom the routine is.
+*/
+
+static int store_schema_routine_libraries(THD *thd, TABLE *table,
+                                          TABLE *proc_table,
+                                          LOOKUP_FIELD_VALUES *lookup,
+                                          bool full_access,
+                                          const char *sp_user)
+{
+  CHARSET_INFO *cs= system_charset_info;
+  LEX_CSTRING db, name, definer, libraries;
+  const Sp_handler *sph;
+  st_mysql_psm_using *list;
+  int rc, count;
+
+  proc_table->field[MYSQL_PROC_FIELD_DB]->val_str_nopad(thd->mem_root, &db);
+  proc_table->field[MYSQL_PROC_FIELD_NAME]->val_str_nopad(thd->mem_root, &name);
+  CHARSET_INFO *name_cs= proc_table->field[MYSQL_PROC_FIELD_NAME]->charset();
+  if ((rc= check_proc_record(name_cs, lookup, db, name)) != -1)
+    return rc;
+  if (proc_table->s->fields <= MYSQL_PROC_FIELD_LIBRARIES ||
+      proc_table->field[MYSQL_PROC_FIELD_LIBRARIES]->
+        val_str_nopad(thd->mem_root, &libraries) || !libraries.length)
+    return 0;
+  sph= Sp_handler::handler_mysql_proc((enum_sp_type)
+                                      proc_table->field[MYSQL_PROC_MYSQL_TYPE]->
+                                      val_int());
+  if (!sph)
+    return 0;
+  proc_table->field[MYSQL_PROC_FIELD_DEFINER]->val_str_nopad(thd->mem_root,
+                                                             &definer);
+  if (!full_access && strcmp(sp_user, definer.str) &&
+      check_some_routine_access(thd, db.str, name.str, sph))
+    return 0;
+  if ((count= psm_using_list(thd, libraries, &list)) < 0)
+    return 1;
+  for (int i= 0; i < count; i++)
+  {
+    restore_record(table, s->default_values);
+    table->field[0]->store(STRING_WITH_LEN("def"), cs);
+    table->field[1]->store(db, cs);
+    table->field[2]->store(name, cs);
+    table->field[3]->store(sph->type_lex_cstring(), cs);
+    table->field[4]->store((longlong) i + 1, true);
+    table->field[5]->store(STRING_WITH_LEN("def"), cs);
+    table->field[6]->store(list[i].db, list[i].db_length, cs);
+    table->field[7]->store(list[i].name, list[i].name_length, cs);
+    table->field[8]->store(list[i].alias, list[i].alias_length, cs);
+    if (schema_table_store_record(thd, table))
+      return 1;
+  }
+  return 0;
+}
+
+
+/* A row of mysql.proc for the information schema table idx */
+
+static int store_schema_proc_row(enum enum_schema_tables idx, THD *thd,
+                                 TABLE *table, TABLE *proc_table,
+                                 LOOKUP_FIELD_VALUES *lookup,
+                                 bool full_access, const char *sp_user)
+{
+  switch (idx) {
+  case SCH_PROCEDURES:
+    return store_schema_proc(thd, table, proc_table, lookup, full_access,
+                             sp_user);
+  case SCH_LIBRARIES:
+    return store_schema_library(thd, table, proc_table, lookup, full_access,
+                                sp_user);
+  case SCH_ROUTINE_LIBRARIES:
+    return store_schema_routine_libraries(thd, table, proc_table, lookup,
+                                          full_access, sp_user);
+  default:
+    return store_schema_params(thd, table, proc_table, lookup, full_access,
+                               sp_user);
+  }
+}
+
+
 int fill_schema_proc(THD *thd, TABLE_LIST *tables, COND *cond)
 {
   TABLE *proc_table;
@@ -7420,14 +7564,12 @@ int fill_schema_proc(THD *thd, TABLE_LIST *tables, COND *cond)
     goto err;
   thd->push_internal_handler(&err_handler);
 
-  res= schema_table_idx == SCH_PROCEDURES ?
-    store_schema_proc(thd, table, proc_table, &lookup, full_access,definer) :
-    store_schema_params(thd, table, proc_table, &lookup, full_access, definer);
+  res= store_schema_proc_row(schema_table_idx, thd, table, proc_table,
+                             &lookup, full_access, definer);
   while (!res && !proc_table->file->ha_index_next(proc_table->record[0]))
   {
-    res= schema_table_idx == SCH_PROCEDURES ?
-      store_schema_proc(thd, table, proc_table, &lookup, full_access, definer) :
-      store_schema_params(thd, table, proc_table, &lookup, full_access, definer);
+    res= store_schema_proc_row(schema_table_idx, thd, table, proc_table,
+                               &lookup, full_access, definer);
   }
   thd->pop_internal_handler();
 
@@ -10368,6 +10510,37 @@ ST_FIELD_INFO proc_fields_info[]=
 };
 
 
+ST_FIELD_INFO libraries_fields_info[]=
+{
+  Column("LIBRARY_CATALOG",         Catalog(),  NOT_NULL),
+  Column("LIBRARY_SCHEMA",          Name(),     NOT_NULL),
+  Column("LIBRARY_NAME",            Name(),     NOT_NULL),
+  Column("LIBRARY_LANGUAGE",        Name(),     NOT_NULL),
+  Column("LIBRARY_KIND",            Varchar(8), NOT_NULL),
+  Column("LIBRARY_BODY",       Longtext(65535), NULLABLE),
+  Column("LIBRARY_COMMENT",    Longtext(65535), NOT_NULL),
+  Column("DEFINER",                 Definer(),  NOT_NULL),
+  Column("CREATED",                Datetime(0), NOT_NULL),
+  Column("LAST_ALTERED",           Datetime(0), NOT_NULL),
+  CEnd()
+};
+
+
+ST_FIELD_INFO routine_libraries_fields_info[]=
+{
+  Column("ROUTINE_CATALOG",         Catalog(),  NOT_NULL),
+  Column("ROUTINE_SCHEMA",          Name(),     NOT_NULL),
+  Column("ROUTINE_NAME",            Name(),     NOT_NULL),
+  Column("ROUTINE_TYPE",            Varchar(13),NOT_NULL),
+  Column("ORDINAL_POSITION",        ULonglong(), NOT_NULL),
+  Column("LIBRARY_CATALOG",         Catalog(),  NOT_NULL),
+  Column("LIBRARY_SCHEMA",          Name(),     NOT_NULL),
+  Column("LIBRARY_NAME",            Name(),     NOT_NULL),
+  Column("LIBRARY_ALIAS",           Name(),     NOT_NULL),
+  CEnd()
+};
+
+
 ST_FIELD_INFO sequence_fields_info[]=
 {
   Column("SEQUENCE_CATALOG",            Catalog(),     NOT_NULL,
@@ -11076,6 +11249,8 @@ ST_SCHEMA_TABLE schema_tables[]=
   {"KEY_PERIOD_USAGE"_Lex_ident_i_s_table, Show::key_period_usage_fields_info, 0,
    get_all_tables, 0, get_schema_key_period_usage_record, 4, 5, 0,
    OPTIMIZE_I_S_TABLE | OPEN_FRM_FILE_ONLY},
+  {"LIBRARIES"_Lex_ident_i_s_table, Show::libraries_fields_info, 0,
+   fill_schema_proc, 0, 0, 1, 2, 0, 0},
   {"OPEN_TABLES"_Lex_ident_i_s_table, Show::open_tables_fields_info, 0,
    fill_open_tables, make_old_format, 0, -1, -1, 1, 0},
   {"OPTIMIZER_COSTS"_Lex_ident_i_s_table, Show::optimizer_costs_fields_info, 0,
@@ -11103,6 +11278,9 @@ ST_SCHEMA_TABLE schema_tables[]=
    1, 9, 0, OPTIMIZE_I_S_TABLE|OPEN_TABLE_ONLY},
   {"ROUTINES"_Lex_ident_i_s_table, Show::proc_fields_info, 0,
    fill_schema_proc, make_proc_old_format, 0, 2, 3, 0, 0},
+  {"ROUTINE_LIBRARIES"_Lex_ident_i_s_table,
+   Show::routine_libraries_fields_info, 0,
+   fill_schema_proc, 0, 0, 1, 2, 0, 0},
   {"SCHEMATA"_Lex_ident_i_s_table, Show::schema_fields_info, 0,
    fill_schema_schemata, make_schemata_old_format, 0, 1, -1, 0, 0},
   {"SCHEMA_PRIVILEGES"_Lex_ident_i_s_table,

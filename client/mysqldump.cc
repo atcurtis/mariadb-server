@@ -2871,11 +2871,14 @@ static void print_blob_as_hex(FILE *output_file, const char *str, ulong len)
 static uint dump_routines_for_db(char *db)
 {
   char       query_buff[QUERY_LENGTH];
-  const char *routine_type[]= {"FUNCTION",
+  /* Libraries first: the routines which use them need them at CREATE */
+  const char *routine_type[]= {"LIBRARY",
+                               "FUNCTION",
                                "PROCEDURE",
                                "PACKAGE",
                                "PACKAGE BODY"};
-  const char *create_caption_xml[]= {"Create Function",
+  const char *create_caption_xml[]= {"Create Library",
+                                     "Create Function",
                                      "Create Procedure",
                                      "Create Package",
                                      "Create Package Body"};
@@ -2889,7 +2892,8 @@ static uint dump_routines_for_db(char *db)
   int        db_cl_altered= FALSE;
   // before 10.3 packages are not supported
   uint upper_bound= mysql_get_server_version(mysql) >= 100300 ?
-                    array_elements(routine_type) : 2;
+                    array_elements(routine_type) : 3;
+  uint lower_bound= 1;
   DBUG_ENTER("dump_routines_for_db");
   DBUG_PRINT("enter", ("db: '%s'", db));
 
@@ -2918,8 +2922,15 @@ static uint dump_routines_for_db(char *db)
   if (opt_xml)
     fputs("\t<routines>\n", sql_file);
 
-  /* 0, retrieve and dump functions, 1, procedures, etc. */
-  for (i= 0; i < upper_bound; i++)
+  /* A server with libraries knows SHOW LIBRARY STATUS */
+  if (!mysql_query(mysql, "SHOW LIBRARY STATUS WHERE 0"))
+  {
+    mysql_free_result(mysql_store_result(mysql));
+    lower_bound= 0;
+  }
+
+  /* 0, retrieve and dump libraries, 1, functions, 2, procedures, etc. */
+  for (i= lower_bound; i < upper_bound; i++)
   {
     my_snprintf(query_buff, sizeof(query_buff),
                 "SHOW %s STATUS WHERE Db = '%s'",

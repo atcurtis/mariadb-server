@@ -1,0 +1,98 @@
+#
+# Libraries in the information schema, and in mariadb-dump
+#
+--source include/not_embedded.inc
+--source include/not_fenced.inc
+--source include/have_deep_thought.inc
+
+CREATE DATABASE lg;
+CREATE FUNCTION lg.library_log() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+
+let $libdir= $MYSQLTEST_VARDIR/psm_lib;
+perl;
+  use File::Path qw(mkpath);
+  mkpath("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  open(my $f, '>', "$ENV{MYSQLTEST_VARDIR}/psm_lib/show.x") or die;
+  print $f "show\n";
+  close($f);
+EOF
+
+CREATE DATABASE db1;
+CREATE LIBRARY db1.a LANGUAGE Deep_Thought COMMENT 'first' AS $$A$$;
+CREATE LIBRARY db1.b LANGUAGE Deep_Thought EXTERNAL NAME 'show.x';
+CREATE FUNCTION db1.f() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (a, b AS bb) EXTERNAL NAME 'libraries';
+CREATE PROCEDURE db1.p() LANGUAGE Deep_Thought USING (db1.b)
+  EXTERNAL NAME 'answer';
+CREATE FUNCTION db1.s() RETURNS INT RETURN 1;
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT lg.library_log();
+
+let $show=
+SELECT * FROM information_schema.LIBRARIES WHERE LIBRARY_SCHEMA = 'db1'
+  ORDER BY LIBRARY_NAME;
+let $show_using=
+SELECT * FROM information_schema.ROUTINE_LIBRARIES
+  WHERE ROUTINE_SCHEMA = 'db1' ORDER BY ROUTINE_NAME, ORDINAL_POSITION;
+let $show_routines=
+SELECT ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES
+  WHERE ROUTINE_SCHEMA = 'db1' ORDER BY ROUTINE_NAME;
+
+--echo #
+--echo # The views
+--echo #
+--replace_column 9 # 10 #
+eval $show;
+eval $show_using;
+--echo # A library is not a routine
+eval $show_routines;
+--echo # A lookup by name
+SELECT LIBRARY_NAME FROM information_schema.LIBRARIES
+  WHERE LIBRARY_SCHEMA = 'db1' AND LIBRARY_NAME = 'b';
+SELECT ROUTINE_NAME, LIBRARY_NAME FROM information_schema.ROUTINE_LIBRARIES
+  WHERE ROUTINE_SCHEMA = 'db1' AND ROUTINE_NAME = 'p';
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT db1.f();
+
+--echo #
+--echo # The code is shown only to whom SHOW CREATE LIBRARY shows it
+--echo #
+CREATE USER v@localhost;
+GRANT EXECUTE ON LIBRARY db1.a TO v@localhost;
+connect (v, localhost, v,,);
+SELECT LIBRARY_NAME, LIBRARY_KIND, LIBRARY_BODY
+  FROM information_schema.LIBRARIES WHERE LIBRARY_SCHEMA = 'db1';
+disconnect v;
+connection default;
+GRANT SHOW CREATE ROUTINE ON db1.* TO v@localhost;
+connect (v, localhost, v,,);
+SELECT LIBRARY_NAME, LIBRARY_KIND, LIBRARY_BODY
+  FROM information_schema.LIBRARIES WHERE LIBRARY_SCHEMA = 'db1'
+  ORDER BY LIBRARY_NAME;
+disconnect v;
+connection default;
+DROP USER v@localhost;
+
+--echo #
+--echo # mariadb-dump dumps the libraries before the routines which use them
+--echo #
+--exec $MYSQL_DUMP --routines --skip-comments --no-data db1 > $MYSQLTEST_VARDIR/tmp/library_show.sql
+DROP DATABASE db1;
+SELECT lg.library_log();
+CREATE DATABASE db1;
+--exec $MYSQL db1 < $MYSQLTEST_VARDIR/tmp/library_show.sql
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT lg.library_log();
+--replace_column 9 # 10 #
+eval $show;
+eval $show_using;
+eval $show_routines;
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT db1.f();
+--remove_file $MYSQLTEST_VARDIR/tmp/library_show.sql
+
+DROP DATABASE db1;
+DROP DATABASE lg;
+--remove_file $MYSQLTEST_VARDIR/psm_lib/show.x
+UNINSTALL PLUGIN Deep_Thought;
