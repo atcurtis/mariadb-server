@@ -1,0 +1,51 @@
+#
+# Java libraries AS a pom.xml, resolved with the distribution's Maven
+# Resolver into <psm_cache_dir>/java/.m2
+#
+--source include/have_psmjava_plugin.inc
+--source suite/psm/include/have_java_maven.inc
+
+--echo # Its dependencies, resolved from its repositories
+--source suite/psm/include/java_library_repo.inc
+--replace_result $MYSQLTEST_VARDIR VARDIR
+eval CREATE LIBRARY pa LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pa</artifactId><version>1</version><repositories><repository><id>t</id><url>file://$PSM_REPO</url></repository></repositories>$pom_a</project>';
+let $library= pa;
+--source suite/psm/include/java_library_tree.inc
+CREATE FUNCTION fpa() RETURNS TEXT NO SQL LANGUAGE Java USING (pa)
+  EXTERNAL NAME 'PsmLibA.answer';
+SELECT fpa();
+DROP FUNCTION fpa;
+DROP LIBRARY pa;
+
+--echo # Without <repositories>: only what the cache of artifacts has
+perl;
+  use File::Path qw(rmtree);
+  rmtree($ENV{PSM_M2});
+EOF
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+eval CREATE LIBRARY pl LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pl</artifactId><version>1</version>$pom_a</project>';
+--exec cp -r $PSM_REPO $PSM_M2
+eval CREATE LIBRARY pl LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pl</artifactId><version>1</version>$pom_a</project>';
+let $library= pl;
+--source suite/psm/include/java_library_tree.inc
+DROP LIBRARY pl;
+
+--echo # A dependency which is nowhere fails at once
+SET @start= NOW(6);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY pn LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pn</artifactId><version>1</version><dependencies><dependency><groupId>org.example</groupId><artifactId>nowhere</artifactId><version>1.0</version></dependency></dependencies></project>';
+SELECT TIMESTAMPDIFF(SECOND, @start, NOW(6)) < 10 AS at_once;
+let $library= pn;
+--source suite/psm/include/java_library_tree.inc
+
+--echo # A body which is not a pom
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY px LANGUAGE Java AS 'not a pom';
+let $library= px;
+--source suite/psm/include/java_library_tree.inc
+
+perl;
+  use File::Path qw(rmtree);
+  rmtree($ENV{PSM_REPO});
+  rmtree($ENV{PSM_M2});
+EOF

@@ -1,0 +1,28 @@
+# Its dependencies, resolved from its repositories
+CREATE LIBRARY pa LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pa</artifactId><version>1</version><repositories><repository><id>t</id><url>file://VARDIR/repo</url></repository></repositories><dependencies><dependency><groupId>org.example</groupId><artifactId>psm-lib-a</artifactId><version>1.0</version></dependency></dependencies></project>';
+pa: 000-psm-lib-a-1.0.jar 001-psm-lib-b-1.0.jar (new); copies 1
+CREATE FUNCTION fpa() RETURNS TEXT NO SQL LANGUAGE Java USING (pa)
+EXTERNAL NAME 'PsmLibA.answer';
+SELECT fpa();
+fpa()
+a:b
+DROP FUNCTION fpa;
+DROP LIBRARY pa;
+# Without <repositories>: only what the cache of artifacts has
+CREATE LIBRARY pl LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pl</artifactId><version>1</version><dependencies><dependency><groupId>org.example</groupId><artifactId>psm-lib-a</artifactId><version>1.0</version></dependency></dependencies></project>';
+ERROR HY000: Java: Could not find artifact org.example:psm-lib-a:jar:1.0
+CREATE LIBRARY pl LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pl</artifactId><version>1</version><dependencies><dependency><groupId>org.example</groupId><artifactId>psm-lib-a</artifactId><version>1.0</version></dependency></dependencies></project>';
+pl: 000-psm-lib-a-1.0.jar 001-psm-lib-b-1.0.jar (new); copies 1
+DROP LIBRARY pl;
+# A dependency which is nowhere fails at once
+SET @start= NOW(6);
+CREATE LIBRARY pn LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pn</artifactId><version>1</version><dependencies><dependency><groupId>org.example</groupId><artifactId>nowhere</artifactId><version>1.0</version></dependency></dependencies></project>';
+ERROR HY000: Java: Could not find artifact org.example:nowhere:jar:1.0
+SELECT TIMESTAMPDIFF(SECOND, @start, NOW(6)) < 10 AS at_once;
+at_once
+1
+pn: no copy; copies 0
+# A body which is not a pom
+CREATE LIBRARY px LANGUAGE Java AS 'not a pom';
+ERROR HY000: Java: the pom can not be read: only whitespace content allowed before start tag and not n (position: START_DOCUMENT seen n... @1:2) 
+px: no copy; copies 0

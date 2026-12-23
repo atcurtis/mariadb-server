@@ -33,6 +33,8 @@ Build-Depends:
  liblzma-dev,
  liblzo2-dev,
  libmariadb-java,
+ libmaven-resolver-java,
+ libmaven3-core-java,
  libncurses-dev,
  libnuma-dev [linux-any],
  libpam0g-dev,
@@ -44,6 +46,7 @@ Build-Depends:
  libssl-dev:native,
  libsystemd-dev [linux-any],
  liburing-dev [linux-any],
+ libwagon-http-java,
  libxml2-dev,
  libzstd-dev (>= 1.1.3),
  lsb-release,
@@ -1370,6 +1373,10 @@ Depends:
  mariadb-server (= ${server:Version}),
  ${misc:Depends},
  ${shlibs:Depends},
+Recommends:
+ libmaven-resolver-java,
+ libmaven3-core-java,
+ libwagon-http-java,
 Description: Java stored routines for MariaDB
  Stored procedures and functions of MariaDB can be written in Java, as static
  methods of a class (LANGUAGE Java EXTERNAL NAME). The server starts a Java

@@ -1,0 +1,19 @@
+#
+# Without the Maven Resolver packages, here hidden with -Dpsm.java.maven=off
+# in java_config_file, a pom library can't load, and a jar library can
+#
+--source include/have_psmjava_plugin.inc
+--source suite/psm/include/java_library_files.inc
+
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY pa LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pa</artifactId><version>1</version></project>';
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+let $library= la;
+--source suite/psm/include/java_library_tree.inc
+DROP LIBRARY la;
+
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/permitted");
+EOF

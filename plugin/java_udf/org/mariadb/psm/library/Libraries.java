@@ -17,9 +17,15 @@
 package org.mariadb.psm.library;
 
 import java.io.IOException;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.mysql.udf.UDFException;
@@ -33,7 +39,15 @@ public final class Libraries {
     /* enum_psm_library_op */
     static final int CREATE = 0, OPTIMIZE = 1, DROP = 2;
 
-    private static LibraryStore store;
+    static final String NO_MAVEN = "pom libraries need the Maven Resolver "
+            + "packages (libmaven-resolver-java, libmaven3-core-java, "
+            + "libwagon-http-java)";
+    /* The distribution's Maven artifacts, which a pom's resolution uses */
+    static final Path SYSTEM_REPOSITORY = Paths.get("/usr/share/maven-repo");
+
+    /* Read without the lock, so that a lookup doesn't wait for a load */
+    private static volatile LibraryStore store;
+    private static PomResolver resolver;
     private static List<String> permittedDirs = new ArrayList<>();
     private static List<String> notes = new ArrayList<>();
 
@@ -76,8 +90,48 @@ public final class Libraries {
         return permitted;
     }
 
-    static synchronized LibraryStore store() {
+    static LibraryStore store() {
         return store;
+    }
+
+    /*
+      MavenPomResolver, from java_udf_maven.jar beside java_udf.jar and the
+      packaged jars java_udf_maven.classpath lists, loaded at the first pom.
+      -Dpsm.java.maven=off hides it, for the test of its absence.
+    */
+    private static PomResolver resolver() throws LibraryException {
+        if (resolver != null)
+            return resolver;
+        if ("off".equals(System.getProperty("psm.java.maven")))
+            throw new LibraryException(NO_MAVEN);
+        try {
+            Path dir = Paths.get(Libraries.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI()).getParent();
+            Path jar = dir.resolve("java_udf_maven.jar");
+            Path list = dir.resolve("java_udf_maven.classpath");
+            if (!Files.isRegularFile(jar) || !Files.isRegularFile(list))
+                throw new LibraryException(NO_MAVEN);
+            List<URL> urls = new ArrayList<>();
+            urls.add(jar.toUri().toURL());
+            for (String line : Files.readAllLines(list, StandardCharsets.UTF_8)) {
+                if (line.trim().isEmpty())
+                    continue;
+                Path p = Paths.get(line.trim());
+                if (!Files.isRegularFile(p))
+                    throw new LibraryException(NO_MAVEN + ": " + p
+                            + " is missing");
+                urls.add(p.toUri().toURL());
+            }
+            ClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]),
+                    Libraries.class.getClassLoader());
+            resolver = (PomResolver) loader.loadClass(
+                    "org.mariadb.psm.maven.MavenPomResolver")
+                    .getDeclaredConstructor().newInstance();
+            return resolver;
+        } catch (IOException | URISyntaxException
+                | ReflectiveOperationException | LinkageError e) {
+            throw new LibraryException(NO_MAVEN + ": " + e, e);
+        }
     }
 
     /*
@@ -110,8 +164,14 @@ public final class Libraries {
 
     private static String install(boolean external, String db, String name,
                                   String body) throws LibraryException {
-        if (!external)
-            return "pom libraries are not built in";
+        if (!external) {
+            List<Path> readOnly = Files.isDirectory(SYSTEM_REPOSITORY)
+                    ? Collections.singletonList(SYSTEM_REPOSITORY)
+                    : Collections.<Path>emptyList();
+            store.install(db, name, resolver().resolve(body,
+                    store.artifacts(), readOnly));
+            return null;
+        }
         store.install(db, name,
                 JarLibrary.closure(Paths.get(body), permitted()));
         return null;
@@ -135,7 +195,7 @@ public final class Libraries {
     }
 
     /* Whether this process has the library: else the server is asked */
-    public static synchronized boolean has(String db, String name) {
+    public static boolean has(String db, String name) {
         return store.current(db, name) != null;
     }
 }

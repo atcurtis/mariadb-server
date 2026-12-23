@@ -100,6 +100,14 @@ public final class LibraryStore {
         return b.toString();
     }
 
+    /*
+      Where a pom library's artifacts are kept, as Maven's local repository:
+      a name with a '.' first is neither libs nor cache
+    */
+    public Path artifacts() {
+        return root.resolve(".m2");
+    }
+
     static String key(String db, String name) {
         return encode(db) + "." + encode(name);
     }
