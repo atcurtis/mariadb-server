@@ -1,0 +1,73 @@
+#
+# Libraries of a language which runs fenced: load_library and
+# psm_library() through the fence process
+#
+--source include/not_embedded.inc
+--source include/have_psm_fence.inc
+--source include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Fenced SONAME '$PSM_EXAMPLE_SO';
+
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Fenced EXTERNAL NAME 'library_log';
+--echo # The log of the session's process, empty to begin with
+--disable_result_log
+SELECT library_log();
+--enable_result_log
+
+--echo #
+--echo # CREATE: the process loads it
+--echo #
+CREATE LIBRARY l1 LANGUAGE Deep_Fenced AS $$x$$;
+SELECT library_log();
+--error ER_CANT_INITIALIZE_UDF
+CREATE OR REPLACE LIBRARY l1 LANGUAGE Deep_Fenced AS $$fail$$;
+SHOW CREATE LIBRARY l1;
+CREATE LIBRARY l2 LANGUAGE Deep_Fenced AS 'warn';
+SELECT library_log();
+
+--echo #
+--echo # USING, and psm_library() from the process
+--echo #
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+  USING (l1, l2 AS two) EXTERNAL NAME 'libraries';
+SELECT f();
+CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+  USING (l2, l1) AS $$libraries$$;
+SELECT g();
+CREATE FUNCTION fl() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+  EXTERNAL NAME 'library:test.l1';
+SELECT fl();
+
+--echo # A library of another language
+CREATE LIBRARY t1 LANGUAGE Deep_Thought AS $$t$$;
+--error ER_SP_LIBRARY_OTHER_LANGUAGE
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+  USING (t1) EXTERNAL NAME 'libraries';
+CREATE FUNCTION fo() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+  EXTERNAL NAME 'library:test.t1';
+--error ER_SP_LIBRARY_OTHER_LANGUAGE
+SELECT fo();
+DROP FUNCTION fo;
+DROP LIBRARY t1;
+
+--echo #
+--echo # OPTIMIZE: the rows of the process's notes
+--echo #
+OPTIMIZE LIBRARY l1, l2;
+SELECT library_log();
+
+--echo #
+--echo # DROP: the process forgets it
+--echo #
+DROP LIBRARY l2;
+SELECT library_log();
+SELECT f();
+
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP FUNCTION fl;
+DROP LIBRARY l1;
+DROP FUNCTION library_log;
+UNINSTALL PLUGIN Deep_Fenced;
+UNINSTALL PLUGIN Deep_Thought;

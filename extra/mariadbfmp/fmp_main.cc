@@ -104,6 +104,7 @@ static bool for_session(Psm_fence_msg type)
   case PSM_FENCE_SESSION: case PSM_FENCE_FIND: case PSM_FENCE_COMPILE:
   case PSM_FENCE_EXECUTE: case PSM_FENCE_RELEASE:
   case PSM_FENCE_CLOSE_SESSION: case PSM_FENCE_KILL:
+  case PSM_FENCE_LOAD_LIBRARY:
     return true;
   default:
     return false;
@@ -220,11 +221,30 @@ static bool read_params(Psm_fence_reader *r,
 }
 
 
+/* The libraries of USING, after the parameters of FIND and COMPILE */
+static bool read_using(Psm_fence_reader *r,
+                       std::vector<st_mysql_psm_using> *libs)
+{
+  uint32 count;
+  if (r->u32(&count))
+    return true;
+  libs->resize(count);
+  for (st_mysql_psm_using &l : *libs)
+  {
+    if (r->bytes(&l.db, &l.db_length) || r->bytes(&l.name, &l.name_length) ||
+        r->bytes(&l.alias, &l.alias_length))
+      return true;
+  }
+  return false;
+}
+
+
 /* The requests of a session which start with the changed variables */
 static bool has_variables(Psm_fence_msg type)
 {
   return type == PSM_FENCE_FIND || type == PSM_FENCE_COMPILE ||
-         type == PSM_FENCE_EXECUTE || type == PSM_FENCE_RELEASE;
+         type == PSM_FENCE_EXECUTE || type == PSM_FENCE_RELEASE ||
+         type == PSM_FENCE_LOAD_LIBRARY;
 }
 
 /* The global variables, then those of the session, which the server set */
@@ -318,17 +338,37 @@ static void serve(Fmp_message &m)
     const char *text;
     size_t length;
     std::vector<st_mysql_psm_param> params;
+    std::vector<st_mysql_psm_using> libs;
     MYSQL_PSM_ROUTINE handle= NULL;
-    if (r.bytes(&text, &length) || read_params(&r, &params))
+    if (r.bytes(&text, &length) || read_params(&r, &params) ||
+        read_using(&r, &libs))
       break;
     if (m.type == PSM_FENCE_FIND || fmp_language->compile)
       rc= fmp_find(session, m.call_id, &ops, m.type == PSM_FENCE_COMPILE,
-                   &handle, text, length, params.data(), (int) params.size());
+                   &handle, text, length, params.data(), (int) params.size(),
+                   libs.data(), (int) libs.size());
     if (!rc)
     {
       session->handles.insert(handle);
       reply.u64((uint64) (intptr) handle);
     }
+    break;
+  }
+  case PSM_FENCE_LOAD_LIBRARY:
+  {
+    uint8 op, external;
+    st_mysql_psm_library library;
+    if (r.u8(&op) || op > PSM_LIBRARY_DROP ||
+        r.bytes(&library.db, &library.db_length) ||
+        r.bytes(&library.name, &library.name_length) || r.u8(&external) ||
+        r.bytes(&library.body, &library.body_length))
+      break;
+    library.external= (char) external;
+    if (!fmp_language->load_library)
+      fmp_message(ER_UNKNOWN_ERROR, 0, "the language has no libraries");
+    else
+      rc= fmp_load_library(session, m.call_id, &ops,
+                           (enum_psm_library_op) op, &library);
     break;
   }
   case PSM_FENCE_EXECUTE:

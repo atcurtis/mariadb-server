@@ -1,0 +1,83 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Fenced SONAME 'psm_example.so';
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+LANGUAGE Deep_Fenced EXTERNAL NAME 'library_log';
+# The log of the session's process, empty to begin with
+SELECT library_log();
+#
+# CREATE: the process loads it
+#
+CREATE LIBRARY l1 LANGUAGE Deep_Fenced AS $$x$$;
+SELECT library_log();
+library_log()
+create test.l1 AS x
+CREATE OR REPLACE LIBRARY l1 LANGUAGE Deep_Fenced AS $$fail$$;
+ERROR HY000: Deep_Thought: library l1 fails to load
+SHOW CREATE LIBRARY l1;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+l1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `l1`
+    LANGUAGE `Deep_Fenced`
+AS $$x$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+CREATE LIBRARY l2 LANGUAGE Deep_Fenced AS 'warn';
+Warnings:
+Warning	1105	Deep_Thought: library l2 has a warning
+SELECT library_log();
+library_log()
+create test.l1 AS fail; create test.l2 AS warn
+#
+# USING, and psm_library() from the process
+#
+CREATE FUNCTION f() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+USING (l1, l2 AS two) EXTERNAL NAME 'libraries';
+SELECT f();
+f()
+l1=test.l1:AS:x, two=test.l2:AS:warn
+CREATE FUNCTION g() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+USING (l2, l1) AS $$libraries$$;
+SELECT g();
+g()
+l2=test.l2:AS:warn, l1=test.l1:AS:x
+CREATE FUNCTION fl() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+EXTERNAL NAME 'library:test.l1';
+SELECT fl();
+fl()
+test.l1:AS:x
+# A library of another language
+CREATE LIBRARY t1 LANGUAGE Deep_Thought AS $$t$$;
+CREATE FUNCTION h() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+USING (t1) EXTERNAL NAME 'libraries';
+ERROR HY000: LIBRARY test.t1 is of LANGUAGE Deep_Thought
+CREATE FUNCTION fo() RETURNS TEXT NO SQL LANGUAGE Deep_Fenced
+EXTERNAL NAME 'library:test.t1';
+SELECT fo();
+ERROR HY000: LIBRARY test.t1 is of LANGUAGE Deep_Thought
+DROP FUNCTION fo;
+DROP LIBRARY t1;
+#
+# OPTIMIZE: the rows of the process's notes
+#
+OPTIMIZE LIBRARY l1, l2;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+test.l2	optimize	Warning	Deep_Thought: library l2 has a warning
+test.l2	optimize	status	OK
+SELECT library_log();
+library_log()
+optimize test.l1 AS x; optimize test.l2 AS warn
+#
+# DROP: the process forgets it
+#
+DROP LIBRARY l2;
+SELECT library_log();
+library_log()
+drop test.l2
+SELECT f();
+f()
+l1=test.l1:AS:x, two=test.l2:missing
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP FUNCTION fl;
+DROP LIBRARY l1;
+DROP FUNCTION library_log;
+UNINSTALL PLUGIN Deep_Fenced;
+UNINSTALL PLUGIN Deep_Thought;

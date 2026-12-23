@@ -2,8 +2,6 @@
 # create one, ALTER ROUTINE to alter or drop it, SHOW CREATE ROUTINE (or
 # being its definer) to see it, and EXECUTE, granted ON LIBRARY. No SUPER.
 --source include/not_embedded.inc
-# load_library in a fence process is not there yet
---source suite/psm/include/not_fenced.inc
 --source suite/psm/include/have_deep_thought.inc
 
 CREATE DATABASE db1;

@@ -133,14 +133,12 @@ static const char *fmp_cache_dir(void)
   return cache_dir.c_str();
 }
 
-/* Not through the fence yet: no library is known */
-static int fmp_library(MYSQL_THD, const char *, size_t,
+/* The server says what a library is, see fmp_ask_library() */
+static int fmp_library(MYSQL_THD, const char *db, size_t db_length,
                        const char *name, size_t name_length,
-                       struct st_mysql_psm_library *)
+                       struct st_mysql_psm_library *library)
 {
-  fmp_my_printf_error(ER_SP_DOES_NOT_EXIST, "LIBRARY %.*s does not exist",
-                      MYF(0), (int) name_length, name);
-  return 1;
+  return fmp_ask_library(db, db_length, name, name_length, library);
 }
 
 static struct psm_library_service_st psm_library_handler=

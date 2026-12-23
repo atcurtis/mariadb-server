@@ -40,7 +40,7 @@
 #include <string>
 #include <mutex>
 
-#define PSM_FENCE_PROTOCOL_VERSION 3
+#define PSM_FENCE_PROTOCOL_VERSION 4
 
 /*
   The messages, and their bodies. A variable is bytes, an option as on a
@@ -64,8 +64,13 @@
   the global variables changed since its last request, uint32 count, the
   session ones changed since then; after that:
   FIND, COMPILE  bytes the name or code, uint32 count, then for each
-                 parameter bytes name, uint32 mode, bytes type
+                 parameter bytes name, uint32 mode, bytes type, then uint32
+                 count, and for each library of USING bytes db, bytes name,
+                 bytes alias
                  reply: uint64 handle
+  LOAD_LIBRARY   uint8 op (enum_psm_library_op), bytes db, bytes name,
+                 uint8 external, bytes body (the code, or the full path of
+                 the file)
   EXECUTE        uint64 handle, uint8
                  is_function, uint8 no_sql, bytes routine_name, uint64
                  connection_id, uint32 session_status(), uint32 count, then
@@ -101,6 +106,12 @@
                  reply: int64 seconds, uint64 microseconds
   SECONDS_TO_TIME  int64 seconds, uint64 microseconds
                  reply: a value (time)
+  LIBRARY        bytes db, bytes name: psm_library() of the plugin, while
+                 FIND, COMPILE or LOAD_LIBRARY waits (LOAD_LIBRARY has no
+                 call)
+                 reply: result 0, uint8 external, bytes body; or result 1
+                 for a library which doesn't exist; or -1 after an error,
+                 which the server keeps
   The fmp leader (mariadbfmp --leader), on its own channel, forks the fence
   processes and waits for them; the server asks it, one request at a time,
   and each gets a REPLY:
@@ -126,11 +137,11 @@
 
   REPLY          int32 result, what the request's reply has above, for a
                  request of a session (SESSION, FIND, COMPILE, EXECUTE,
-                 RELEASE) a uint32 count and the session variables whose
-                 values the plugin changed, except opaque and read-only ones,
-                 then an operation list: messages, and for EXECUTE the rest
-                 of what the routine did. A variable set to NULL is
-                 "--name" with no value.
+                 RELEASE, LOAD_LIBRARY) a uint32 count and the session
+                 variables whose values the plugin changed, except opaque
+                 and read-only ones, then an operation list: messages, and
+                 for EXECUTE the rest of what the routine did. A variable
+                 set to NULL is "--name" with no value.
 */
 enum Psm_fence_msg : uint8
 {
@@ -153,7 +164,9 @@ enum Psm_fence_msg : uint8
   PSM_FENCE_OPS_WAIT,
   PSM_FENCE_SPAWN,
   PSM_FENCE_END,
-  PSM_FENCE_STATUS
+  PSM_FENCE_STATUS,
+  PSM_FENCE_LOAD_LIBRARY,
+  PSM_FENCE_LIBRARY
 };
 
 /* The numbers of an argument in EXECUTE */

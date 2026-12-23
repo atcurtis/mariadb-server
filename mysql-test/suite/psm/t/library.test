@@ -3,8 +3,6 @@
 # DROP, and never reads itself. Deep_Thought keeps a list of its
 # load_library calls, which library_log() returns and empties.
 --source include/not_embedded.inc
-# load_library in a fence process is not there yet
---source suite/psm/include/not_fenced.inc
 --source suite/psm/include/have_deep_thought.inc
 --replace_regex /\.dll/.so/
 eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';

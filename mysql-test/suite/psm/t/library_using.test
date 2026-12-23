@@ -3,7 +3,6 @@
 # find() and compile() and asks the server about with psm_library()
 #
 --source include/not_embedded.inc
---source include/not_fenced.inc
 --source include/have_deep_thought.inc
 INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
 

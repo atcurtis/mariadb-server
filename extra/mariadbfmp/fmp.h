@@ -129,7 +129,15 @@ int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
 */
 int fmp_find(Fmp_session *session, uint64 call_id, Fmp_ops *ops,
              bool compile, MYSQL_PSM_ROUTINE *handle, const char *text,
-             size_t length, const st_mysql_psm_param *params, int count);
+             size_t length, const st_mysql_psm_param *params, int count,
+             const st_mysql_psm_using *libs, int lib_count);
+/* LOAD_LIBRARY: the plugin's load_library(), as a call of the request */
+int fmp_load_library(Fmp_session *session, uint64 call_id, Fmp_ops *ops,
+                     enum_psm_library_op op,
+                     const st_mysql_psm_library *library);
+/* psm_library() of the plugin, which asks the server (LIBRARY) */
+int fmp_ask_library(const char *db, size_t db_length, const char *name,
+                    size_t name_length, st_mysql_psm_library *library);
 /* Sends what the call has kept, before a request which needs an answer */
 bool fmp_flush(Fmp_context *call);
 uint64 fmp_call_id(Fmp_context *call);
