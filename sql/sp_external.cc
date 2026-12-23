@@ -123,6 +123,39 @@ extern "C" int psm_in_fence(void)
 
 
 /*
+  The server's side of psm_library_service. Where each language plugin keeps
+  what it makes of its libraries, see psm_cache_dir(): by default
+  #psm_cache in the data directory, which is never taken for a database.
+*/
+
+READ_ONLY_SYSVAR char *opt_psm_cache_dir;
+
+void psm_library_init()
+{
+  static char path[FN_REFLEN];
+  if (opt_psm_cache_dir && *opt_psm_cache_dir)
+    return;
+  fn_format(path, "#psm_cache", mysql_real_data_home, "",
+            MY_UNPACK_FILENAME | MY_SAFE_PATH);
+  opt_psm_cache_dir= path;
+}
+
+extern "C" const char *psm_cache_dir(void)
+{
+  return opt_psm_cache_dir;
+}
+
+extern "C" int psm_library(MYSQL_THD thd, const char *db, size_t db_length,
+                           const char *name, size_t name_length,
+                           struct st_mysql_psm_library *library)
+{
+  my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "LIBRARY",
+           ErrConvString(name, name_length, &my_charset_utf8mb4_bin).ptr());
+  return 1;
+}
+
+
+/*
   Whether a language is in psm_fenced, a list of names separated by commas.
   Case does not matter, and spaces around a name are ignored.
 */
@@ -310,7 +343,8 @@ static bool psm_compile(THD *thd, Psm_language *language,
                         sp_head *sp, const st_mysql_psm_param *params,
                         int count)
 {
-  if (!language->compile(thd, handle, code.str, code.length, params, count))
+  if (!language->compile(thd, handle, code.str, code.length, params, count,
+                         NULL, 0))
     return false;
   /* A KILL can be why it failed: then its error, as for execute() */
   if (!thd->is_error() && !thd->check_killed())
@@ -1356,7 +1390,7 @@ static bool psm_find_again(THD *thd, Psm_routine *routine,
         psm_compile(thd, owner->impl, &owner->handle, code, sp, params,
                     count) :
         owner->impl->find(thd, &owner->handle, code.str, code.length,
-                          params, count))
+                          params, count, NULL, 0))
       return true;
     owner->serial= psm_fence_serial(owner->impl);
   }
@@ -1489,7 +1523,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
                                  &routine->handle, code, sp, params, count)
                    : routine->impl->find(thd, &routine->handle,
                                              code.str, code.length,
-                                             params, count)))
+                                             params, count, NULL, 0)))
       goto err_unlock;
     if (!routine->owner)
       routine->serial= routine->fenced ? psm_fence_serial(routine->impl) : 0;

@@ -105,6 +105,7 @@ static int test_untz(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_name(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_connection(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_status(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_cache_dir(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -149,6 +150,7 @@ static const struct
   {"name", test_name},
   {"connection", test_connection},
   {"status", test_status},
+  {"cache_dir", test_cache_dir},
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
   {"signature", test_signature},
@@ -242,7 +244,9 @@ static int simple_psm_find(MYSQL_THD thd __attribute__((unused)),
                            MYSQL_PSM_ROUTINE *handle,
                            const char *name, size_t name_length,
                            const struct st_mysql_psm_param *params,
-                           int param_count)
+                           int param_count,
+                           const struct st_mysql_psm_using *libs __attribute__((unused)),
+                           int lib_count __attribute__((unused)))
 {
   dispatch_ptr dispatch= NULL;
   size_t i;
@@ -336,7 +340,9 @@ static int simple_psm_compile(MYSQL_THD thd,
                               MYSQL_PSM_ROUTINE *handle,
                               const char *body, size_t body_length,
                               const struct st_mysql_psm_param *params,
-                              int param_count)
+                              int param_count,
+                              const struct st_mysql_psm_using *libs __attribute__((unused)),
+                              int lib_count __attribute__((unused)))
 {
   MYSQL_PSM_ROUTINE routine;
   size_t names_length= 0;
@@ -401,11 +407,13 @@ err:
 static int session_psm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                             const char *name, size_t name_length,
                             const struct st_mysql_psm_param *params __attribute__((unused)),
-                            int param_count __attribute__((unused)))
+                            int param_count __attribute__((unused)),
+                            const struct st_mysql_psm_using *libs,
+                            int lib_count)
 {
   if (name_length != 6 || strncasecmp(name, "visits", 6))
     return simple_psm_find(thd, handle, name, name_length, params,
-                           param_count);
+                           param_count, libs, lib_count);
   if (!(*handle= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(**handle))))
     return -1;
   (*handle)->dispatch= test_visits;
@@ -776,6 +784,15 @@ static int test_status(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 {
   return context->cb->store_integer(context, -1,
                                     context->cb->session_status(context), 1);
+}
+
+
+/* psm_cache_dir(): where a language keeps what it makes of its libraries */
+static int test_cache_dir(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                          MYSQL_PSM_CONTEXT context)
+{
+  const char *dir= psm_cache_dir();
+  return context->cb->store_string(context, -1, dir, strlen(dir), NULL);
 }
 
 
@@ -1556,6 +1573,7 @@ static struct st_mysql_psmlanguage simple_psm_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                   */
   simple_psm_find,                  /* function resolution function */
   simple_psm_compile,               /* compile function */
+  NULL,                             /* load_library: no libraries */
   simple_psm_release,               /* function release function   */
   simple_psm_execute,               /* execute function */
   NULL,                             /* close session function */
@@ -1573,6 +1591,7 @@ static struct st_mysql_psmlanguage session_psm_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                   */
   session_psm_find,                 /* function resolution function */
   NULL,                             /* compile function */
+  NULL,                             /* load_library: no libraries */
   simple_psm_release,               /* function release function   */
   session_psm_execute,              /* execute function */
   session_psm_close,                /* close session function */
@@ -1589,7 +1608,9 @@ static int alias_psm_find(MYSQL_THD thd __attribute__((unused)),
                           MYSQL_PSM_ROUTINE *handle,
                           const char *name, size_t name_length,
                           const struct st_mysql_psm_param *params __attribute__((unused)),
-                          int param_count __attribute__((unused)))
+                          int param_count __attribute__((unused)),
+                          const struct st_mysql_psm_using *libs __attribute__((unused)),
+                          int lib_count __attribute__((unused)))
 {
   if (name_length != 5 || strncasecmp(name, "alias", 5))
   {
@@ -1618,6 +1639,7 @@ static struct st_mysql_psmlanguage alias_psm_descriptor=
   0,
   alias_psm_find,
   NULL,
+  NULL,
   simple_psm_release,
   alias_psm_execute,
   NULL,
@@ -1632,6 +1654,7 @@ static struct st_mysql_psmlanguage fenced_psm_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED | PSM_FLAGS_FENCE_REQUIRED,
   simple_psm_find,
   simple_psm_compile,
+  NULL,
   simple_psm_release,
   simple_psm_execute,
   NULL,

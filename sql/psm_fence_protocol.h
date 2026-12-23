@@ -40,7 +40,7 @@
 #include <string>
 #include <mutex>
 
-#define PSM_FENCE_PROTOCOL_VERSION 2
+#define PSM_FENCE_PROTOCOL_VERSION 3
 
 /*
   The messages, and their bodies. A variable is bytes, an option as on a
@@ -55,7 +55,8 @@
   From the server; each gets a REPLY, except KILL:
   HELLO          uint32 protocol version, bytes lc_messages_dir, bytes the
                  language of the server's messages, bytes character_sets_dir,
-                 uint32 count, variables (the plugin's global ones)
+                 bytes psm_cache_dir, uint32 count, variables (the plugin's
+                 global ones)
                  reply: uint64 psm_flags, bytes the language's name, uint8
                  has compile(), uint8 has close_session()
   SESSION        uint64 session, uint32 count, variables (its session ones)

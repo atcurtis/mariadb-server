@@ -1,0 +1,19 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'cache_dir';
+SELECT @@psm_cache_dir;
+@@psm_cache_dir
+DATADIR/#psm_cache
+SELECT cache_dir() = @@psm_cache_dir AS same;
+same
+1
+SET GLOBAL psm_cache_dir= '/tmp';
+ERROR HY000: Variable 'psm_cache_dir' is a read only variable
+DROP FUNCTION cache_dir;
+CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'cache_dir';
+SELECT cache_dir() = @@psm_cache_dir AS same_fenced;
+same_fenced
+1
+DROP FUNCTION cache_dir;
+UNINSTALL PLUGIN Deep_Thought;

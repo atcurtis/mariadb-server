@@ -518,7 +518,9 @@ static void append(char **pos, const char *text, size_t length)
 static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
                       const char *body, size_t body_length,
                       const struct st_mysql_psm_param *params,
-                      int param_count)
+                      int param_count,
+                      const struct st_mysql_psm_using *libs __attribute__((unused)),
+                      int lib_count __attribute__((unused)))
 {
   static const char head[]= "(async function (";
   static const char head2[]= ") { return [await (async function () {";
@@ -640,7 +642,9 @@ static int js_find(MYSQL_THD thd __attribute__((unused)),
                    size_t name_length __attribute__((unused)),
                    const struct st_mysql_psm_param *params
                      __attribute__((unused)),
-                   int param_count __attribute__((unused)))
+                   int param_count __attribute__((unused)),
+                   const struct st_mysql_psm_using *libs __attribute__((unused)),
+                   int lib_count __attribute__((unused)))
 {
   *phandle= NULL;
   report("a routine has its code after AS, not an EXTERNAL NAME");
@@ -873,6 +877,7 @@ static struct st_mysql_psmlanguage js_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,
   js_find,
   js_compile,
+  NULL,
   js_release,
   js_execute,
   js_close_session,

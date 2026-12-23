@@ -81,6 +81,8 @@ public:
 
 /* psm_fenced: the languages whose routines are fenced by default */
 extern char *psm_fenced_languages;
+extern char *opt_psm_cache_dir;
+void psm_library_init();
 
 void psm_release_routines(THD *thd);
 void psm_close_sessions(THD *thd);

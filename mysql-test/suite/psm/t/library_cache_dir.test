@@ -1,0 +1,24 @@
+# psm_cache_dir: where each language plugin keeps a directory of its own for
+# its libraries, read by the plugin with psm_cache_dir(), in the server and
+# in a fence process alike. By default #psm_cache in the data directory.
+--source include/not_embedded.inc
+--source suite/psm/include/have_deep_thought.inc
+
+CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'cache_dir';
+let $datadir= `SELECT @@datadir`;
+--replace_result $datadir DATADIR/
+SELECT @@psm_cache_dir;
+SELECT cache_dir() = @@psm_cache_dir AS same;
+--error ER_INCORRECT_GLOBAL_LOCAL_VAR
+SET GLOBAL psm_cache_dir= '/tmp';
+DROP FUNCTION cache_dir;
+
+if ($PSM_FENCE)
+{
+  CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL
+    LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'cache_dir';
+  SELECT cache_dir() = @@psm_cache_dir AS same_fenced;
+  DROP FUNCTION cache_dir;
+}
+UNINSTALL PLUGIN Deep_Thought;

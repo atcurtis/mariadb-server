@@ -122,6 +122,7 @@
 #include "sql_reload.h"  // reload_acl_and_cache
 #include "sp_head.h"  // init_sp_psi_keys
 #include "psm_fence.h"  // psm_fence_processes
+#include "sp_external.h"  // psm_library_init
 #include "log_cache.h"
 #include <mysqld_default_groups.h>
 
@@ -9399,6 +9400,7 @@ static int get_options(int *argc_ptr, char ***argv_ptr)
   if (fix_paths())
     return 1;
   psm_fence_init();
+  psm_library_init();
 
   /*
     Set some global variables from the global_system_variables

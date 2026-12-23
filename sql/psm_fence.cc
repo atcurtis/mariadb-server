@@ -900,6 +900,7 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
   w.bytes(language, strlen(language));
   w.bytes(charsets_dir ? charsets_dir : "",
           charsets_dir ? strlen(charsets_dir) : 0);
+  w.bytes(psm_cache_dir(), strlen(psm_cache_dir()));
   plugin_vars_to_options(thd, p, false, &globals);
   for (const std::string &option : globals)
   {
@@ -1082,19 +1083,25 @@ public:
 
   int find(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *name,
            size_t name_length, const st_mysql_psm_param *params,
-           int count) override
+           int count, const st_mysql_psm_using *libs, int lib_count) override
   {
     return found(thd, PSM_FENCE_FIND, handle, name, name_length, params,
                  count);
   }
   int compile(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *body,
               size_t body_length, const st_mysql_psm_param *params,
-              int count) override
+              int count, const st_mysql_psm_using *libs,
+              int lib_count) override
   {
     return found(thd, PSM_FENCE_COMPILE, handle, body, body_length, params,
                  count);
   }
   bool can_compile() const override { return has_compile; }
+  /* Not through the fence yet: a fenced language has no libraries */
+  bool can_load_library() const override { return false; }
+  int load_library(THD *, enum_psm_library_op,
+                   const st_mysql_psm_library *) override
+  { return 1; }
   int release(THD *thd, MYSQL_PSM_ROUTINE handle) override;
   int execute(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context) override;
   bool has_sessions() const override { return true; }

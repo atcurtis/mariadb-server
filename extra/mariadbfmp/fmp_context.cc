@@ -632,9 +632,9 @@ int fmp_find(Fmp_session *session, uint64 call_id, Fmp_ops *ops,
   Fmp_context *outer= fmp_call;
   fmp_call= &call;
   int rc= compile ? fmp_language->compile((MYSQL_THD) session, handle, text,
-                                          length, params, count)
+                                          length, params, count, NULL, 0)
                   : fmp_language->find((MYSQL_THD) session, handle, text,
-                                       length, params, count);
+                                       length, params, count, NULL, 0);
   fmp_call= outer;
   return rc;
 }

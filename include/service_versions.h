@@ -47,6 +47,7 @@
 #define VERSION_thd_mdl                 0x0100
 #define VERSION_print_check_msg         0x0100
 #define VERSION_psm_fence               0x0100
+#define VERSION_psm_library             0x0100
 
 #define VERSION_provider_bzip2          0x0100
 #define VERSION_provider_lz4            0x0100

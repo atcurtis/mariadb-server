@@ -1424,6 +1424,13 @@ static Sys_var_charptr Sys_psm_fenced(
        GLOBAL_VAR(psm_fenced_languages), CMD_LINE(REQUIRED_ARG),
        DEFAULT(""), NO_MUTEX_GUARD, NOT_IN_BINLOG);
 
+static Sys_var_charptr Sys_psm_cache_dir(
+       "psm_cache_dir", "The directory in which each language plugin keeps "
+       "a directory of its own for what it makes of its libraries; by "
+       "default #psm_cache in the data directory",
+       READ_ONLY GLOBAL_VAR(opt_psm_cache_dir), CMD_LINE(REQUIRED_ARG),
+       DEFAULT(0));
+
 static Sys_var_mybool Sys_psm_fence(
        "psm_fence", "Fenced routines can run. The server starts the fmp "
        "leader, psm_fence_program, at its start; if it can't, or the leader "

@@ -1211,6 +1211,10 @@ The following specify which files/extra groups are read (specified before remain
  networks and must be the only directive on the line.
  String "localhost" represents non-TCP local connections
  (Unix domain socket, Windows named pipe or shared memory)
+ --psm-cache-dir=name 
+ The directory in which each language plugin keeps a
+ directory of its own for what it makes of its libraries;
+ by default #psm_cache in the data directory
  --psm-fence         Fenced routines can run. The server starts the fmp
  leader, psm_fence_program, at its start; if it can't, or
  the leader doesn't answer, fenced routines are not
