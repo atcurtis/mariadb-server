@@ -1880,7 +1880,7 @@ idle-readonly-transaction-timeout 0
 idle-transaction-timeout 0
 idle-write-transaction-timeout 0
 ignore-builtin-innodb FALSE
-ignore-db-dirs 
+ignore-db-dirs #psm_cache
 in-predicate-conversion-threshold 1000
 init-connect 
 init-file (No default value)
