@@ -41,6 +41,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sql_parse.h"
 #include "sql_prepare.h"
 #include "sql_db.h"
+#include "sql_admin.h"
+#include "sql_table.h"
 #include "sql_cache.h"
 #include "sql_audit.h"
 #include "transaction.h"
@@ -717,6 +719,99 @@ void psm_drop_library(THD *thd, const LEX_CSTRING &db,
                  thd->get_stmt_da()->message());
     thd->clear_error();
   }
+}
+
+/*
+  The rows of OPTIMIZE LIBRARY, as mysql_admin_table() sends those of
+  OPTIMIZE TABLE: what the language said (its notes, warnings or error),
+  then the status
+*/
+
+static bool send_optimize_library_rows(THD *thd, const char *library)
+{
+  Protocol *protocol= thd->protocol;
+  static const LEX_CSTRING op= { STRING_WITH_LEN("optimize") };
+  bool failed= thd->is_error();
+  Diagnostics_area::Sql_condition_iterator it=
+    thd->get_stmt_da()->sql_conditions();
+  const Sql_condition *err;
+  while ((err= it++))
+  {
+    const char *msg= err->get_message_text();
+    protocol->prepare_for_resend();
+    protocol->store(library, strlen(library), system_charset_info);
+    protocol->store(&op, system_charset_info);
+    protocol->store(warning_level_names[err->get_level()].str,
+                    warning_level_names[err->get_level()].length,
+                    system_charset_info);
+    protocol->store(msg, strlen(msg), system_charset_info);
+    if (protocol->write())
+      return true;
+  }
+  thd->clear_error();
+  thd->get_stmt_da()->clear_warning_info(thd->query_id);
+  protocol->prepare_for_resend();
+  protocol->store(library, strlen(library), system_charset_info);
+  protocol->store(&op, system_charset_info);
+  protocol->store(STRING_WITH_LEN("status"), system_charset_info);
+  if (failed)
+    protocol->store(STRING_WITH_LEN("Operation failed"), system_charset_info);
+  else
+    protocol->store(STRING_WITH_LEN("OK"), system_charset_info);
+  return protocol->write();
+}
+
+
+bool Sql_cmd_optimize_library::execute(THD *thd)
+{
+  List<Item> field_list;
+  MEM_ROOT *mem_root= thd->mem_root;
+  DBUG_ENTER("Sql_cmd_optimize_library::execute");
+
+  /* As for OPTIMIZE TABLE, every name is checked before any is done */
+  for (sp_name &name : m_names)
+    if (check_routine_access(thd, ALTER_PROC_ACL, &name.m_db, &name.m_name,
+                             &sp_handler_library, false))
+      DBUG_RETURN(true);
+
+  field_list.push_back(new (mem_root)
+                       Item_empty_string(thd, "Library", NAME_CHAR_LEN * 2),
+                       mem_root);
+  field_list.push_back(new (mem_root)
+                       Item_empty_string(thd, "Op", 10), mem_root);
+  field_list.push_back(new (mem_root)
+                       Item_empty_string(thd, "Msg_type", 10), mem_root);
+  field_list.push_back(new (mem_root)
+                       Item_empty_string(thd, "Msg_text",
+                                         SQL_ADMIN_MSG_TEXT_SIZE),
+                       mem_root);
+  if (thd->protocol->send_result_set_metadata(&field_list,
+                                              Protocol::SEND_NUM_ROWS |
+                                              Protocol::SEND_EOF))
+    DBUG_RETURN(true);
+
+  /* Those of an earlier statement, which a row must not show */
+  thd->get_stmt_da()->opt_clear_warning_info(thd->query_id);
+  for (sp_name &name : m_names)
+  {
+    char library[NAME_LEN * 2 + 2];
+    sp_head *sp;
+    strxnmov(library, sizeof(library) - 1, name.m_db.str, ".",
+             name.m_name.str, NullS);
+    if ((sp= sp_handler_library.sp_find_routine(thd, &name, false)))
+      psm_load_library(thd, PSM_LIBRARY_OPTIMIZE, sp);
+    else if (!thd->is_error())
+      my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "LIBRARY",
+               ErrConvDQName(&name).ptr());
+    if (send_optimize_library_rows(thd, library))
+      DBUG_RETURN(true);
+  }
+
+  if (!thd->lex->no_write_to_binlog &&
+      write_bin_log(thd, true, thd->query(), thd->query_length()))
+    DBUG_RETURN(true);
+  my_eof(thd);
+  DBUG_RETURN(false);
 }
 
 

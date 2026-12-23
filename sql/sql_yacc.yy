@@ -43,6 +43,7 @@
 #include "lex_symbol.h"
 #include "item_create.h"
 #include "sp_head.h"
+#include "sp_external.h"
 #include "sp_instr.h"                          // classes sp_instr,...
 #include "sp_rcontext.h"
 #include "sp.h"
@@ -1902,7 +1903,7 @@ rule:
         statement
         sp_c_chistics sp_a_chistics sp_chistic sp_c_chistic xa
         sp_external_body sp_body_standalone
-        sp_library_body opt_sp_library_comment
+        sp_library_body opt_sp_library_comment optimize_library_list
         opt_field_or_var_spec fields_or_vars opt_load_data_set_spec
         view_list_opt view_list view_select
         trigger_tail event_tail
@@ -8922,6 +8923,31 @@ optimize:
             DBUG_ASSERT(!lex->m_sql_cmd);
             lex->m_sql_cmd= new (thd->mem_root) Sql_cmd_optimize_table();
             if (unlikely(lex->m_sql_cmd == NULL))
+              MYSQL_YYABORT;
+          }
+        | OPTIMIZE opt_no_write_to_binlog LIBRARY_SYM
+          {
+            LEX *lex= Lex;
+            lex->sql_command= SQLCOM_OPTIMIZE_LIBRARY;
+            lex->no_write_to_binlog= $2;
+            lex->m_sql_cmd= new (thd->mem_root) Sql_cmd_optimize_library();
+            if (unlikely(lex->m_sql_cmd == NULL))
+              MYSQL_YYABORT;
+          }
+          optimize_library_list
+        ;
+
+optimize_library_list:
+          sp_name
+          {
+            if (static_cast<Sql_cmd_optimize_library *>(Lex->m_sql_cmd)->
+                  add_name(thd, $1))
+              MYSQL_YYABORT;
+          }
+        | optimize_library_list ',' sp_name
+          {
+            if (static_cast<Sql_cmd_optimize_library *>(Lex->m_sql_cmd)->
+                  add_name(thd, $3))
               MYSQL_YYABORT;
           }
         ;

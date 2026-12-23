@@ -195,6 +195,7 @@ sp_get_flags_for_command(LEX *lex)
     /* fallthrough */
   case SQLCOM_ANALYZE:
   case SQLCOM_OPTIMIZE:
+  case SQLCOM_OPTIMIZE_LIBRARY:
   case SQLCOM_PRELOAD_KEYS:
   case SQLCOM_ASSIGN_TO_KEYCACHE:
   case SQLCOM_CHECKSUM:

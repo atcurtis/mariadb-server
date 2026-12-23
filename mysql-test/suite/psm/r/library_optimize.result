@@ -1,0 +1,95 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$x$$;
+CREATE LIBRARY l2 LANGUAGE Deep_Thought AS 'warn';
+Warnings:
+Warning	1105	Deep_Thought: library l2 has a warning
+SELECT library_log();
+library_log()
+create test.l1 AS x; create test.l2 AS warn
+# A library which loads
+OPTIMIZE LIBRARY l1;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+SELECT library_log();
+library_log()
+optimize test.l1 AS x
+# A warning of the language is a row of its own
+OPTIMIZE LIBRARY l2;
+Library	Op	Msg_type	Msg_text
+test.l2	optimize	Warning	Deep_Thought: library l2 has a warning
+test.l2	optimize	status	OK
+SELECT library_log();
+library_log()
+optimize test.l2 AS warn
+# Several, one of them missing: the others are still done
+OPTIMIZE LIBRARY l1, nosuch, test.l2;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+test.nosuch	optimize	Error	LIBRARY test.nosuch does not exist
+test.nosuch	optimize	status	Operation failed
+test.l2	optimize	Warning	Deep_Thought: library l2 has a warning
+test.l2	optimize	status	OK
+SELECT library_log();
+library_log()
+optimize test.l1 AS x; optimize test.l2 AS warn
+# A function of the same name is not a library
+CREATE FUNCTION f() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+OPTIMIZE LIBRARY f;
+Library	Op	Msg_type	Msg_text
+test.f	optimize	Error	LIBRARY test.f does not exist
+test.f	optimize	status	Operation failed
+DROP FUNCTION f;
+# A reload which fails leaves the library as it was
+SET GLOBAL Deep_Thought_fail_optimize= ON;
+OPTIMIZE LIBRARY l1;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	Error	Deep_Thought: library l1 fails to load again
+test.l1	optimize	status	Operation failed
+SET GLOBAL Deep_Thought_fail_optimize= OFF;
+SELECT library_log();
+library_log()
+optimize test.l1 AS x
+SHOW CREATE LIBRARY l1;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+l1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `l1`
+    LANGUAGE `Deep_Thought`
+AS $$x$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# LOCAL and NO_WRITE_TO_BINLOG
+OPTIMIZE LOCAL LIBRARY l1;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+OPTIMIZE NO_WRITE_TO_BINLOG LIBRARY l1;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+SELECT library_log();
+library_log()
+optimize test.l1 AS x; optimize test.l1 AS x
+# It needs ALTER ROUTINE on the library
+CREATE USER u@localhost;
+GRANT EXECUTE ON LIBRARY test.l1 TO u@localhost;
+connect  u, localhost, u,, test;
+OPTIMIZE LIBRARY l1;
+ERROR 42000: alter routine command denied to user 'u'@'localhost' for routine 'test.l1'
+disconnect u;
+connection default;
+GRANT ALTER ROUTINE ON LIBRARY test.l1 TO u@localhost;
+connect  u, localhost, u,, test;
+OPTIMIZE LIBRARY l1;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+# and on every library named
+OPTIMIZE LIBRARY l1, l2;
+ERROR 42000: alter routine command denied to user 'u'@'localhost' for routine 'test.l2'
+disconnect u;
+connection default;
+SELECT library_log();
+library_log()
+optimize test.l1 AS x
+DROP USER u@localhost;
+DROP LIBRARY l1;
+DROP LIBRARY l2;
+DROP FUNCTION library_log;
+UNINSTALL PLUGIN Deep_Thought;

@@ -105,6 +105,7 @@ enum enum_sql_command {
   SQLCOM_SHOW_CREATE_SERVER,
   SQLCOM_CREATE_LIBRARY, SQLCOM_DROP_LIBRARY, SQLCOM_ALTER_LIBRARY,
   SQLCOM_SHOW_CREATE_LIBRARY, SQLCOM_SHOW_STATUS_LIBRARY,
+  SQLCOM_OPTIMIZE_LIBRARY,
 
   /*
     When a command is added here, be sure it's also added in mysqld.cc

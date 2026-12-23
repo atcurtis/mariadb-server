@@ -107,6 +107,24 @@ bool psm_load_library(THD *thd, enum enum_psm_library_op op,
 void psm_drop_library(THD *thd, const LEX_CSTRING &db,
                       const LEX_CSTRING &name, const LEX_CSTRING &language);
 bool sp_external_block_check(THD *thd, sp_head *sp);
+
+/*
+  OPTIMIZE [LOCAL | NO_WRITE_TO_BINLOG] LIBRARY name [, name ...]: each
+  library's language loads it again, with PSM_LIBRARY_OPTIMIZE. A row is
+  sent for each name, as OPTIMIZE TABLE sends them.
+*/
+
+class Sql_cmd_optimize_library: public Sql_cmd
+{
+  List<sp_name> m_names;
+public:
+  bool add_name(THD *thd, sp_name *name)
+  { return m_names.push_back(name, thd->mem_root); }
+  bool execute(THD *thd) override;
+  enum_sql_command sql_command_code() const override
+  { return SQLCOM_OPTIMIZE_LIBRARY; }
+};
+
 bool sp_external_block_compile(THD *thd, sp_head *sp);
 bool check_external_routine_flags(const sp_head *sp,
                                   enum_sp_data_access daccess);

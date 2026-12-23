@@ -3708,6 +3708,7 @@ SHOW_VAR com_status_vars[]= {
   {"load",                 STMT_STATUS(SQLCOM_LOAD)},
   {"lock_tables",          STMT_STATUS(SQLCOM_LOCK_TABLES)},
   {"optimize",             STMT_STATUS(SQLCOM_OPTIMIZE)},
+  {"optimize_library",     STMT_STATUS(SQLCOM_OPTIMIZE_LIBRARY)},
   {"preload_keys",         STMT_STATUS(SQLCOM_PRELOAD_KEYS)},
   {"prepare_sql",          STMT_STATUS(SQLCOM_PREPARE)},
   {"purge",                STMT_STATUS(SQLCOM_PURGE)},

@@ -810,6 +810,9 @@ static int test_cache_dir(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 static char library_log[4096];
 static size_t library_log_length= 0;
 
+/* Deep_Thought_fail_optimize: PSM_LIBRARY_OPTIMIZE fails, for the tests */
+static my_bool fail_optimize= 0;
+
 static int simple_psm_load_library(MYSQL_THD thd __attribute__((unused)),
                                    enum enum_psm_library_op op,
                                    const struct st_mysql_psm_library *library)
@@ -834,6 +837,13 @@ static int simple_psm_load_library(MYSQL_THD thd __attribute__((unused)),
     library_log_length+= MY_MIN((size_t) length, room - 1);
   if (op == PSM_LIBRARY_DROP)
     return 0;
+  if (op == PSM_LIBRARY_OPTIMIZE && fail_optimize)
+  {
+    my_printf_error(ER_CANT_INITIALIZE_UDF,
+                    "Deep_Thought: library %.*s fails to load again", MYF(0),
+                    (int) library->name_length, library->name);
+    return 1;
+  }
   if (library->body_length == 4 && !memcmp(library->body, "fail", 4))
   {
     my_printf_error(ER_CANT_INITIALIZE_UDF,
@@ -1751,9 +1761,14 @@ static MYSQL_SYSVAR_STR(response, ultimate_answer,
   "The answer of Deep Thought's calculation",
   NULL, NULL, "Forty-Two");
 
+static MYSQL_SYSVAR_BOOL(fail_optimize, fail_optimize, PLUGIN_VAR_OPCMDARG,
+  "OPTIMIZE LIBRARY fails for every library of Deep_Thought, for the tests",
+  NULL, NULL, 0);
+
 static struct st_mysql_sys_var* system_variables[]= {
   MYSQL_SYSVAR(call_count),
   MYSQL_SYSVAR(response),
+  MYSQL_SYSVAR(fail_optimize),
   NULL
 };
 
