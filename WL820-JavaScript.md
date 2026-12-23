@@ -258,6 +258,75 @@ each row.
 - `quickjs_stack_size`: the most stack, in bytes, JavaScript may use; 1M by
   default, and never more than the server's thread stack leaves.
 
+### Libraries
+
+A JavaScript library is a module: its code after `AS`, or a module file
+by `EXTERNAL NAME`, in `psm_library_dir`, with the files it imports.
+
+```sql
+CREATE LIBRARY strings LANGUAGE JavaScript AS $$
+  export function shout(s) { return s.toUpperCase() + '!'; }
+$$;
+CREATE LIBRARY geo LANGUAGE JavaScript EXTERNAL NAME 'js/geo/main.js';
+
+CREATE FUNCTION greet(who TEXT) RETURNS TEXT NO SQL LANGUAGE JavaScript
+  USING (strings, geo AS g)
+AS $$ return strings.shout('hello ' + who) + ' ' + g.where(); $$;
+```
+
+- **A routine** gets each library of its `USING` as a constant named by
+  its alias, or else by the library's name, whose value is the module's
+  namespace: its exports. The name must be a JavaScript name, not
+  `mariadb`, `mysql` or `console`, and not that of a parameter or of
+  another library of the list; `CREATE` names a name which isn't.
+  `await import('db.name')` in a routine's code loads a library which
+  `USING` doesn't name, by its database and name.
+- **Imports in a library.** A bare specifier, `import { x } from 'other'`,
+  is the library `other` of the importing library's database, and
+  `db.other` one of another database; libraries can import each other.
+  `./` and `../` import a file relative to the importing file, and only
+  from the directory of the library's file, where symbolic links lead: a
+  library after `AS` has no files to import, and `../outside.js` leaving
+  the directory fails the load and names the specifier. A file imported
+  from two places is one module, and so is the library's own file
+  imported by a path. Anything else, as a URL or `a/b`, can not be
+  imported. `import.meta.url` is the module's name: `library:db/name` for
+  a library, `library:db/name/path` for one of its files.
+- **Loading.** `CREATE` and `OPTIMIZE LIBRARY` compile the module and the
+  files it imports, without running any of it: a syntax error or a
+  missing file fails them with "JavaScript: ...", and a library it
+  imports by name need not exist yet. What is loaded is a copy, so the
+  files in `psm_library_dir` may change without changing the library
+  until it is loaded again; a load which fails leaves the copy before it,
+  and one which finds the same files keeps it. The copy holds the files
+  the library imports with `import` declarations, so `import()` of a file
+  at run time finds only those.
+- **The cache.** Under `<psm_cache_dir>/quickjs`, `libs/<db>.<name>` is a
+  symbolic link to the library's copy, `cache/<db>.<name>.<date>-<time>.
+  <nanoseconds>`, with its files under `files/` and the name of its
+  module in `main`. A load makes a new copy and renames a new link over
+  the old one. Names with characters other than letters, digits and `_`
+  are written with `@` and four hex digits for each UTF-16 unit, as the
+  Java plugin does.
+- **When a copy goes.** A process using a copy, while a routine compiles
+  or an `import()` runs, has a file `lock.<pid>` in it. A copy which its
+  link no longer names gets a file `zombie.<pid>`, and is removed when no
+  live process has a lock on it: by the load which replaced it, by the
+  last user to let it go, or when the plugin stops. Locks of processes
+  which are gone are cleared, and copies no link names are removed, by
+  `OPTIMIZE LIBRARY` and when the server starts; a crash may leave a few
+  until then. `DROP LIBRARY` removes the link, and the copy goes so.
+- **Running.** A library's code runs in the routine's context, once in
+  each statement, when the routine is first called; one whose code
+  throws fails the call with that error. A routine compiled after
+  `OPTIMIZE LIBRARY` gets the new code: routines are compiled for each
+  statement, as `globalThis` lasts for the statement. A library dropped
+  since fails the call with "LIBRARY db.name does not exist".
+- **Fenced**, the fence process reads the same directory, so libraries
+  loaded in the server or in a fence are the same. A library without
+  a link, as after the cache was emptied, is loaded again from its
+  definition when a routine using it is compiled.
+
 ### Where it differs from MySQL
 
 - The API is under `mariadb`; `mysql` is the same object, for code written
@@ -275,7 +344,6 @@ each row.
   it gives 1, 0, or `null` for `null`.
 - `VECTOR` is a `Uint8Array` of its bytes; the manual's `Float32Array`
   waits for the type handling of `VECTOR`.
-- No `USING` of a library yet.
 
 Of the kinds of example in MySQL's manual for JavaScript stored programs,
 all run (see `psm.js_examples`) but the one with `VECTOR` arguments as
@@ -319,6 +387,7 @@ int (*compile)(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
 
 ## Not done yet
 
-- `USING` a library of shared code.
+- A library from `package.json`, which belongs with a language for
+  Node.js and its packages rather than with plain JavaScript.
 - A prepared `CALL` of a routine with code after `AS` still compiles it at
   each `EXECUTE`; only a block keeps its code compiled.
