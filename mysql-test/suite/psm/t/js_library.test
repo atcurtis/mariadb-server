@@ -1,0 +1,298 @@
+#
+# Libraries in JavaScript: a module after AS, or a module file by EXTERNAL
+# NAME with the files it imports, checked and laid out by the plugin under
+# psm_cache_dir
+#
+--source include/have_psmjavascript_plugin.inc
+
+let $libdir= $MYSQLTEST_VARDIR/psm_lib;
+perl;
+  use File::Path qw(make_path rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib/js");
+  make_path("$ENV{MYSQLTEST_VARDIR}/psm_lib/js/util");
+EOF
+--write_file $libdir/js/main.js
+import { twice } from './util/u.js';
+export const four = twice(2);
+EOF
+--write_file $libdir/js/util/u.js
+export function twice(x) { return 2 * x; }
+EOF
+
+--echo #
+--echo # AS: the module, checked without running it
+--echo #
+CREATE LIBRARY m1 LANGUAGE JavaScript AS $$export const x = 1;$$;
+let $library= m1;
+--source suite/psm/include/js_library_tree.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY m2 LANGUAGE JavaScript AS $$export const = ;$$;
+let $library= m2;
+--source suite/psm/include/js_library_tree.inc
+--echo # Its code does not run at CREATE
+CREATE LIBRARY m3 LANGUAGE JavaScript AS $$throw new Error('ran');$$;
+--echo # Another library it imports needn't exist yet
+CREATE LIBRARY m4 LANGUAGE JavaScript AS $$import { y } from 'later'; export const z = y;$$;
+--echo # A module of AS has no file to import from
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY m5 LANGUAGE JavaScript AS $$import { y } from './y.js';$$;
+
+--echo #
+--echo # EXTERNAL NAME: the file and those it imports
+--echo #
+CREATE LIBRARY f1 LANGUAGE JavaScript EXTERNAL NAME 'js/main.js';
+let $library= f1;
+--source suite/psm/include/js_library_tree.inc
+--echo # A file it imports is missing
+--move_file $libdir/js/util/u.js $libdir/js/util/u.away
+OPTIMIZE LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+--move_file $libdir/js/util/u.away $libdir/js/util/u.js
+OPTIMIZE LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+
+--echo #
+--echo # Imports of libraries by name, and of files outside the directory
+--echo #
+--echo # a before the library b it imports
+CREATE LIBRARY a LANGUAGE JavaScript AS $$import { name } from 'b';
+export function answer() { return 'a:' + name(); }$$;
+CREATE LIBRARY b LANGUAGE JavaScript AS $$export function name() { return 'b'; }
+export const url = import.meta.url;$$;
+--echo # Two which import each other
+CREATE LIBRARY c1 LANGUAGE JavaScript AS $$import { two } from 'c2';
+export function one() { return 1; }
+export function both() { return one() + two(); }$$;
+CREATE LIBRARY c2 LANGUAGE JavaScript AS $$import { one } from 'c1';
+export function two() { return 2 * one(); }$$;
+--echo # A specifier which is neither a file nor a library
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY bad LANGUAGE JavaScript AS $$import x from 'a/b';$$;
+--echo # Out of the directory of the library's file, by .. and by a link
+--write_file $MYSQLTEST_VARDIR/psm_lib/outside.js
+export const o = 1;
+EOF
+--write_file $libdir/js/escape.js
+import { o } from '../outside.js';
+EOF
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY e1 LANGUAGE JavaScript EXTERNAL NAME 'js/escape.js';
+perl;
+  symlink("$ENV{MYSQLTEST_VARDIR}/psm_lib/outside.js",
+          "$ENV{MYSQLTEST_VARDIR}/psm_lib/js/link.js") or die "symlink: $!";
+EOF
+--write_file $libdir/js/vialink.js
+import { o } from './link.js';
+EOF
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY e2 LANGUAGE JavaScript EXTERNAL NAME 'js/vialink.js';
+--remove_file $MYSQLTEST_VARDIR/psm_lib/outside.js
+
+--echo #
+--echo # A routine imports them from their trees
+--echo #
+let LIBRARY_CACHE= `SELECT @@psm_cache_dir`;
+CREATE FUNCTION da() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('test.a')).answer(); $$;
+CREATE FUNCTION dc() RETURNS INT LANGUAGE JavaScript
+AS $$ return (await import('test.c1')).both(); $$;
+CREATE FUNCTION du() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('test.b')).url; $$;
+CREATE FUNCTION df() RETURNS INT LANGUAGE JavaScript
+AS $$ return (await import('test.f1')).four; $$;
+SELECT da(), dc(), du(), df();
+--echo # A routine names the database of a library it imports
+CREATE FUNCTION dbare() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('a')).answer(); $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT dbare();
+--echo # One which isn't there
+CREATE FUNCTION dnone() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('test.none')).x; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT dnone();
+DROP FUNCTION da;
+DROP FUNCTION dc;
+DROP FUNCTION du;
+DROP FUNCTION df;
+--echo # A module's name can not lead out of the plugin's directory
+perl;
+  use File::Path qw(make_path);
+  my $d= "$ENV{LIBRARY_CACHE}/x/1";
+  make_path($d);
+  open(my $f, '>', "$ENV{LIBRARY_CACHE}/x/current") or die; print $f "1"; close $f;
+  open($f, '>', "$d/main") or die; print $f "x.js"; close $f;
+  open($f, '>', "$d/x.js") or die; print $f "export const leak = 1;"; close $f;
+EOF
+CREATE FUNCTION dout() RETURNS INT LANGUAGE JavaScript
+AS $$ return (await import('library:../x')).leak; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT dout();
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{LIBRARY_CACHE}/x");
+EOF
+DROP FUNCTION dout;
+DROP FUNCTION dbare;
+DROP FUNCTION dnone;
+
+--echo #
+--echo # USING: a routine gets its libraries' exports by their names
+--echo #
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(); $$;
+CREATE FUNCTION g(n INT) RETURNS TEXT LANGUAGE JavaScript
+  USING (a AS lib, test.f1) AS $$ return lib.answer() + n + f1.four; $$;
+SELECT f(), g(1);
+--echo # An alias which is a parameter, or no variable of JavaScript
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION h(x INT) RETURNS TEXT LANGUAGE JavaScript USING (a AS x)
+AS $$ return x; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS `a-b`)
+AS $$ return 1; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS mariadb)
+AS $$ return 1; $$;
+--echo # A library whose code throws: the routine's call fails
+CREATE LIBRARY boom LANGUAGE JavaScript AS $$throw new Error('boom');$$;
+CREATE FUNCTION fb() RETURNS TEXT LANGUAGE JavaScript USING (boom)
+AS $$ return 'not here'; $$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fb();
+--echo # An error in the routine's code still has its line
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION fl() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(
+  ; $$;
+--echo # OPTIMIZE: the next statement has the new code
+--remove_file $libdir/js/main.js
+--write_file $libdir/js/main.js
+import { twice } from './util/u.js';
+export const four = twice(2) + 100;
+EOF
+SELECT g(1);
+OPTIMIZE LIBRARY f1;
+SELECT g(1);
+--echo # The copy it had goes, as nothing holds it
+let $library= f1;
+--source suite/psm/include/js_library_tree.inc
+--echo # Nothing changed: the copy stays
+OPTIMIZE LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+--echo # A copy in use stays until its user is done with it
+perl;
+  my $c= "$ENV{LIBRARY_CACHE}/quickjs";
+  my $t= readlink("$c/libs/test.f1") or die;
+  $t =~ s{^\.\./}{};
+  open(my $f, '>', "$ENV{MYSQLTEST_VARDIR}/tmp/js_library_old.inc") or die;
+  print $f "let OLD_COPY= $c/$t;\n";
+  close($f);
+EOF
+--source $MYSQLTEST_VARDIR/tmp/js_library_old.inc
+--remove_file $MYSQLTEST_VARDIR/tmp/js_library_old.inc
+let $old_copy_there= $MYSQLTEST_VARDIR/tmp/js_library_old.pl;
+--write_file $old_copy_there
+print "the old copy ", (-d $ENV{OLD_COPY} ? "stays" : "went"), "\n";
+EOF
+CREATE PROCEDURE hold(OUT r TEXT) LANGUAGE JavaScript AS $$
+  const f1 = await import('test.f1');
+  session.runSql("SELECT GET_LOCK('h', 300)");
+  session.runSql("SELECT RELEASE_LOCK('h')");
+  r = 'four ' + f1.four;
+$$;
+SELECT GET_LOCK('h', 0);
+connect (holder, localhost, root,,);
+send CALL hold(@r);
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE STATE = 'User lock';
+--source include/wait_condition.inc
+--remove_file $libdir/js/main.js
+--write_file $libdir/js/main.js
+import { twice } from './util/u.js';
+export const four = twice(2) + 200;
+EOF
+OPTIMIZE LIBRARY f1;
+--exec perl $old_copy_there
+SELECT RELEASE_LOCK('h');
+connection holder;
+reap;
+SELECT @r;
+disconnect holder;
+connection default;
+--exec perl $old_copy_there
+--remove_file $old_copy_there
+--source suite/psm/include/js_library_tree.inc
+DROP PROCEDURE hold;
+--echo # A library which is not there any more
+DROP LIBRARY b;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f();
+--echo # Its copy gone, a library is loaded again when a routine compiles
+CREATE LIBRARY b LANGUAGE JavaScript AS $$export function name() { return 'B'; }$$;
+perl;
+  unlink("$ENV{LIBRARY_CACHE}/quickjs/libs/test.b") or die "unlink: $!";
+EOF
+SELECT f();
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP FUNCTION fb;
+DROP LIBRARY boom;
+
+--echo #
+--echo # Copies no library names: OPTIMIZE LIBRARY and the server's start
+--echo # remove them, unless a process which is alive holds them
+--echo #
+let $stray_copies= $MYSQLTEST_VARDIR/tmp/js_library_strays.pl;
+--write_file $stray_copies
+# make <name> <pid>: a copy of test.<name> with a lock of pid; pid 0 is
+# a process which is gone, and pid 1 is always alive; list: the copies of
+# those names
+my ($what, $name, $pid)= @ARGV;
+my $c= "$ENV{LIBRARY_CACHE}/quickjs/cache";
+if ($what eq 'make') {
+  if ($pid == 0) {
+    $pid= fork();
+    exit 0 if !$pid;
+    waitpid($pid, 0);
+  }
+  my $d= "$c/test.$name.20000101-000000.000000000";
+  mkdir($d) or die "mkdir $d: $!";
+  open(my $f, '>', "$d/lock.$pid") or die; close($f);
+} else {
+  opendir(my $d, $c) or die;
+  my @found= sort grep { /^test\.(gone|held)\./ } readdir($d);
+  print "strays: ", (@found ? join(' ', @found) : 'none'), "\n";
+}
+EOF
+--exec perl $stray_copies make gone 0
+--exec perl $stray_copies make held 1
+--exec perl $stray_copies list
+OPTIMIZE LIBRARY m1;
+--exec perl $stray_copies list
+--exec perl $stray_copies make gone 0
+--source include/restart_mysqld.inc
+--exec perl $stray_copies list
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{LIBRARY_CACHE}/quickjs/cache/test.held.20000101-000000.000000000");
+EOF
+--remove_file $stray_copies
+
+--echo #
+--echo # DROP: the copy goes
+--echo #
+DROP LIBRARY f1;
+--source suite/psm/include/js_library_tree.inc
+DROP LIBRARY m1;
+DROP LIBRARY m3;
+DROP LIBRARY m4;
+DROP LIBRARY a;
+DROP LIBRARY b;
+DROP LIBRARY c1;
+DROP LIBRARY c2;
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib/js");
+EOF

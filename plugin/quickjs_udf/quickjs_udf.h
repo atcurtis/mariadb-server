@@ -44,6 +44,13 @@ struct js_session
     for it is not reported again, and the call fails
   */
   int server_error;
+  /*
+    Calls of compile() which are running: only then may a library be asked
+    of the server, with psm_library()
+  */
+  int compiling;
+  /* The copies of libraries it holds until its outermost call returns */
+  struct js_holds *holds;
 };
 
 /*
@@ -143,6 +150,65 @@ JSValue js_argument(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
 */
 int js_to_param(JSContext *ctx, MYSQL_PSM_CONTEXT context, int idx,
                 const struct js_type *type, JSValueConst value);
+
+/* quickjs_udf.c */
+
+/* The stack JavaScript may use on this thread, as stack_size says */
+size_t js_stack_size(MYSQL_THD thd);
+
+/* js_library.c */
+
+/* load_library() of the descriptor */
+int js_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
+                    const struct st_mysql_psm_library *library);
+/* The module loader of a session's runtime, for libraries */
+void js_library_loader(JSRuntime *rt, struct js_session *session);
+/*
+  The name of a library's module, library:<db>/<name>, into to; non-zero
+  if it does not fit. Its characters need no escape in a string of
+  JavaScript.
+*/
+int js_library_module(const struct st_mysql_psm_using *lib, char *to,
+                      size_t size);
+
+/* js_store.c */
+
+/* A database or library name as encode() makes it, and the two as a key */
+#define JS_ENCODED_LENGTH (NAME_CHAR_LEN * 2 * 5 + 1)
+#define JS_KEY_LENGTH (2 * JS_ENCODED_LENGTH)
+/* The longest path of a library's file, as the server's paths */
+#define JS_PATH_LENGTH (2 * FN_REFLEN)
+
+/* A file of a library: its name relative to the library's directory */
+struct js_file
+{
+  char *name;
+  char *code;
+  size_t length;
+};
+
+/* A whole file, zero terminated; NULL with errno set */
+char *js_read_file(const char *path, size_t *length);
+/*
+  The library <key> as a new copy, unless its copy has these files; the
+  copy it had goes when nothing uses it. Non-zero with errno set.
+*/
+int js_store_install(const char *key, const struct js_file *files, int count,
+                     const char *main);
+/* The library <key> is no more */
+void js_store_drop(const char *key);
+/*
+  The directory of the copy of the library <key> which the session holds,
+  until js_store_release(): 0, 1 when there is none, -1 with errno set
+*/
+int js_store_hold(struct js_session *session, const char *key, char *dir,
+                  size_t size);
+void js_store_release(struct js_session *session);
+/* Removes the copies no library names and no process uses */
+void js_store_scan(void);
+/* At the plugin's init, in the server only, and deinit */
+void js_store_init(void);
+void js_store_deinit(void);
 
 /* js_sql.c */
 

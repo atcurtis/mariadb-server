@@ -1,0 +1,201 @@
+#
+# AS: the module, checked without running it
+#
+CREATE LIBRARY m1 LANGUAGE JavaScript AS $$export const x = 1;$$;
+m1: main index.js; index.js (new); copies 1
+CREATE LIBRARY m2 LANGUAGE JavaScript AS $$export const = ;$$;
+ERROR HY000: JavaScript: SyntaxError: variable name expected at line 1
+m2: no copy; copies 0
+# Its code does not run at CREATE
+CREATE LIBRARY m3 LANGUAGE JavaScript AS $$throw new Error('ran');$$;
+# Another library it imports needn't exist yet
+CREATE LIBRARY m4 LANGUAGE JavaScript AS $$import { y } from 'later'; export const z = y;$$;
+# A module of AS has no file to import from
+CREATE LIBRARY m5 LANGUAGE JavaScript AS $$import { y } from './y.js';$$;
+ERROR HY000: JavaScript: ReferenceError: cannot import ./y.js: a library after AS has no files
+#
+# EXTERNAL NAME: the file and those it imports
+#
+CREATE LIBRARY f1 LANGUAGE JavaScript EXTERNAL NAME 'js/main.js';
+f1: main main.js; main.js util/u.js (new); copies 1
+# A file it imports is missing
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	Error	JavaScript: ReferenceError: cannot import ./util/u.js: No such file or directory
+test.f1	optimize	status	Operation failed
+f1: main main.js; main.js util/u.js (same); copies 1
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+f1: main main.js; main.js util/u.js (same); copies 1
+#
+# Imports of libraries by name, and of files outside the directory
+#
+# a before the library b it imports
+CREATE LIBRARY a LANGUAGE JavaScript AS $$import { name } from 'b';
+export function answer() { return 'a:' + name(); }$$;
+CREATE LIBRARY b LANGUAGE JavaScript AS $$export function name() { return 'b'; }
+export const url = import.meta.url;$$;
+# Two which import each other
+CREATE LIBRARY c1 LANGUAGE JavaScript AS $$import { two } from 'c2';
+export function one() { return 1; }
+export function both() { return one() + two(); }$$;
+CREATE LIBRARY c2 LANGUAGE JavaScript AS $$import { one } from 'c1';
+export function two() { return 2 * one(); }$$;
+# A specifier which is neither a file nor a library
+CREATE LIBRARY bad LANGUAGE JavaScript AS $$import x from 'a/b';$$;
+ERROR HY000: JavaScript: ReferenceError: cannot import a/b
+# Out of the directory of the library's file, by .. and by a link
+CREATE LIBRARY e1 LANGUAGE JavaScript EXTERNAL NAME 'js/escape.js';
+ERROR HY000: JavaScript: ReferenceError: cannot import ../outside.js: it is outside the directory of the library's file
+CREATE LIBRARY e2 LANGUAGE JavaScript EXTERNAL NAME 'js/vialink.js';
+ERROR HY000: JavaScript: ReferenceError: cannot import ./link.js: it is outside the directory of the library's file
+#
+# A routine imports them from their trees
+#
+CREATE FUNCTION da() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('test.a')).answer(); $$;
+CREATE FUNCTION dc() RETURNS INT LANGUAGE JavaScript
+AS $$ return (await import('test.c1')).both(); $$;
+CREATE FUNCTION du() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('test.b')).url; $$;
+CREATE FUNCTION df() RETURNS INT LANGUAGE JavaScript
+AS $$ return (await import('test.f1')).four; $$;
+SELECT da(), dc(), du(), df();
+da()	dc()	du()	df()
+a:b	3	library:test/b	4
+# A routine names the database of a library it imports
+CREATE FUNCTION dbare() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('a')).answer(); $$;
+SELECT dbare();
+ERROR HY000: JavaScript: ReferenceError: cannot import a: a routine names the database of the library, or has it in USING
+# One which isn't there
+CREATE FUNCTION dnone() RETURNS TEXT LANGUAGE JavaScript
+AS $$ return (await import('test.none')).x; $$;
+SELECT dnone();
+ERROR HY000: JavaScript: ReferenceError: LIBRARY test.none does not exist, or is not loaded: OPTIMIZE LIBRARY loads it
+DROP FUNCTION da;
+DROP FUNCTION dc;
+DROP FUNCTION du;
+DROP FUNCTION df;
+# A module's name can not lead out of the plugin's directory
+CREATE FUNCTION dout() RETURNS INT LANGUAGE JavaScript
+AS $$ return (await import('library:../x')).leak; $$;
+SELECT dout();
+ERROR HY000: JavaScript: ReferenceError: cannot import library:../x
+DROP FUNCTION dout;
+DROP FUNCTION dbare;
+DROP FUNCTION dnone;
+#
+# USING: a routine gets its libraries' exports by their names
+#
+CREATE FUNCTION f() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(); $$;
+CREATE FUNCTION g(n INT) RETURNS TEXT LANGUAGE JavaScript
+USING (a AS lib, test.f1) AS $$ return lib.answer() + n + f1.four; $$;
+SELECT f(), g(1);
+f()	g(1)
+a:b	a:b14
+# An alias which is a parameter, or no variable of JavaScript
+CREATE FUNCTION h(x INT) RETURNS TEXT LANGUAGE JavaScript USING (a AS x)
+AS $$ return x; $$;
+ERROR HY000: JavaScript: the name `x` in USING is also the name of a parameter
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS `a-b`)
+AS $$ return 1; $$;
+ERROR HY000: JavaScript: the USING name `a-b` can not be a variable of JavaScript
+CREATE FUNCTION h() RETURNS TEXT LANGUAGE JavaScript USING (a AS mariadb)
+AS $$ return 1; $$;
+ERROR HY000: JavaScript: the USING name `mariadb` can not be a variable of JavaScript
+# A library whose code throws: the routine's call fails
+CREATE LIBRARY boom LANGUAGE JavaScript AS $$throw new Error('boom');$$;
+CREATE FUNCTION fb() RETURNS TEXT LANGUAGE JavaScript USING (boom)
+AS $$ return 'not here'; $$;
+SELECT fb();
+ERROR HY000: JavaScript: Error: boom
+# An error in the routine's code still has its line
+CREATE FUNCTION fl() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.answer(
+; $$;
+ERROR HY000: JavaScript: SyntaxError: unexpected token in expression: ';' at line 2
+# OPTIMIZE: the next statement has the new code
+SELECT g(1);
+g(1)
+a:b14
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+SELECT g(1);
+g(1)
+a:b1104
+# The copy it had goes, as nothing holds it
+f1: main main.js; main.js util/u.js (changed); copies 1
+# Nothing changed: the copy stays
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+f1: main main.js; main.js util/u.js (same); copies 1
+# A copy in use stays until its user is done with it
+CREATE PROCEDURE hold(OUT r TEXT) LANGUAGE JavaScript AS $$
+const f1 = await import('test.f1');
+session.runSql("SELECT GET_LOCK('h', 300)");
+session.runSql("SELECT RELEASE_LOCK('h')");
+r = 'four ' + f1.four;
+$$;
+SELECT GET_LOCK('h', 0);
+GET_LOCK('h', 0)
+1
+connect  holder, localhost, root,,;
+CALL hold(@r);
+connection default;
+OPTIMIZE LIBRARY f1;
+Library	Op	Msg_type	Msg_text
+test.f1	optimize	status	OK
+the old copy stays
+SELECT RELEASE_LOCK('h');
+RELEASE_LOCK('h')
+1
+connection holder;
+SELECT @r;
+@r
+four 104
+disconnect holder;
+connection default;
+the old copy went
+f1: main main.js; main.js util/u.js (changed); copies 1
+DROP PROCEDURE hold;
+# A library which is not there any more
+DROP LIBRARY b;
+SELECT f();
+ERROR HY000: JavaScript: ReferenceError: LIBRARY test.b does not exist
+# Its copy gone, a library is loaded again when a routine compiles
+CREATE LIBRARY b LANGUAGE JavaScript AS $$export function name() { return 'B'; }$$;
+SELECT f();
+f()
+a:B
+DROP FUNCTION f;
+DROP FUNCTION g;
+DROP FUNCTION fb;
+DROP LIBRARY boom;
+#
+# Copies no library names: OPTIMIZE LIBRARY and the server's start
+# remove them, unless a process which is alive holds them
+#
+strays: test.gone.20000101-000000.000000000 test.held.20000101-000000.000000000
+OPTIMIZE LIBRARY m1;
+Library	Op	Msg_type	Msg_text
+test.m1	optimize	status	OK
+strays: test.held.20000101-000000.000000000
+# restart
+strays: test.held.20000101-000000.000000000
+#
+# DROP: the copy goes
+#
+DROP LIBRARY f1;
+f1: no copy; copies 0
+DROP LIBRARY m1;
+DROP LIBRARY m3;
+DROP LIBRARY m4;
+DROP LIBRARY a;
+DROP LIBRARY b;
+DROP LIBRARY c1;
+DROP LIBRARY c2;

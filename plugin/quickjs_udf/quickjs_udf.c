@@ -363,6 +363,7 @@ static struct js_session *get_session(MYSQL_THD thd)
   session->thd= thd;
   JS_SetRuntimeOpaque(session->rt, session);
   JS_SetInterruptHandler(session->rt, interrupt, session);
+  js_library_loader(session->rt, session);
   THDVAR(thd, session)= session;
   return session;
 }
@@ -397,6 +398,12 @@ static size_t stack_size(MYSQL_THD thd)
 }
 
 
+size_t js_stack_size(MYSQL_THD thd)
+{
+  return stack_size(thd);
+}
+
+
 /*
   Around compile() and execute(). The outermost one sets the limits: the
   thread can be another than at the last statement, and the variables can
@@ -418,7 +425,9 @@ static void enter(struct js_session *session, MYSQL_PSM_CONTEXT context,
 
 static void leave(struct js_session *session, MYSQL_PSM_CONTEXT outer)
 {
-  session->depth--;
+  /* The libraries' copies are read: others may let them go */
+  if (!--session->depth)
+    js_store_release(session);
   session->context= outer;
 }
 
@@ -439,12 +448,14 @@ static void free_routine(MYSQL_PSM_ROUTINE routine)
 
 
 /*
-  A parameter is a variable of JavaScript by its name. Characters of ASCII
+  A parameter, or an alias of USING (what says which), is a variable of
+  JavaScript by its name. Characters of ASCII
   other than letters, digits, _ and $ can not be in a name, so a name can
   not end the parameter list early; whether the rest makes a name, and not
   a reserved word, QuickJS tells.
 */
-static int check_name(JSContext *ctx, const struct st_mysql_psm_param *param)
+static int check_name(JSContext *ctx, const struct st_mysql_psm_param *param,
+                      const char *what)
 {
   static const char prefix[]= "(async function (", suffix[]= ") { })";
   char *source;
@@ -482,8 +493,8 @@ static int check_name(JSContext *ctx, const struct st_mysql_psm_param *param)
     JS_FreeValue(ctx, JS_GetException(ctx));
   }
   my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
-                  "JavaScript: the parameter `%.*s` can not be a variable "
-                  "of JavaScript", MYF(0),
+                  "JavaScript: the %s `%.*s` can not be a variable "
+                  "of JavaScript", MYF(0), what,
                   (int) param->name_length, param->name);
   return -1;
 }
@@ -505,6 +516,89 @@ static void append(char **pos, const char *text, size_t length)
 }
 
 
+/* The longest name of a library's module, library:<db>/<name> */
+#define MODULE_NAME_LENGTH (sizeof("library:") + 2 * NAME_LEN * 5 + 2)
+
+/* The name of a library in the routine's code: its alias, else its name */
+static void alias_of(const struct st_mysql_psm_using *lib,
+                     struct st_mysql_psm_param *alias)
+{
+  memset(alias, 0, sizeof(*alias));
+  alias->name= lib->alias_length ? lib->alias : lib->name;
+  alias->name_length= lib->alias_length ? lib->alias_length : lib->name_length;
+}
+
+
+/*
+  The libraries of USING: each name a routine knows one by must be a
+  variable of JavaScript and no other parameter's or library's, and each
+  library is loaded, with what it imports, but not run. A library without
+  a tree is asked of the server now, as it may be only while compiling.
+  modules gets the names of their modules. Non-zero after an error it
+  reports.
+*/
+static int check_libraries(JSContext *ctx,
+                           const struct st_mysql_psm_param *params,
+                           int param_count,
+                           const struct st_mysql_psm_using *libs,
+                           int lib_count, char (*modules)[MODULE_NAME_LENGTH])
+{
+  char *source, *pos;
+  JSValue module;
+  int i, j, failed;
+
+  for (i= 0; i < lib_count; i++)
+  {
+    struct st_mysql_psm_param alias, before;
+    alias_of(&libs[i], &alias);
+    if (check_name(ctx, &alias, "USING name"))
+      return -1;
+    for (j= 0; j < param_count + i; j++)
+    {
+      const struct st_mysql_psm_param *other= &before;
+      if (j < param_count)
+        other= &params[j];
+      else
+        alias_of(&libs[j - param_count], &before);
+      if (other->name_length == alias.name_length &&
+          !memcmp(other->name, alias.name, alias.name_length))
+      {
+        my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
+                        "JavaScript: the name `%.*s` in USING is also the "
+                        "name of a %s", MYF(0), (int) alias.name_length,
+                        alias.name, j < param_count ? "parameter" :
+                                                      "library before it");
+        return -1;
+      }
+    }
+    if (js_library_module(&libs[i], modules[i], MODULE_NAME_LENGTH))
+      return report("the name of a library is too long");
+  }
+  if (lib_count <= 0)
+    return 0;
+
+  /* import "library:..."; for each, as a module which is never run */
+  if (!(source= pos= (char *) malloc((size_t) lib_count *
+                                     (MODULE_NAME_LENGTH + 12) + 1)))
+    return report("out of memory");
+  for (i= 0; i < lib_count; i++)
+  {
+    append(&pos, "import \"", 8);
+    append(&pos, modules[i], strlen(modules[i]));
+    append(&pos, "\";\n", 3);
+  }
+  *pos= 0;
+  module= JS_Eval(ctx, source, (size_t) (pos - source), "USING",
+                  JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+  free(source);
+  failed= JS_IsException(module) || JS_ResolveModule(ctx, module) < 0;
+  if (failed)
+    report_exception(ctx, JS_GetException(ctx), 1, 0);
+  JS_FreeValue(ctx, module);
+  return failed ? -1 : 0;
+}
+
+
 /*
   The code is the body of an async function, called by one which has the
   parameters as its own and returns the result with the OUT and INOUT
@@ -519,24 +613,31 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
                       const char *body, size_t body_length,
                       const struct st_mysql_psm_param *params,
                       int param_count,
-                      const struct st_mysql_psm_using *libs __attribute__((unused)),
-                      int lib_count __attribute__((unused)))
+                      const struct st_mysql_psm_using *libs,
+                      int lib_count)
 {
   static const char head[]= "(async function (";
   static const char head2[]= ") { return [await (async function () {";
   static const char tail[]= "\n})()";
   static const char tail2[]= "]; })";
+  static const char imports[]= " const ";
+  static const char import1[]= " = await import(\"";
+  static const char import2[]= "\")";
   struct js_session *session= get_session(thd);
   MYSQL_PSM_ROUTINE routine;
   MYSQL_PSM_CONTEXT outer;
   JSValue compiled;
-  char *source= NULL, *pos;
+  char *source= NULL, *pos, (*modules)[MODULE_NAME_LENGTH]= NULL;
   size_t length;
   int i, error= -1;
 
   *phandle= NULL;
   if (!session)
     return ENOMEM;
+  if (lib_count &&
+      !(modules= (char (*)[MODULE_NAME_LENGTH])
+        malloc((size_t) lib_count * sizeof(*modules))))
+    return report("out of memory");
   if (!(routine= (MYSQL_PSM_ROUTINE) calloc(1, sizeof(*routine))) ||
       !(routine->out_params= (int *) calloc(param_count + 1, sizeof(int))) ||
       !(routine->types= (struct js_type *)
@@ -551,7 +652,14 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   routine->function= JS_UNDEFINED;
 
   length= sizeof(head) + sizeof(head2) + sizeof(tail) + sizeof(tail2) +
-          body_length;
+          body_length + sizeof(imports);
+  for (i= 0; i < lib_count; i++)
+  {
+    struct st_mysql_psm_param alias;
+    alias_of(&libs[i], &alias);
+    length+= alias.name_length + sizeof(import1) + sizeof(import2) +
+             MODULE_NAME_LENGTH + 2;
+  }
   for (i= 0; i < param_count; i++)
   {
     if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
@@ -564,12 +672,16 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   }
 
   enter(session, session->context, &outer);
+  session->compiling++;
   if (!(routine->ctx= new_context(session)))
     goto end;
 
   for (i= 0; i < routine->param_count; i++)
-    if (check_name(routine->ctx, &params[i]))
+    if (check_name(routine->ctx, &params[i], "parameter"))
       goto end;
+  if (check_libraries(routine->ctx, params, routine->param_count, libs,
+                      lib_count, modules))
+    goto end;
 
   if (!(source= pos= (char *) malloc(length + 1)))
   {
@@ -584,7 +696,24 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
     append(&pos, params[i].name, params[i].name_length);
     js_type_of(params[i].type, params[i].type_length, &routine->types[i]);
   }
-  append(&pos, head2, sizeof(head2) - 1);
+  /*
+    ") {", then the libraries, which the first call evaluates and the
+    calls after get as they are, then "return [...": on the first line
+  */
+  append(&pos, head2, 3);
+  for (i= 0; i < lib_count; i++)
+  {
+    struct st_mysql_psm_param alias;
+    alias_of(&libs[i], &alias);
+    append(&pos, i ? ", " : imports, i ? 2 : sizeof(imports) - 1);
+    append(&pos, alias.name, alias.name_length);
+    append(&pos, import1, sizeof(import1) - 1);
+    append(&pos, modules[i], strlen(modules[i]));
+    append(&pos, import2, sizeof(import2) - 1);
+  }
+  if (lib_count)
+    append(&pos, ";", 1);
+  append(&pos, head2 + 3, sizeof(head2) - 4);
   append(&pos, body, body_length);
   append(&pos, tail, sizeof(tail) - 1);
   for (i= 0; i < routine->param_count; i++)
@@ -626,10 +755,12 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
 
 end:
   free(source);
+  free(modules);
   if (error)
     free_routine(routine);
   else
     *phandle= routine;
+  session->compiling--;
   leave(session, outer);
   return error;
 }
@@ -817,6 +948,7 @@ static int js_plugin_init(void *arg __attribute__((unused)))
   int error= -1;
 
   js_sql_init();
+  js_store_init();
   rt= JS_NewRuntime();
   ctx= rt ? JS_NewContext(rt) : NULL;
   if (!ctx)
@@ -863,6 +995,7 @@ end:
 
 static int js_plugin_deinit(void *arg __attribute__((unused)))
 {
+  js_store_deinit();
   free(prelude_bytecode);
   prelude_bytecode= NULL;
   prelude_size= 0;
@@ -877,7 +1010,7 @@ static struct st_mysql_psmlanguage js_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,
   js_find,
   js_compile,
-  NULL,
+  js_load_library,
   js_release,
   js_execute,
   js_close_session,
