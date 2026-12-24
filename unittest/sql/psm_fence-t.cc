@@ -149,7 +149,32 @@ static bool read_ops(Psm_fence_reader *r, Reply *reply)
   return false;
 }
 
-/* Sends a request and reads its reply; the routine does no SQL here */
+/*
+  What the "server" answers when the process asks for a library (LIBRARY):
+  its code, or NULL for a library which doesn't exist
+*/
+static const char *library_answer;
+
+static bool answer_library(Fence *f, uint64 call_id, Psm_fence_reader *r)
+{
+  const char *db, *name;
+  size_t db_length, name_length;
+  Psm_fence_writer w;
+  if (r->bytes(&db, &db_length) || r->bytes(&name, &name_length))
+    return true;
+  w.u32(library_answer ? 0 : 1);
+  if (library_answer)
+  {
+    w.u8(0);
+    w.bytes(library_answer, strlen(library_answer));
+  }
+  return f->channel->send(PSM_FENCE_REPLY, call_id, w);
+}
+
+/*
+  Sends a request and reads its reply; the routine does no SQL here, but
+  may ask for a library
+*/
 static bool request(Fence *f, Psm_fence_msg type, const Psm_fence_writer &w,
                     Reply *reply, int timeout_ms= 5000)
 {
@@ -169,6 +194,12 @@ static bool request(Fence *f, Psm_fence_msg type, const Psm_fence_writer &w,
     {
       reply->extra_messages++;
       if (read_ops(&r, reply))
+        return true;
+      continue;
+    }
+    if (got == PSM_FENCE_LIBRARY)
+    {
+      if (answer_library(f, call_id, &r))
         return true;
       continue;
     }
@@ -194,7 +225,7 @@ static bool request(Fence *f, Psm_fence_msg type, const Psm_fence_writer &w,
       return true;
     if (type == PSM_FENCE_SESSION || type == PSM_FENCE_FIND ||
         type == PSM_FENCE_COMPILE || type == PSM_FENCE_EXECUTE ||
-        type == PSM_FENCE_RELEASE)
+        type == PSM_FENCE_RELEASE || type == PSM_FENCE_LOAD_LIBRARY)
     {
       uint32 count;
       if (r.u32(&count))
@@ -219,6 +250,8 @@ static bool hello(Fence *f, const char *option, Reply *reply)
   w.bytes(FMP_MESSAGES, strlen(FMP_MESSAGES));
   w.bytes("english", 7);
   w.bytes("", 0);
+  w.bytes("/psm_cache", 10);
+  w.bytes("/psm_lib", 8);
   w.u32(option ? 1 : 0);
   if (option)
     w.bytes(option, strlen(option));
@@ -235,10 +268,13 @@ static bool session(Fence *f, uint64 id, Psm_fence_msg type= PSM_FENCE_SESSION)
   return request(f, type, w, &reply) || reply.rc != 0;
 }
 
-/* FIND or COMPILE, with no parameters, or one TEXT parameter */
+/*
+  FIND or COMPILE, with no parameters, or one TEXT parameter; and with
+  USING (test.lib), when lib is given
+*/
 static uint64 find(Fence *f, uint64 id, const char *name,
                    Psm_fence_msg type= PSM_FENCE_FIND, bool param= false,
-                   Reply *out= NULL)
+                   Reply *out= NULL, const char *lib= NULL)
 {
   Psm_fence_writer w;
   Reply reply;
@@ -256,6 +292,13 @@ static uint64 find(Fence *f, uint64 id, const char *name,
   w.bytes("", 0);
   w.u32(MYSQL_PSM_PARAM_RETURN);
   w.bytes("text", 4);
+  w.u32(lib ? 1 : 0);
+  if (lib)
+  {
+    w.bytes("test", 4);
+    w.bytes(lib, strlen(lib));
+    w.bytes(lib, strlen(lib));
+  }
   if (request(f, type, w, &reply))
     reply.rc= -998;
   if (out)
@@ -293,6 +336,22 @@ static bool execute(Fence *f, uint64 id, uint64 handle, Reply *reply,
   return request(f, PSM_FENCE_EXECUTE, w, reply);
 }
 
+/* LOAD_LIBRARY of test.name, with its code */
+static bool load_library(Fence *f, uint64 id, enum_psm_library_op op,
+                         const char *name, const char *code, Reply *reply)
+{
+  Psm_fence_writer w;
+  w.u64(id);
+  w.u32(0);                     /* global variables */
+  w.u32(0);                     /* session variables */
+  w.u8((uint8) op);
+  w.bytes("test", 4);
+  w.bytes(name, strlen(name));
+  w.u8(0);                      /* not external */
+  w.bytes(code, strlen(code));
+  return request(f, PSM_FENCE_LOAD_LIBRARY, w, reply);
+}
+
 static bool has_var(const Reply &reply, const char *option)
 {
   for (const std::string &v : reply.vars)
@@ -304,7 +363,7 @@ static bool has_var(const Reply &reply, const char *option)
 int main(int argc __attribute__((unused)), char **argv)
 {
   MY_INIT(argv[0]);
-  plan(19);
+  plan(23);
   Fence f;
   Reply reply;
 
@@ -356,6 +415,33 @@ int main(int argc __attribute__((unused)), char **argv)
   ok(compiled_ok, "COMPILE, and EXECUTE of compiled code (got '%s')",
      reply.value_text.c_str());
 
+  /* USING, and the libraries the plugin asks about meanwhile */
+  library_answer= "A";
+  uint64 libs= find(&f, 1, "libraries", PSM_FENCE_FIND, false, NULL, "a");
+  ok(libs && !execute(&f, 1, libs, &reply) &&
+     reply.value_text == "a=test.a:AS:A",
+     "FIND gets USING, and the plugin's LIBRARY is answered (got '%s')",
+     reply.value_text.c_str());
+  library_answer= NULL;
+  libs= find(&f, 1, "libraries", PSM_FENCE_FIND, false, NULL, "b");
+  ok(libs && !execute(&f, 1, libs, &reply) &&
+     reply.value_text == "b=test.b:missing",
+     "a library which doesn't exist is missing for the plugin (got '%s')",
+     reply.value_text.c_str());
+
+  /* LOAD_LIBRARY reaches load_library() */
+  uint64 log= find(&f, 1, "library_log");
+  bool loaded= !load_library(&f, 1, PSM_LIBRARY_CREATE, "l", "x", &reply) &&
+               reply.rc == 0 && log && !execute(&f, 1, log, &reply) &&
+               reply.value_text == "create test.l AS x";
+  ok(loaded, "LOAD_LIBRARY: the plugin loads it (got '%s')",
+     reply.value_text.c_str());
+  bool refused= !load_library(&f, 1, PSM_LIBRARY_CREATE, "l", "fail",
+                              &reply) && reply.rc != 0 &&
+                reply.message == "Deep_Thought: library l fails to load";
+  ok(refused, "LOAD_LIBRARY which fails: its error (got '%s')",
+     reply.message.c_str());
+
   ok(!session(&f, 1, PSM_FENCE_CLOSE_SESSION) && !session(&f, 2) &&
      (answer= find(&f, 2, "answer")) &&
      !execute(&f, 2, answer, &reply) && has_var(reply, "--call_count=1"),
@@ -368,7 +454,8 @@ int main(int argc __attribute__((unused)), char **argv)
     w.u32(0);
     w.u32(0);
     w.bytes("wait for KILL", 13);
-    w.u32(0);
+    w.u32(0);                   /* parameters */
+    w.u32(0);                   /* libraries */
     ulonglong start_time= my_interval_timer();
     bool sent= !f.channel->send(PSM_FENCE_COMPILE, 9, w);
     my_sleep(200000);
@@ -412,9 +499,9 @@ int main(int argc __attribute__((unused)), char **argv)
   /* An unknown variable */
   if (start(&f, "Deep_Thought"))
     BAIL_OUT("can't start " FMP_PROGRAM);
-  bool refused= !hello(&f, "--no_such_variable=1", &reply) && reply.rc != 0 &&
+  bool unknown= !hello(&f, "--no_such_variable=1", &reply) && reply.rc != 0 &&
                 reply.messages == 1;
-  ok(refused, "HELLO with an unknown variable fails with a message (got '%s')",
+  ok(unknown, "HELLO with an unknown variable fails with a message (got '%s')",
      reply.message.c_str());
   stop(&f);
 

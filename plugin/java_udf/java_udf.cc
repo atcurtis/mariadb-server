@@ -247,7 +247,9 @@ static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 static int java_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
                          const char *name, size_t name_length,
                          const struct st_mysql_psm_param *params __attribute__((unused)),
-                         int param_count __attribute__((unused)))
+                         int param_count __attribute__((unused)),
+                         const struct st_mysql_psm_using *libs __attribute__((unused)),
+                         int lib_count __attribute__((unused)))
 {
   if (java_start())
     return -1;
@@ -347,6 +349,7 @@ static struct st_mysql_psmlanguage java_udf_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,        /* psm_flags                    */
   java_udf_find,                    /* function resolution function */
   NULL,                             /* compile: no javac inside     */
+  NULL,                             /* load_library: no libraries */
   java_udf_release,                 /* function release function   */
   java_udf_execute,                 /* execute function */
   NULL,                             /* close session function       */

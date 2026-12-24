@@ -43,6 +43,7 @@ KEYWORDS
 KEY_CACHES
 KEY_COLUMN_USAGE
 KEY_PERIOD_USAGE
+LIBRARIES
 OPTIMIZER_COSTS
 OPTIMIZER_TRACE
 PARAMETERS
@@ -53,6 +54,7 @@ PROCESSLIST
 PROFILING
 REFERENTIAL_CONSTRAINTS
 ROUTINES
+ROUTINE_LIBRARIES
 SCHEMATA
 SCHEMA_PRIVILEGES
 SEQUENCES
@@ -131,6 +133,7 @@ KEYWORDS	WORD
 KEY_CACHES	KEY_CACHE_NAME
 KEY_COLUMN_USAGE	CONSTRAINT_SCHEMA
 KEY_PERIOD_USAGE	CONSTRAINT_SCHEMA
+LIBRARIES	LIBRARY_SCHEMA
 OPTIMIZER_COSTS	ENGINE
 OPTIMIZER_TRACE	QUERY
 PARAMETERS	SPECIFIC_SCHEMA
@@ -141,6 +144,7 @@ PROCESSLIST	ID
 PROFILING	QUERY_ID
 REFERENTIAL_CONSTRAINTS	CONSTRAINT_SCHEMA
 ROUTINES	ROUTINE_SCHEMA
+ROUTINE_LIBRARIES	ROUTINE_SCHEMA
 SCHEMATA	SCHEMA_NAME
 SCHEMA_PRIVILEGES	TABLE_SCHEMA
 SEQUENCES	SEQUENCE_SCHEMA
@@ -219,6 +223,7 @@ KEYWORDS	WORD
 KEY_CACHES	KEY_CACHE_NAME
 KEY_COLUMN_USAGE	CONSTRAINT_SCHEMA
 KEY_PERIOD_USAGE	CONSTRAINT_SCHEMA
+LIBRARIES	LIBRARY_SCHEMA
 OPTIMIZER_COSTS	ENGINE
 OPTIMIZER_TRACE	QUERY
 PARAMETERS	SPECIFIC_SCHEMA
@@ -229,6 +234,7 @@ PROCESSLIST	ID
 PROFILING	QUERY_ID
 REFERENTIAL_CONSTRAINTS	CONSTRAINT_SCHEMA
 ROUTINES	ROUTINE_SCHEMA
+ROUTINE_LIBRARIES	ROUTINE_SCHEMA
 SCHEMATA	SCHEMA_NAME
 SCHEMA_PRIVILEGES	TABLE_SCHEMA
 SEQUENCES	SEQUENCE_SCHEMA
@@ -309,6 +315,7 @@ INNODB_TRX	information_schema.INNODB_TRX	1
 KEY_CACHES	information_schema.KEY_CACHES	1
 KEY_COLUMN_USAGE	information_schema.KEY_COLUMN_USAGE	1
 KEY_PERIOD_USAGE	information_schema.KEY_PERIOD_USAGE	1
+LIBRARIES	information_schema.LIBRARIES	1
 OPTIMIZER_COSTS	information_schema.OPTIMIZER_COSTS	1
 OPTIMIZER_TRACE	information_schema.OPTIMIZER_TRACE	1
 PARAMETERS	information_schema.PARAMETERS	1
@@ -319,6 +326,7 @@ PROCESSLIST	information_schema.PROCESSLIST	1
 PROFILING	information_schema.PROFILING	1
 REFERENTIAL_CONSTRAINTS	information_schema.REFERENTIAL_CONSTRAINTS	1
 ROUTINES	information_schema.ROUTINES	1
+ROUTINE_LIBRARIES	information_schema.ROUTINE_LIBRARIES	1
 SCHEMATA	information_schema.SCHEMATA	1
 SCHEMA_PRIVILEGES	information_schema.SCHEMA_PRIVILEGES	1
 SEQUENCES	information_schema.SEQUENCES	1
@@ -384,6 +392,7 @@ Database: information_schema
 | KEY_CACHES                            |
 | KEY_COLUMN_USAGE                      |
 | KEY_PERIOD_USAGE                      |
+| LIBRARIES                             |
 | OPTIMIZER_COSTS                       |
 | OPTIMIZER_TRACE                       |
 | PARAMETERS                            |
@@ -394,6 +403,7 @@ Database: information_schema
 | PROFILING                             |
 | REFERENTIAL_CONSTRAINTS               |
 | ROUTINES                              |
+| ROUTINE_LIBRARIES                     |
 | SCHEMATA                              |
 | SCHEMA_PRIVILEGES                     |
 | SEQUENCES                             |
@@ -462,6 +472,7 @@ Database: INFORMATION_SCHEMA
 | KEY_CACHES                            |
 | KEY_COLUMN_USAGE                      |
 | KEY_PERIOD_USAGE                      |
+| LIBRARIES                             |
 | OPTIMIZER_COSTS                       |
 | OPTIMIZER_TRACE                       |
 | PARAMETERS                            |
@@ -472,6 +483,7 @@ Database: INFORMATION_SCHEMA
 | PROFILING                             |
 | REFERENTIAL_CONSTRAINTS               |
 | ROUTINES                              |
+| ROUTINE_LIBRARIES                     |
 | SCHEMATA                              |
 | SCHEMA_PRIVILEGES                     |
 | SEQUENCES                             |
@@ -501,5 +513,5 @@ Wildcard: inf_rmation_schema
 | information_schema |
 SELECT table_schema, count(*) FROM information_schema.TABLES WHERE table_schema IN ('mysql', 'INFORMATION_SCHEMA', 'test', 'mysqltest') GROUP BY TABLE_SCHEMA;
 table_schema	count(*)
-information_schema	73
+information_schema	75
 mysql	31

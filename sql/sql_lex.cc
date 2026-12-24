@@ -13701,6 +13701,79 @@ bool LEX::stmt_alter_procedure_start(sp_name *name)
 }
 
 
+bool LEX::stmt_alter_library_start(sp_name *name)
+{
+  if (unlikely(sphead))
+  {
+    my_error(ER_SP_NO_DROP_SP, MYF(0), "LIBRARY");
+    return true;
+  }
+  if (main_select_push())
+    return true;
+  sp_chistics.init();
+  sql_command= SQLCOM_ALTER_LIBRARY;
+  spname= name;
+  return false;
+}
+
+
+/*
+  CREATE LIBRARY: a routine of its own kind, with only a language, a comment
+  and its code or external name, see Sp_handler_library
+*/
+
+bool LEX::stmt_create_library_start(THD *thd, const DDL_options_st &options,
+                                    const sp_name *name)
+{
+  sql_command= SQLCOM_CREATE_LIBRARY;
+  return stmt_create_routine_start(options) ||
+         !make_sp_head_no_recursive(thd, name, &sp_handler_library,
+                                    DEFAULT_AGGREGATE);
+}
+
+
+/* The body of a library ends at its last token: nothing can follow it */
+
+void LEX::stmt_create_library_finalize(THD *thd, const char *body_end)
+{
+  sphead->set_stmt_end(thd, body_end);
+  sphead->restore_thd_mem_root(thd);
+  stmt_create_routine_finalize();
+}
+
+
+/*
+  An entry of USING: the library db.name, by default in the routine's
+  database, which the language knows by alias, by default its name. They
+  are kept in order in sp_chistics.libraries.
+*/
+
+bool LEX::sp_add_using(THD *thd, const LEX_CSTRING *db,
+                       const LEX_CSTRING &name, const LEX_CSTRING &alias)
+{
+  LEX_CSTRING db_name= sphead->m_db;
+  String text;
+  if (db)
+  {
+    Lex_ident_db_normalized dbn= thd->to_ident_db_normalized_with_error(*db);
+    if (!dbn.str)
+      return true;
+    db_name= dbn;
+  }
+  if (Lex_ident_routine::check_name_with_error(name) ||
+      (alias.str && Lex_ident_routine::check_name_with_error(alias)))
+    return true;
+  if (sp_chistics.libraries.length &&
+      (text.append(sp_chistics.libraries) || text.append('\n')))
+    return true;
+  if (psm_append_using(&text, db_name, name, alias.str ? alias : name) ||
+      !(sp_chistics.libraries.str= thd->strmake(text.ptr(), text.length())))
+    return true;
+  sp_chistics.libraries.length= text.length();
+  return false;
+}
+
+
 Spvar_definition *LEX::row_field_name(THD *thd, const Lex_ident_sys_st &name)
 {
   return init_spvar_definition(thd, name);

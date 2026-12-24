@@ -195,6 +195,7 @@ sp_get_flags_for_command(LEX *lex)
     /* fallthrough */
   case SQLCOM_ANALYZE:
   case SQLCOM_OPTIMIZE:
+  case SQLCOM_OPTIMIZE_LIBRARY:
   case SQLCOM_PRELOAD_KEYS:
   case SQLCOM_ASSIGN_TO_KEYCACHE:
   case SQLCOM_CHECKSUM:
@@ -213,6 +214,7 @@ sp_get_flags_for_command(LEX *lex)
   case SQLCOM_SHOW_CREATE_PROC:
   case SQLCOM_SHOW_CREATE_PACKAGE:
   case SQLCOM_SHOW_CREATE_PACKAGE_BODY:
+  case SQLCOM_SHOW_CREATE_LIBRARY:
   case SQLCOM_SHOW_CREATE_EVENT:
   case SQLCOM_SHOW_CREATE_TRIGGER:
   case SQLCOM_SHOW_CREATE_USER:
@@ -242,6 +244,7 @@ sp_get_flags_for_command(LEX *lex)
   case SQLCOM_SHOW_STATUS_PROC:
   case SQLCOM_SHOW_STATUS_PACKAGE:
   case SQLCOM_SHOW_STATUS_PACKAGE_BODY:
+  case SQLCOM_SHOW_STATUS_LIBRARY:
   case SQLCOM_SHOW_STORAGE_ENGINES:
   case SQLCOM_SHOW_TABLES:
   case SQLCOM_SHOW_TABLE_STATUS:
@@ -306,6 +309,9 @@ sp_get_flags_for_command(LEX *lex)
   case SQLCOM_DROP_DB:
   case SQLCOM_DROP_PACKAGE:
   case SQLCOM_DROP_PACKAGE_BODY:
+  case SQLCOM_CREATE_LIBRARY:
+  case SQLCOM_DROP_LIBRARY:
+  case SQLCOM_ALTER_LIBRARY:
   case SQLCOM_REVOKE_ALL:
   case SQLCOM_DROP_USER:
   case SQLCOM_DROP_ROLE:
@@ -3063,6 +3069,10 @@ sp_head::set_chistics(const st_sp_chistics &chistics)
     m_chistics.language.str= strmake_root(mem_root,
                                           m_chistics.language.str,
                                           m_chistics.language.length);
+  if (m_chistics.libraries.length)
+    m_chistics.libraries.str= strmake_root(mem_root,
+                                           m_chistics.libraries.str,
+                                           m_chistics.libraries.length);
 }
 
 

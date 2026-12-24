@@ -1676,6 +1676,8 @@ struct st_sp_chistics
   LEX_CSTRING language;         // A PSM LANGUAGE plugin, or {NULL,0} for SQL
   uint result_sets;             // DYNAMIC RESULT SETS, is not in mysql.proc
   enum enum_sp_fence fence;     // is not in mysql.proc either
+  /* USING, as mysql.proc.libraries keeps it, see psm_append_using() */
+  LEX_CSTRING libraries;
   void init() { bzero(this, sizeof(*this)); }
   void set(const st_sp_chistics &other) { *this= other; }
   bool is_external() const { return language.str != NULL; }
@@ -5157,6 +5159,11 @@ public:
     sql_command= SQLCOM_CREATE_PROCEDURE;
     return stmt_create_routine_start(options);
   }
+  bool stmt_create_library_start(THD *thd, const DDL_options_st &options,
+                                 const sp_name *name);
+  void stmt_create_library_finalize(THD *thd, const char *body_end);
+  bool sp_add_using(THD *thd, const LEX_CSTRING *db, const LEX_CSTRING &name,
+                    const LEX_CSTRING &alias);
   void stmt_create_routine_finalize()
   {
     pop_select(); // main select
@@ -5180,6 +5187,7 @@ public:
 
   bool stmt_alter_function_start(sp_name *name);
   bool stmt_alter_procedure_start(sp_name *name);
+  bool stmt_alter_library_start(sp_name *name);
 
   sp_condition_value *stmt_signal_value(const Lex_ident_sys_st &ident);
 

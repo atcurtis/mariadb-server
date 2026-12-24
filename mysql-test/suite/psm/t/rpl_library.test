@@ -1,0 +1,93 @@
+--source suite/psm/include/not_fenced.inc
+# DDL is binlogged as a statement in every format
+--source include/have_binlog_format_mixed.inc
+if (!$PSM_EXAMPLE_SO)
+{
+  --skip Needs the psm_example plugin
+}
+--source include/master-slave.inc
+# Reading library_log() empties it: a statement runs once
+--disable_ps2_protocol
+
+--echo #
+--echo # Libraries on a replica: its applier loads them, and one which fails
+--echo # to load is stored all the same, with a warning in its error log
+--echo #
+
+let $libdir= $MYSQLTEST_VARDIR/psm_lib;
+let $replica_dir= $MYSQLTEST_VARDIR/psm_lib_replica;
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib_replica");
+EOF
+--mkdir $libdir
+--mkdir $replica_dir
+--write_file $libdir/both.x
+both
+EOF
+--copy_file $libdir/both.x $replica_dir/both.x
+--write_file $libdir/primary.x
+primary
+EOF
+
+connection slave;
+call mtr.add_suppression("LIBRARY test.l3 was stored, but failed to load");
+--replace_result .dll .so
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+connection master;
+--replace_result .dll .so
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$x$$;
+CREATE LIBRARY l2 LANGUAGE Deep_Thought EXTERNAL NAME 'both.x';
+OPTIMIZE LIBRARY l1;
+OPTIMIZE LOCAL LIBRARY l2;
+OPTIMIZE NO_WRITE_TO_BINLOG LIBRARY l2;
+DROP LIBRARY l1;
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT library_log();
+--sync_slave_with_master
+--echo # The replica: OPTIMIZE LOCAL stays on the primary
+--replace_result $replica_dir REPLICA_LIBRARY_DIR
+SELECT library_log();
+
+--echo #
+--echo # A file which only the primary has: the replica goes on
+--echo #
+connection master;
+CREATE LIBRARY l3 LANGUAGE Deep_Thought EXTERNAL NAME 'primary.x';
+CREATE LIBRARY l5 LANGUAGE Deep_Thought AS $$y$$;
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT library_log();
+--source include/sync_slave_sql_with_master.inc
+SELECT db, name, type FROM mysql.proc WHERE type = 'LIBRARY' ORDER BY name;
+--replace_result $replica_dir REPLICA_LIBRARY_DIR
+SELECT library_log();
+let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.2.err;
+let SEARCH_PATTERN= LIBRARY test.l3 was stored, but failed to load;
+--source include/search_pattern_in_file.inc
+
+--echo # Once the file is there, OPTIMIZE LIBRARY on the replica loads it
+--copy_file $libdir/primary.x $replica_dir/primary.x
+OPTIMIZE LOCAL LIBRARY l3;
+--replace_result $replica_dir REPLICA_LIBRARY_DIR
+SELECT library_log();
+
+connection master;
+DROP LIBRARY l2;
+DROP LIBRARY l3;
+DROP LIBRARY l5;
+DROP FUNCTION library_log;
+--sync_slave_with_master
+UNINSTALL PLUGIN Deep_Thought;
+connection master;
+UNINSTALL PLUGIN Deep_Thought;
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib_replica");
+EOF
+--source include/rpl_end.inc

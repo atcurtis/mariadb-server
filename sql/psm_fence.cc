@@ -131,6 +131,7 @@ public:
               std::string *reply);
   bool serve(THD *thd, Psm_fence_msg type, const std::string &body,
              MYSQL_PSM_CONTEXT context);
+  bool serve_library(THD *thd, const std::string &body);
   void failed(const char *why);
   void ended();
   void send_kill(THD *thd, uint64 session_id);
@@ -595,6 +596,33 @@ static bool replay(Psm_fence_reader *r, MYSQL_PSM_CONTEXT context,
 }
 
 
+/*
+  LIBRARY: psm_library() of the plugin, for the language whose request
+  waits (psm_library_caller). It needs no call: CREATE LIBRARY has none.
+*/
+bool Psm_fence_process::serve_library(THD *thd, const std::string &body)
+{
+  Psm_fence_reader r(body);
+  Psm_fence_writer w;
+  const char *db, *name;
+  size_t db_length, name_length;
+  st_mysql_psm_library library;
+  if (r.bytes(&db, &db_length) || r.bytes(&name, &name_length) ||
+      !r.at_end())
+    return true;
+  int rc= psm_library(thd, db, db_length, name, name_length, &library);
+  w.u32((uint32) rc);
+  if (!rc)
+  {
+    w.u8(library.external);
+    w.bytes(library.body, library.body_length);
+  }
+  if (!dead && channel->send(PSM_FENCE_REPLY, call_id, w))
+    ended();
+  return false;
+}
+
+
 /* A request of the process while a call waits, answered at once */
 bool Psm_fence_process::serve(THD *thd, Psm_fence_msg type,
                               const std::string &body,
@@ -821,7 +849,8 @@ int Psm_fence_process::request(THD *thd, uint64 session_id,
       *reply= std::move(body);
       break;
     }
-    if (!context || serve(thd, got, body, context))
+    if (got == PSM_FENCE_LIBRARY ? serve_library(thd, body)
+                                 : !context || serve(thd, got, body, context))
       failed("broke the protocol");
   }
   waiting= outer;
@@ -900,6 +929,8 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
   w.bytes(language, strlen(language));
   w.bytes(charsets_dir ? charsets_dir : "",
           charsets_dir ? strlen(charsets_dir) : 0);
+  w.bytes(psm_cache_dir(), strlen(psm_cache_dir()));
+  w.bytes(psm_library_dir(), strlen(psm_library_dir()));
   plugin_vars_to_options(thd, p, false, &globals);
   for (const std::string &option : globals)
   {
@@ -1062,6 +1093,8 @@ public:
   std::string name;
   Psm_fence_process *process;   // NULL after it failed: another one then
   bool has_compile;
+  /* For psm_library(), see Psm_library_caller */
+  const st_mysql_psmlanguage *descriptor;
   /* The handles which the process gave, not released yet */
   std::set<uint64> handles;
 
@@ -1070,7 +1103,9 @@ public:
     name(plugin_name(plugin_arg)->str, plugin_name(plugin_arg)->length),
     process(NULL),
     has_compile(((const st_mysql_psmlanguage *)
-                 plugin_decl(plugin_arg)->info)->compile != NULL) {}
+                 plugin_decl(plugin_arg)->info)->compile != NULL),
+    descriptor((const st_mysql_psmlanguage *) plugin_decl(plugin_arg)->info)
+  {}
 
   bool start(THD *thd, plugin_ref locked);
   int session_request(THD *thd, Psm_fence_msg type, Psm_fence_writer &w,
@@ -1078,23 +1113,29 @@ public:
                       Psm_fence_reader **r);
   int found(THD *thd, Psm_fence_msg type, MYSQL_PSM_ROUTINE *handle,
             const char *text, size_t length,
-            const st_mysql_psm_param *params, int count);
+            const st_mysql_psm_param *params, int count,
+            const st_mysql_psm_using *libs, int lib_count);
 
   int find(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *name,
            size_t name_length, const st_mysql_psm_param *params,
-           int count) override
+           int count, const st_mysql_psm_using *libs, int lib_count) override
   {
     return found(thd, PSM_FENCE_FIND, handle, name, name_length, params,
-                 count);
+                 count, libs, lib_count);
   }
   int compile(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *body,
               size_t body_length, const st_mysql_psm_param *params,
-              int count) override
+              int count, const st_mysql_psm_using *libs,
+              int lib_count) override
   {
     return found(thd, PSM_FENCE_COMPILE, handle, body, body_length, params,
-                 count);
+                 count, libs, lib_count);
   }
   bool can_compile() const override { return has_compile; }
+  bool can_load_library() const override
+  { return descriptor->load_library != NULL; }
+  int load_library(THD *thd, enum_psm_library_op op,
+                   const st_mysql_psm_library *library) override;
   int release(THD *thd, MYSQL_PSM_ROUTINE handle) override;
   int execute(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context) override;
   bool has_sessions() const override { return true; }
@@ -1228,12 +1269,14 @@ static bool finish_reply(THD *thd, Psm_language_fenced *language,
 int Psm_language_fenced::found(THD *thd, Psm_fence_msg type,
                                MYSQL_PSM_ROUTINE *handle, const char *text,
                                size_t length,
-                               const st_mysql_psm_param *params, int count)
+                               const st_mysql_psm_param *params, int count,
+                               const st_mysql_psm_using *libs, int lib_count)
 {
   Psm_fence_writer w;
   Psm_fence_reader *r;
   std::string reply;
   uint64 id= 0;
+  Psm_library_caller caller(descriptor);
 
   w.bytes(text, length);
   w.u32((uint32) count);
@@ -1242,6 +1285,13 @@ int Psm_language_fenced::found(THD *thd, Psm_fence_msg type,
     w.bytes(params[i].name, params[i].name_length);
     w.u32((uint32) params[i].mode);
     w.bytes(params[i].type, params[i].type_length);
+  }
+  w.u32((uint32) lib_count);
+  for (int i= 0; i < lib_count; i++)
+  {
+    w.bytes(libs[i].db, libs[i].db_length);
+    w.bytes(libs[i].name, libs[i].name_length);
+    w.bytes(libs[i].alias, libs[i].alias_length);
   }
   /* The SQL of the lookup is served for the call which needs the routine */
   MYSQL_PSM_CONTEXT call= psm_current_context(thd);
@@ -1256,6 +1306,30 @@ int Psm_language_fenced::found(THD *thd, Psm_fence_msg type,
   {
     handles.insert(id);
     *handle= (MYSQL_PSM_ROUTINE) (intptr) id;
+  }
+  return rc;
+}
+
+
+/* load_library() in the process, which may ask for libraries meanwhile */
+int Psm_language_fenced::load_library(THD *thd, enum_psm_library_op op,
+                                      const st_mysql_psm_library *library)
+{
+  Psm_fence_writer w;
+  Psm_fence_reader *r;
+  std::string reply;
+  Psm_library_caller caller(descriptor);
+  w.u8((uint8) op);
+  w.bytes(library->db, library->db_length);
+  w.bytes(library->name, library->name_length);
+  w.u8(library->external ? 1 : 0);
+  w.bytes(library->body ? library->body : "", library->body_length);
+  int rc= session_request(thd, PSM_FENCE_LOAD_LIBRARY, w, NULL, &reply, &r);
+  if (r)
+  {
+    if (finish_reply(thd, this, r, NULL))
+      rc= -1;
+    delete r;
   }
   return rc;
 }

@@ -2422,6 +2422,7 @@ static bool check_prepared_statement(Prepared_statement *stmt)
   case SQLCOM_SHOW_STATUS_FUNC:
   case SQLCOM_SHOW_STATUS_PACKAGE:
   case SQLCOM_SHOW_STATUS_PACKAGE_BODY:
+  case SQLCOM_SHOW_STATUS_LIBRARY:
   case SQLCOM_SHOW_SLAVE_STAT:
   case SQLCOM_SELECT:
     res= mysql_test_select(stmt, tables);
@@ -2500,6 +2501,13 @@ static bool check_prepared_statement(Prepared_statement *stmt)
     break;
   case SQLCOM_SHOW_CREATE_PACKAGE:
     if ((res= mysql_test_show_create_routine(stmt, &sp_handler_package_spec)) == 2)
+    {
+      /* Statement and field info has already been sent */
+      DBUG_RETURN(FALSE);
+    }
+    break;
+  case SQLCOM_SHOW_CREATE_LIBRARY:
+    if ((res= mysql_test_show_create_routine(stmt, &sp_handler_library)) == 2)
     {
       /* Statement and field info has already been sent */
       DBUG_RETURN(FALSE);
@@ -2670,6 +2678,7 @@ static void enforce_sp_cache_limits(THD *thd)
   sp_cache_enforce_limit(thd->sp_func_cache, stored_program_cache_size);
   sp_cache_enforce_limit(thd->sp_package_spec_cache, stored_program_cache_size);
   sp_cache_enforce_limit(thd->sp_package_body_cache, stored_program_cache_size);
+  sp_cache_enforce_limit(thd->sp_library_cache, stored_program_cache_size);
 }
 
 

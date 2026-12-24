@@ -35,11 +35,17 @@ class Psm_language
 public:
   virtual int find(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *name,
                    size_t name_length, const st_mysql_psm_param *params,
-                   int count)= 0;
+                   int count, const st_mysql_psm_using *libs,
+                   int lib_count)= 0;
   virtual int compile(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *body,
                       size_t body_length, const st_mysql_psm_param *params,
-                      int count)= 0;
+                      int count, const st_mysql_psm_using *libs,
+                      int lib_count)= 0;
   virtual bool can_compile() const= 0;
+  /* The language has libraries: load_library() can be called */
+  virtual bool can_load_library() const= 0;
+  virtual int load_library(THD *thd, enum_psm_library_op op,
+                           const st_mysql_psm_library *library)= 0;
   virtual int release(THD *thd, MYSQL_PSM_ROUTINE handle)= 0;
   virtual int execute(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)= 0;
   /* The language is told when the session ends */
@@ -48,6 +54,24 @@ public:
   /* Run around the server's SQL commands for a routine; NULL if none */
   virtual const st_mysql_psmlanguage *sql_hook_descriptor() const= 0;
   virtual ~Psm_language() {}
+};
+
+
+/*
+  The language whose find(), compile() or load_library() runs in this
+  thread, for psm_library(), which refuses a library of another language
+*/
+
+extern thread_local const st_mysql_psmlanguage *psm_library_caller;
+
+class Psm_library_caller
+{
+  const st_mysql_psmlanguage *m_saved;
+public:
+  explicit Psm_library_caller(const st_mysql_psmlanguage *descriptor)
+   :m_saved(psm_library_caller)
+  { psm_library_caller= descriptor; }
+  ~Psm_library_caller() { psm_library_caller= m_saved; }
 };
 
 
@@ -63,16 +87,30 @@ public:
    :m_descriptor((const st_mysql_psmlanguage *) plugin_decl(plugin)->info) {}
   int find(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *name,
            size_t name_length, const st_mysql_psm_param *params,
-           int count) override
-  { return m_descriptor->find(thd, handle, name, name_length, params, count); }
+           int count, const st_mysql_psm_using *libs, int lib_count) override
+  {
+    Psm_library_caller caller(m_descriptor);
+    return m_descriptor->find(thd, handle, name, name_length, params, count,
+                              libs, lib_count);
+  }
   int compile(THD *thd, MYSQL_PSM_ROUTINE *handle, const char *body,
               size_t body_length, const st_mysql_psm_param *params,
-              int count) override
+              int count, const st_mysql_psm_using *libs,
+              int lib_count) override
   {
+    Psm_library_caller caller(m_descriptor);
     return m_descriptor->compile(thd, handle, body, body_length, params,
-                                 count);
+                                 count, libs, lib_count);
   }
   bool can_compile() const override { return m_descriptor->compile; }
+  bool can_load_library() const override
+  { return m_descriptor->load_library; }
+  int load_library(THD *thd, enum_psm_library_op op,
+                   const st_mysql_psm_library *library) override
+  {
+    Psm_library_caller caller(m_descriptor);
+    return m_descriptor->load_library(thd, op, library);
+  }
   int release(THD *thd, MYSQL_PSM_ROUTINE handle) override
   { return m_descriptor->release(thd, handle); }
   int execute(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context) override

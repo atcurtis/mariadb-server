@@ -1211,6 +1211,10 @@ The following specify which files/extra groups are read (specified before remain
  networks and must be the only directive on the line.
  String "localhost" represents non-TCP local connections
  (Unix domain socket, Windows named pipe or shared memory)
+ --psm-cache-dir=name 
+ The directory in which each language plugin keeps a
+ directory of its own for what it makes of its libraries;
+ by default #psm_cache in the data directory
  --psm-fence         Fenced routines can run. The server starts the fmp
  leader, psm_fence_program, at its start; if it can't, or
  the leader doesn't answer, fenced routines are not
@@ -1235,6 +1239,10 @@ The following specify which files/extra groups are read (specified before remain
  fenced, each in a process of its own, unless a routine
  says NOT FENCED: names separated by commas. A language
  which can't be fenced is not fenced by this
+ --psm-library-dir=name 
+ The directory of the files which CREATE LIBRARY names by
+ EXTERNAL NAME, for every language; by default psm in the
+ share directory
  --query-alloc-block-size=# 
  Allocation block size for query parsing and execution
  --query-cache-limit=# 
@@ -1872,7 +1880,7 @@ idle-readonly-transaction-timeout 0
 idle-transaction-timeout 0
 idle-write-transaction-timeout 0
 ignore-builtin-innodb FALSE
-ignore-db-dirs 
+ignore-db-dirs #psm_cache
 in-predicate-conversion-threshold 1000
 init-connect 
 init-file (No default value)
@@ -2071,7 +2079,7 @@ performance-schema-max-socket-classes 10
 performance-schema-max-socket-instances -1
 performance-schema-max-sql-text-length 1024
 performance-schema-max-stage-classes 170
-performance-schema-max-statement-classes 228
+performance-schema-max-statement-classes 234
 performance-schema-max-statement-stack 10
 performance-schema-max-table-handles -1
 performance-schema-max-table-instances -1

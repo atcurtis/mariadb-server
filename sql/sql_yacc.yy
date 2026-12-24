@@ -43,6 +43,7 @@
 #include "lex_symbol.h"
 #include "item_create.h"
 #include "sp_head.h"
+#include "sp_external.h"
 #include "sp_instr.h"                          // classes sp_instr,...
 #include "sp_rcontext.h"
 #include "sp.h"
@@ -963,6 +964,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %token  <kwd>  LEAVES
 %token  <kwd>  LESS_SYM
 %token  <kwd>  LEVEL_SYM
+%token  <kwd>  LIBRARY_SYM
 %token  <kwd>  LIST_SYM
 %token  <kwd>  LOCAL_SYM                     /* SQL-2003-R */
 %token  <kwd>  LOCKED_SYM
@@ -1330,7 +1332,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
 %left   TRANSACTION_SYM TIMESTAMP PERIOD_SYM SYSTEM USER COMMENT_SYM
 
 %left   PREC_BELOW_SP_OBJECT_TYPE
-%left   PACKAGE_MARIADB_SYM FUNCTION_SYM
+%left   PACKAGE_MARIADB_SYM FUNCTION_SYM LIBRARY_SYM
 
 
 /*
@@ -1371,7 +1373,7 @@ bool my_yyoverflow(short **a, YYSTYPE **b, size_t *yystacksize);
         DECIMAL_NUM FLOAT_NUM NUM LONG_NUM DOLLAR_QUOTED_TEXT
         HEX_NUM HEX_STRING
         LEX_HOSTNAME ULONGLONG_NUM field_ident select_alias ident_or_text
-        TEXT_STRING_sys TEXT_STRING_literal
+        TEXT_STRING_sys TEXT_STRING_literal opt_sp_using_alias
         key_cache_name
         sp_opt_label BIN_NUM TEXT_STRING_filesystem
         opt_constraint constraint opt_ident
@@ -1901,6 +1903,8 @@ rule:
         statement
         sp_c_chistics sp_a_chistics sp_chistic sp_c_chistic xa
         sp_external_body sp_body_standalone
+        sp_library_body opt_sp_library_comment optimize_library_list
+        sp_using_list sp_using
         opt_field_or_var_spec fields_or_vars opt_load_data_set_spec
         view_list_opt view_list view_select
         trigger_tail event_tail
@@ -3299,6 +3303,7 @@ sp_handler:
         | PROCEDURE_SYM                      { $$= &sp_handler_procedure; }
         | sp_handler_package_spec
         | sp_handler_package_body
+        | LIBRARY_SYM                        { $$= &sp_handler_library; }
         ;
 
 sp_handler_package_spec:
@@ -3381,6 +3386,31 @@ sp_c_chistic:
           }
         | DYNAMIC_RESULT_SETS_SYM ulong_num
           { Lex->sp_chistics.result_sets= (uint) MY_MIN($2, UINT_MAX32); }
+        | USING '(' sp_using_list ')' { }
+        ;
+
+/* The libraries of an external routine, see LEX::sp_add_using() */
+sp_using_list:
+          sp_using
+        | sp_using_list ',' sp_using
+        ;
+
+sp_using:
+          ident opt_sp_using_alias
+          {
+            if (unlikely(Lex->sp_add_using(thd, NULL, $1, $2)))
+              MYSQL_YYABORT;
+          }
+        | ident '.' ident opt_sp_using_alias
+          {
+            if (unlikely(Lex->sp_add_using(thd, &$1, $3, $4)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+opt_sp_using_alias:
+          _empty     { $$= null_clex_str; }
+        | AS ident   { $$= $2; }
         ;
 
 /*
@@ -3413,6 +3443,35 @@ sp_external_body:
             if (unlikely(Lex->sp_body_inline(thd, $2, false, $3)))
               MYSQL_YYABORT;
           }
+        ;
+
+/* The code or external name of a library, as of a routine */
+sp_library_body:
+          EXTERNAL_SYM NAME_SYM TEXT_STRING
+          {
+            if (unlikely(Lex->sp_body_external(thd, &$3, 0)))
+              MYSQL_YYABORT;
+          }
+        | AS DOLLAR_QUOTED_TEXT
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, true, 0)))
+              MYSQL_YYABORT;
+          }
+        | AS TEXT_STRING
+          {
+            if (unlikely(Lex->sp_body_inline(thd, $2, false, 0)))
+              MYSQL_YYABORT;
+          }
+        ;
+
+/*
+  A list, as sp_c_chistics is: its end is seen from the token after it, from
+  which sp_library_body starts
+*/
+opt_sp_library_comment:
+          _empty {}
+        | opt_sp_library_comment COMMENT_SYM TEXT_STRING_sys
+          { Lex->sp_chistics.comment= $3; }
         ;
 
 opt_sp_external_parameter_style:
@@ -7667,6 +7726,16 @@ alter:
           }
           sp_a_chistics
           stmt_end {}
+        | ALTER LIBRARY_SYM sp_name
+          {
+            if (Lex->stmt_alter_library_start($3))
+              MYSQL_YYABORT;
+          }
+          COMMENT_SYM TEXT_STRING_sys
+          {
+            Lex->sp_chistics.comment= $6;
+          }
+          stmt_end {}
         | ALTER view_algorithm definer_opt opt_view_suid VIEW_SYM table_ident
           {
             if (Lex->main_select_push())
@@ -8880,6 +8949,31 @@ optimize:
             DBUG_ASSERT(!lex->m_sql_cmd);
             lex->m_sql_cmd= new (thd->mem_root) Sql_cmd_optimize_table();
             if (unlikely(lex->m_sql_cmd == NULL))
+              MYSQL_YYABORT;
+          }
+        | OPTIMIZE opt_no_write_to_binlog LIBRARY_SYM
+          {
+            LEX *lex= Lex;
+            lex->sql_command= SQLCOM_OPTIMIZE_LIBRARY;
+            lex->no_write_to_binlog= $2;
+            lex->m_sql_cmd= new (thd->mem_root) Sql_cmd_optimize_library();
+            if (unlikely(lex->m_sql_cmd == NULL))
+              MYSQL_YYABORT;
+          }
+          optimize_library_list
+        ;
+
+optimize_library_list:
+          sp_name
+          {
+            if (static_cast<Sql_cmd_optimize_library *>(Lex->m_sql_cmd)->
+                  add_name(thd, $1))
+              MYSQL_YYABORT;
+          }
+        | optimize_library_list ',' sp_name
+          {
+            if (static_cast<Sql_cmd_optimize_library *>(Lex->m_sql_cmd)->
+                  add_name(thd, $3))
               MYSQL_YYABORT;
           }
         ;
@@ -15101,6 +15195,12 @@ show_param:
             lex->sql_command = SQLCOM_SHOW_CREATE_PACKAGE;
             lex->spname= $3;
           }
+        | CREATE LIBRARY_SYM sp_name
+          {
+            LEX *lex= Lex;
+            lex->sql_command = SQLCOM_SHOW_CREATE_LIBRARY;
+            lex->spname= $3;
+          }
         | CREATE PACKAGE_ORACLE_SYM sp_name
           {
             LEX *lex= Lex;
@@ -15161,6 +15261,13 @@ show_param:
           {
             LEX *lex= Lex;
             lex->sql_command= SQLCOM_SHOW_STATUS_PACKAGE;
+            if (unlikely(prepare_schema_table(thd, lex, 0, SCH_PROCEDURES)))
+              MYSQL_YYABORT;
+          }
+        | LIBRARY_SYM STATUS_SYM wild_and_where
+          {
+            LEX *lex= Lex;
+            lex->sql_command= SQLCOM_SHOW_STATUS_LIBRARY;
             if (unlikely(prepare_schema_table(thd, lex, 0, SCH_PROCEDURES)))
               MYSQL_YYABORT;
           }
@@ -17066,6 +17173,7 @@ keyword_func_sp_var_and_label:
         | LEAVES
         | LESS_SYM
         | LEVEL_SYM
+        | LIBRARY_SYM
         | LIST_SYM
         | LOCKED_SYM
         | LOCKS_SYM
@@ -20705,7 +20813,27 @@ sp_body_standalone:
 
 
 create_routine:
-          create_or_replace definer_opt PROCEDURE_SYM opt_if_not_exists
+          create_or_replace definer_opt LIBRARY_SYM opt_if_not_exists sp_name
+          {
+            if (Lex->stmt_create_library_start(thd, $1 | $4, $5))
+              MYSQL_YYABORT;
+          }
+          LANGUAGE_SYM ident
+          {
+            Lex->sp_chistics.set_language($8);
+            /* A body in $$ can follow, see sp_external_body */
+            YYLIP->m_expect_inline_body= true;
+          }
+          opt_sp_library_comment
+          {
+            Lex->sphead->set_c_chistics(Lex->sp_chistics);
+            Lex->sphead->set_body_start(thd, YYLIP->get_cpp_tok_start());
+          }
+          sp_library_body remember_end_opt
+          {
+            Lex->stmt_create_library_finalize(thd, $13);
+          }
+        | create_or_replace definer_opt PROCEDURE_SYM opt_if_not_exists
           {
             if (Lex->stmt_create_procedure_start($1 | $4))
               MYSQL_YYABORT;

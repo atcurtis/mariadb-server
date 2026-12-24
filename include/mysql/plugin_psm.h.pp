@@ -718,6 +718,21 @@ extern struct psm_fence_service_st {
 } *psm_fence_service;
 int psm_in_fence(void);
 }
+extern "C" {
+struct st_mysql_psm_library;
+extern struct psm_library_service_st {
+  int (*library_func)(THD* thd, const char *db, size_t db_length,
+                      const char *name, size_t name_length,
+                      struct st_mysql_psm_library *library);
+  const char *(*cache_dir_func)(void);
+  const char *(*library_dir_func)(void);
+} *psm_library_service;
+int psm_library(THD* thd, const char *db, size_t db_length,
+                const char *name, size_t name_length,
+                struct st_mysql_psm_library *library);
+const char *psm_cache_dir(void);
+const char *psm_library_dir(void);
+}
 typedef struct st_mysql_psmroutine *MYSQL_PSM_ROUTINE;
 typedef struct st_mysql_psmcontext *MYSQL_PSM_CONTEXT;
 typedef unsigned long long MYSQL_PSM_SQL;
@@ -842,6 +857,29 @@ struct st_mysql_psm_param
   const char *type;
   size_t type_length;
 };
+struct st_mysql_psm_using
+{
+  const char *db;
+  size_t db_length;
+  const char *name;
+  size_t name_length;
+  const char *alias;
+  size_t alias_length;
+};
+enum enum_psm_library_op
+{
+  PSM_LIBRARY_CREATE, PSM_LIBRARY_OPTIMIZE, PSM_LIBRARY_DROP
+};
+struct st_mysql_psm_library
+{
+  const char *db;
+  size_t db_length;
+  const char *name;
+  size_t name_length;
+  char external;
+  const char *body;
+  size_t body_length;
+};
 struct st_mysql_psmlanguage
 {
   int interface_version;
@@ -849,10 +887,14 @@ struct st_mysql_psmlanguage
   unsigned long psm_flags;
   int (*find)(THD*, MYSQL_PSM_ROUTINE *handle,
               const char *name, size_t name_length,
-              const struct st_mysql_psm_param *params, int param_count);
+              const struct st_mysql_psm_param *params, int param_count,
+              const struct st_mysql_psm_using *libs, int lib_count);
   int (*compile)(THD*, MYSQL_PSM_ROUTINE *handle,
                  const char *body, size_t body_length,
-                 const struct st_mysql_psm_param *params, int param_count);
+                 const struct st_mysql_psm_param *params, int param_count,
+                 const struct st_mysql_psm_using *libs, int lib_count);
+  int (*load_library)(THD*, enum enum_psm_library_op op,
+                      const struct st_mysql_psm_library *library);
   int (*release)(THD*, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(THD*);

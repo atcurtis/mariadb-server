@@ -31,6 +31,7 @@
 #include <mysql_com.h>
 #include <mysqld_error.h>
 #include <stdlib.h>
+#include <deque>
 
 /* OPS are sent when the operations kept are this many bytes */
 static const size_t ops_batch= 65536;
@@ -53,6 +54,11 @@ public:
   bool in_command;
   /* The SQL connections the call opened, which the server closes after it */
   std::vector<uint64> opened;
+  /*
+    The bodies psm_library() gave, which last as long as the call: a deque,
+    as a vector which grows would move them
+  */
+  std::deque<std::string> libraries;
 };
 
 Fmp_context *fmp_call;
@@ -608,33 +614,103 @@ int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
 }
 
 
+/* A call with no arguments and no result, which the plugin doesn't see */
+static void request_call(Fmp_context *call, Fmp_session *session,
+                         uint64 call_id, Fmp_ops *ops)
+{
+  call->cb= &callbacks;
+  call->thd= (MYSQL_THD) session;
+  call->latin1= &my_charset_latin1;
+  call->utf8mb4= &my_charset_utf8mb4_general_ci;
+  call->binary= &my_charset_bin;
+  call->session= session;
+  call->call_id= call_id;
+  call->ops= ops;
+  call->in_command= false;
+  call->arg_count= 0;
+  call->is_function= 0;
+  call->no_sql= 0;
+  call->routine_name= "";
+  call->connection_id= session->thread_id;
+}
+
+
 int fmp_find(Fmp_session *session, uint64 call_id, Fmp_ops *ops,
              bool compile, MYSQL_PSM_ROUTINE *handle, const char *text,
-             size_t length, const st_mysql_psm_param *params, int count)
+             size_t length, const st_mysql_psm_param *params, int count,
+             const st_mysql_psm_using *libs, int lib_count)
 {
-  /* A call with no arguments and no result, which the plugin doesn't see */
   Fmp_context call;
-  call.cb= &callbacks;
-  call.thd= (MYSQL_THD) session;
-  call.latin1= &my_charset_latin1;
-  call.utf8mb4= &my_charset_utf8mb4_general_ci;
-  call.binary= &my_charset_bin;
-  call.session= session;
-  call.call_id= call_id;
-  call.ops= ops;
-  call.in_command= false;
-  call.arg_count= 0;
-  call.is_function= 0;
-  call.no_sql= 0;
-  call.routine_name= "";
-  call.connection_id= session->thread_id;
+  request_call(&call, session, call_id, ops);
 
   Fmp_context *outer= fmp_call;
   fmp_call= &call;
   int rc= compile ? fmp_language->compile((MYSQL_THD) session, handle, text,
-                                          length, params, count)
+                                          length, params, count, libs,
+                                          lib_count)
                   : fmp_language->find((MYSQL_THD) session, handle, text,
-                                       length, params, count);
+                                       length, params, count, libs,
+                                       lib_count);
   fmp_call= outer;
+  return rc;
+}
+
+
+int fmp_load_library(Fmp_session *session, uint64 call_id, Fmp_ops *ops,
+                     enum_psm_library_op op,
+                     const st_mysql_psm_library *library)
+{
+  Fmp_context call;
+  request_call(&call, session, call_id, ops);
+
+  Fmp_context *outer= fmp_call;
+  fmp_call= &call;
+  int rc= fmp_language->load_library((MYSQL_THD) session, op, library);
+  fmp_call= outer;
+  return rc;
+}
+
+
+/*
+  psm_library() of the plugin: the server answers, for the request which
+  waits. What it gives lasts until find(), compile() or load_library()
+  returns.
+*/
+int fmp_ask_library(const char *db, size_t db_length, const char *name,
+                    size_t name_length, st_mysql_psm_library *library)
+{
+  Fmp_context *call= fmp_call;
+  Psm_fence_writer w;
+  std::string body;
+  Psm_fence_reader *r= NULL;
+  if (!call)
+  {
+    fmp_message(ER_UNKNOWN_ERROR, 0,
+                "psm_library() outside find(), compile() and load_library()");
+    return -1;
+  }
+  w.bytes(db, db_length);
+  w.bytes(name, name_length);
+  int rc= ask(call, PSM_FENCE_LIBRARY, w, &body, &r);
+  if (rc == 0)
+  {
+    uint8 external;
+    const char *text;
+    size_t length;
+    if (r->u8(&external) || r->bytes(&text, &length))
+      rc= -1;
+    else
+    {
+      call->libraries.emplace_back(text, length);
+      library->db= db;
+      library->db_length= db_length;
+      library->name= name;
+      library->name_length= name_length;
+      library->external= (char) external;
+      library->body= call->libraries.back().data();
+      library->body_length= length;
+    }
+  }
+  delete r;
   return rc;
 }

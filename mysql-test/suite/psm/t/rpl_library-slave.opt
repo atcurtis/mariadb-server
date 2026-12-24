@@ -1,0 +1,1 @@
+--psm-library-dir=$MYSQLTEST_VARDIR/psm_lib_replica

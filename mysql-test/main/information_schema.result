@@ -70,6 +70,7 @@ KEYWORDS
 KEY_CACHES
 KEY_COLUMN_USAGE
 KEY_PERIOD_USAGE
+LIBRARIES
 OPTIMIZER_COSTS
 OPTIMIZER_TRACE
 PARAMETERS
@@ -80,6 +81,7 @@ PROCESSLIST
 PROFILING
 REFERENTIAL_CONSTRAINTS
 ROUTINES
+ROUTINE_LIBRARIES
 SCHEMATA
 SCHEMA_PRIVILEGES
 SEQUENCES
@@ -684,7 +686,7 @@ select * from t115;
 table_name	column_name	column_type
 proc	db	char(64)
 proc	name	char(64)
-proc	type	enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY')
+proc	type	enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY','LIBRARY')
 proc	specific_name	char(64)
 proc	language	char(64)
 proc	sql_data_access	enum('CONTAINS_SQL','NO_SQL','READS_SQL_DATA','MODIFIES_SQL_DATA')
@@ -704,6 +706,7 @@ proc	db_collation	char(64)
 proc	body_utf8	longblob
 proc	aggregate	enum('NONE','GROUP')
 proc	path	text
+proc	libraries	text
 drop table t115;
 create procedure p108 () begin declare c cursor for select data_type
 from information_schema.columns;  open c; open c; end;//
@@ -898,6 +901,8 @@ information_schema	COLUMNS	COLUMN_DEFAULT
 information_schema	COLUMNS	COLUMN_TYPE
 information_schema	COLUMNS	GENERATION_EXPRESSION
 information_schema	EVENTS	EVENT_DEFINITION
+information_schema	LIBRARIES	LIBRARY_BODY
+information_schema	LIBRARIES	LIBRARY_COMMENT
 information_schema	OPTIMIZER_TRACE	QUERY
 information_schema	OPTIMIZER_TRACE	TRACE
 information_schema	PARAMETERS	DTD_IDENTIFIER
@@ -964,6 +969,8 @@ FILES	LAST_ACCESS_TIME	datetime
 FILES	CREATE_TIME	datetime
 FILES	UPDATE_TIME	datetime
 FILES	CHECK_TIME	datetime
+LIBRARIES	CREATED	datetime
+LIBRARIES	LAST_ALTERED	datetime
 PARTITIONS	CREATE_TIME	datetime
 PARTITIONS	UPDATE_TIME	datetime
 PARTITIONS	CHECK_TIME	datetime

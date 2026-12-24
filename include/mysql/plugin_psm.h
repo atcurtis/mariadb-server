@@ -32,6 +32,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "plugin.h"
 #include "service_psm_fence.h"
+#include "service_psm_library.h"
 
 /*************************************************************************
   API for PSM Language plugin. (MariaDB_PSM_PLUGIN)
@@ -308,6 +309,46 @@ struct st_mysql_psm_param
 };
 
 /*
+  A library a routine names with USING, for find() and compile(), in the
+  order of USING: which wins where two libraries give the same name is the
+  language's to decide from it. db and name are as stored, alias is the name
+  after AS, or the name when there is none. All are utf8mb4, not zero
+  terminated.
+*/
+struct st_mysql_psm_using
+{
+  const char *db;
+  size_t db_length;
+  const char *name;
+  size_t name_length;
+  const char *alias;
+  size_t alias_length;
+};
+
+/* What load_library() is called for */
+enum enum_psm_library_op
+{
+  PSM_LIBRARY_CREATE, PSM_LIBRARY_OPTIMIZE, PSM_LIBRARY_DROP
+};
+
+/*
+  A library, for load_library() and psm_library(): the code after AS, or with
+  external set, the EXTERNAL NAME as the full path of a file which exists in
+  psm_library_dir. db, name and body are utf8mb4, not zero terminated. For
+  PSM_LIBRARY_DROP only db and name are set.
+*/
+struct st_mysql_psm_library
+{
+  const char *db;
+  size_t db_length;
+  const char *name;
+  size_t name_length;
+  char external;
+  const char *body;
+  size_t body_length;
+};
+
+/*
   Here we define only the descriptor structure, that is referred from
   st_mysql_plugin.
 
@@ -356,7 +397,8 @@ struct st_mysql_psmlanguage
   */
   int (*find)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
               const char *name, size_t name_length,
-              const struct st_mysql_psm_param *params, int param_count);
+              const struct st_mysql_psm_param *params, int param_count,
+              const struct st_mysql_psm_using *libs, int lib_count);
   /*
     Can be NULL: the language has no code in CREATE, only EXTERNAL NAME.
     Otherwise it is find() for the code after AS, which is in utf8mb4 and not
@@ -367,7 +409,21 @@ struct st_mysql_psmlanguage
   */
   int (*compile)(MYSQL_THD, MYSQL_PSM_ROUTINE *handle,
                  const char *body, size_t body_length,
-                 const struct st_mysql_psm_param *params, int param_count);
+                 const struct st_mysql_psm_param *params, int param_count,
+                 const struct st_mysql_psm_using *libs, int lib_count);
+  /*
+    Can be NULL: the language has no libraries, and CREATE LIBRARY and USING
+    are refused for it. Otherwise it is called by CREATE LIBRARY, also with
+    OR REPLACE, and OPTIMIZE LIBRARY, to load the library, and by DROP
+    LIBRARY and DROP DATABASE, to forget it. It runs where the language's
+    routines run by default, in the server or in a fence process. On failure
+    it reports the error and CREATE fails; notes and warnings it reports
+    become rows of OPTIMIZE LIBRARY. What the language keeps of a library,
+    and whether that is out of date, is the language's own: libraries it
+    doesn't know it asks the server about with psm_library().
+  */
+  int (*load_library)(MYSQL_THD, enum enum_psm_library_op op,
+                      const struct st_mysql_psm_library *library);
   int (*release)(MYSQL_THD, MYSQL_PSM_ROUTINE handle);
   int (*execute)(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
   void (*close_session)(MYSQL_THD);

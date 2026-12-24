@@ -345,6 +345,12 @@ static struct psm_fence_service_st psm_fence_handler= {
   psm_in_fence
 };
 
+static struct psm_library_service_st psm_library_handler= {
+  psm_library,
+  psm_cache_dir,
+  psm_library_dir
+};
+
 static struct st_service_ref list_of_services[]=
 {
   { "base64_service",              VERSION_base64,              &base64_handler },
@@ -361,6 +367,7 @@ static struct st_service_ref list_of_services[]=
   { "my_snprintf_service",         VERSION_my_snprintf,         &my_snprintf_handler },
   { "progress_report_service",     VERSION_progress_report,     &progress_report_handler },
   { "psm_fence_service",           VERSION_psm_fence,           &psm_fence_handler },
+  { "psm_library_service",         VERSION_psm_library,         &psm_library_handler },
   { "thd_alloc_service",           VERSION_thd_alloc,           &thd_alloc_handler },
   { "thd_autoinc_service",         VERSION_thd_autoinc,         &thd_autoinc_handler },
   { "thd_error_context_service",   VERSION_thd_error_context,   &thd_error_context_handler },

@@ -755,7 +755,9 @@ static int udf_find_routine(st_perl_thread *thread,
 static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
                          const char *name, size_t name_length,
                          const struct st_mysql_psm_param *params,
-                         int param_count)
+                         int param_count,
+                         const struct st_mysql_psm_using *libs __attribute__((unused)),
+                         int lib_count __attribute__((unused)))
 {
   st_perl_thread *thread= acquire_perl(thd);
   int error;
@@ -798,7 +800,9 @@ static int perl_udf_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
 static int perl_udf_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
                             const char *body, size_t body_length,
                             const struct st_mysql_psm_param *params,
-                            int param_count)
+                            int param_count,
+                            const struct st_mysql_psm_using *libs __attribute__((unused)),
+                            int lib_count __attribute__((unused)))
 {
   static const char name[]= "AS";
   st_perl_thread *thread= acquire_perl(thd);
@@ -1061,6 +1065,7 @@ static struct st_mysql_psmlanguage perl_udf_descriptor=
   PSM_FLAGS_FENCE_SUPPORTED,
   perl_udf_find,
   perl_udf_compile,
+  NULL,
   perl_udf_release,
   perl_udf_execute,
   perl_udf_close_session,

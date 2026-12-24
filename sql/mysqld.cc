@@ -122,6 +122,7 @@
 #include "sql_reload.h"  // reload_acl_and_cache
 #include "sp_head.h"  // init_sp_psi_keys
 #include "psm_fence.h"  // psm_fence_processes
+#include "sp_external.h"  // psm_library_init
 #include "log_cache.h"
 #include <mysqld_default_groups.h>
 
@@ -3633,6 +3634,7 @@ SHOW_VAR com_status_vars[]= {
   {"alter_db_upgrade",     STMT_STATUS(SQLCOM_ALTER_DB_UPGRADE)},
   {"alter_event",          STMT_STATUS(SQLCOM_ALTER_EVENT)},
   {"alter_function",       STMT_STATUS(SQLCOM_ALTER_FUNCTION)},
+  {"alter_library",        STMT_STATUS(SQLCOM_ALTER_LIBRARY)},
   {"alter_procedure",      STMT_STATUS(SQLCOM_ALTER_PROCEDURE)},
   {"alter_server",         STMT_STATUS(SQLCOM_ALTER_SERVER)},
   {"alter_sequence",       STMT_STATUS(SQLCOM_ALTER_SEQUENCE)},
@@ -3655,6 +3657,7 @@ SHOW_VAR com_status_vars[]= {
   {"create_event",         STMT_STATUS(SQLCOM_CREATE_EVENT)},
   {"create_function",      STMT_STATUS(SQLCOM_CREATE_SPFUNCTION)},
   {"create_index",         STMT_STATUS(SQLCOM_CREATE_INDEX)},
+  {"create_library",       STMT_STATUS(SQLCOM_CREATE_LIBRARY)},
   {"create_package",       STMT_STATUS(SQLCOM_CREATE_PACKAGE)},
   {"create_package_body",  STMT_STATUS(SQLCOM_CREATE_PACKAGE_BODY)},
   {"create_procedure",     STMT_STATUS(SQLCOM_CREATE_PROCEDURE)},
@@ -3675,6 +3678,7 @@ SHOW_VAR com_status_vars[]= {
   {"drop_event",           STMT_STATUS(SQLCOM_DROP_EVENT)},
   {"drop_function",        STMT_STATUS(SQLCOM_DROP_FUNCTION)},
   {"drop_index",           STMT_STATUS(SQLCOM_DROP_INDEX)},
+  {"drop_library",         STMT_STATUS(SQLCOM_DROP_LIBRARY)},
   {"drop_procedure",       STMT_STATUS(SQLCOM_DROP_PROCEDURE)},
   {"drop_package",         STMT_STATUS(SQLCOM_DROP_PACKAGE)},
   {"drop_package_body",    STMT_STATUS(SQLCOM_DROP_PACKAGE_BODY)},
@@ -3704,6 +3708,7 @@ SHOW_VAR com_status_vars[]= {
   {"load",                 STMT_STATUS(SQLCOM_LOAD)},
   {"lock_tables",          STMT_STATUS(SQLCOM_LOCK_TABLES)},
   {"optimize",             STMT_STATUS(SQLCOM_OPTIMIZE)},
+  {"optimize_library",     STMT_STATUS(SQLCOM_OPTIMIZE_LIBRARY)},
   {"preload_keys",         STMT_STATUS(SQLCOM_PRELOAD_KEYS)},
   {"prepare_sql",          STMT_STATUS(SQLCOM_PREPARE)},
   {"purge",                STMT_STATUS(SQLCOM_PURGE)},
@@ -3733,6 +3738,7 @@ SHOW_VAR com_status_vars[]= {
   {"show_create_db",       STMT_STATUS(SQLCOM_SHOW_CREATE_DB)},
   {"show_create_event",    STMT_STATUS(SQLCOM_SHOW_CREATE_EVENT)},
   {"show_create_func",     STMT_STATUS(SQLCOM_SHOW_CREATE_FUNC)},
+  {"show_create_library",  STMT_STATUS(SQLCOM_SHOW_CREATE_LIBRARY)},
   {"show_create_package",  STMT_STATUS(SQLCOM_SHOW_CREATE_PACKAGE)},
   {"show_create_package_body",STMT_STATUS(SQLCOM_SHOW_CREATE_PACKAGE_BODY)},
   {"show_create_proc",     STMT_STATUS(SQLCOM_SHOW_CREATE_PROC)},
@@ -3756,6 +3762,7 @@ SHOW_VAR com_status_vars[]= {
   {"show_generic",         STMT_STATUS(SQLCOM_SHOW_GENERIC)},
   {"show_grants",          STMT_STATUS(SQLCOM_SHOW_GRANTS)},
   {"show_keys",            STMT_STATUS(SQLCOM_SHOW_KEYS)},
+  {"show_library_status",  STMT_STATUS(SQLCOM_SHOW_STATUS_LIBRARY)},
   {"show_binlog_status",   STMT_STATUS(SQLCOM_SHOW_BINLOG_STAT)},
   {"show_open_tables",     STMT_STATUS(SQLCOM_SHOW_OPEN_TABLES)},
   {"show_package_status",  STMT_STATUS(SQLCOM_SHOW_STATUS_PACKAGE)},
@@ -5555,6 +5562,7 @@ static int init_server_components()
   /* ignore_db_dirs is read-only once plugins are initialized */
   if (opt_bin_log)
     ignore_db_dirs_append(BINLOG_CACHE_DIR);
+  psm_library_ignore_db_dir();
 
   /*
     Plugins may not be completed because system table DDLs are only
@@ -9399,6 +9407,7 @@ static int get_options(int *argc_ptr, char ***argv_ptr)
   if (fix_paths())
     return 1;
   psm_fence_init();
+  psm_library_init();
 
   /*
     Set some global variables from the global_system_variables

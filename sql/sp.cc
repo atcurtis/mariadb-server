@@ -59,6 +59,11 @@ sp_cache **Sp_handler_package_body::get_cache(THD *thd) const
   return &thd->sp_package_body_cache;
 }
 
+sp_cache **Sp_handler_library::get_cache(THD *thd) const
+{
+  return &thd->sp_library_cache;
+}
+
 
 ulong Sp_handler_procedure::recursion_depth(THD *thd) const
 {
@@ -103,6 +108,7 @@ Sp_handler_function sp_handler_function;
 Sp_handler_package_spec sp_handler_package_spec;
 Sp_handler_package_body sp_handler_package_body;
 Sp_handler_trigger sp_handler_trigger;
+Sp_handler_library sp_handler_library;
 Sp_handler_package_procedure sp_handler_package_procedure;
 Sp_handler_package_function sp_handler_package_function;
 
@@ -242,6 +248,11 @@ TABLE_FIELD_TYPE proc_table_fields[MYSQL_PROC_FIELD_COUNT] =
     { STRING_WITH_LEN("path") },
     { STRING_WITH_LEN("text") },
     { STRING_WITH_LEN("utf8mb") }
+  },
+  {
+    { STRING_WITH_LEN("libraries") },
+    { STRING_WITH_LEN("text") },
+    { STRING_WITH_LEN("utf8mb") }
   }
 };
 
@@ -275,8 +286,43 @@ static bool proc_table_has_enum_language(const TABLE *table)
 }
 
 
+/*
+  Without the libraries column, from before libraries: routines work as
+  before, but none can have USING, until mariadb-upgrade is run. The type
+  enum of either is checked up to 'PACKAGE BODY', so LIBRARY may be there
+  or not.
+*/
+static const struct Proc_table_def_no_libraries: public TABLE_FIELD_DEF
+{
+  Proc_table_def_no_libraries(const TABLE_FIELD_DEF &def)
+   :TABLE_FIELD_DEF(def)
+  {
+    count= MYSQL_PROC_FIELD_LIBRARIES;
+  }
+} proc_table_def_no_libraries(proc_table_def),
+  proc_table_def_enum_language_no_libraries(proc_table_def_enum_language);
+
+
+static bool proc_table_has_libraries(const TABLE *table)
+{
+  return table->s->fields > MYSQL_PROC_FIELD_LIBRARIES;
+}
+
+
+/* From before libraries: path is the last column, not a damaged table */
+static bool proc_table_before_libraries(const TABLE *table)
+{
+  return table->s->fields == MYSQL_PROC_FIELD_LIBRARIES &&
+         !strcmp(table->field[MYSQL_PROC_FIELD_PATH]->field_name.str, "path");
+}
+
+
 static const TABLE_FIELD_DEF *get_proc_table_def(const TABLE *table)
 {
+  if (proc_table_before_libraries(table))
+    return proc_table_has_enum_language(table) ?
+           &proc_table_def_enum_language_no_libraries :
+           &proc_table_def_no_libraries;
   return proc_table_has_enum_language(table) ? &proc_table_def_enum_language :
                                                &proc_table_def;
 }
@@ -698,6 +744,11 @@ bool st_sp_chistics::read_from_mysql_proc_row(THD *thd, TABLE *table)
   set_language(str);
   result_sets= 0;
   fence= SP_FENCE_DEFAULT;
+  libraries= null_clex_str;
+  if (proc_table_has_libraries(table) &&
+      table->field[MYSQL_PROC_FIELD_LIBRARIES]->
+        val_str_nopad(thd->mem_root, &libraries))
+    return true;
 
   return false;
 }
@@ -772,7 +823,7 @@ Sp_handler::db_find_routine(THD *thd, const Database_qualified_name *name,
   if ((ret= db_find_routine_aux(thd, name, table)) != SP_OK)
     goto done;
 
-  if (table->s->fields < MYSQL_PROC_FIELD_COUNT)
+  if (table->s->fields < MYSQL_PROC_FIELD_LIBRARIES)
   {
     ret= SP_GET_FIELD_FAILED;
     goto done;
@@ -1323,6 +1374,25 @@ Sp_handler::sp_find_and_drop_routine(THD *thd, TABLE *table,
 }
 
 
+/* The language of a dropped library forgets it, see psm_drop_library() */
+
+int
+Sp_handler_library::sp_find_and_drop_routine(THD *thd, TABLE *table,
+                                             const Database_qualified_name
+                                             *name) const
+{
+  int ret;
+  LEX_CSTRING language;
+  if ((ret= db_find_routine_aux(thd, name, table)) != SP_OK)
+    return ret;
+  table->field[MYSQL_PROC_FIELD_LANGUAGE]->val_str_nopad(thd->mem_root,
+                                                         &language);
+  if ((ret= sp_drop_routine_internal(thd, name, table)) == SP_OK)
+    psm_drop_library(thd, name->m_db, name->m_name, language);
+  return ret;
+}
+
+
 int
 Sp_handler_package_spec::
   sp_find_and_drop_routine(THD *thd, TABLE *table,
@@ -1422,6 +1492,15 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
     my_error(ER_SP_STORE_FAILED, MYF(0), type_str(), sp->m_name.str);
     goto done;
   }
+  else if ((type() == SP_TYPE_LIBRARY || sp->chistics().libraries.length) &&
+           !proc_table_has_libraries(table))
+  {
+    push_warning(thd, Sql_condition::WARN_LEVEL_WARN, ER_UNKNOWN_ERROR,
+                 "mysql.proc does not support libraries. "
+                 "Please use mariadb-upgrade to fix this");
+    my_error(ER_CANT_CREATE_SROUTINE, MYF(0), sp->m_name.str);
+    goto done;
+  }
   else if (sp->chistics().is_external() && proc_table_has_enum_language(table))
   {
     /* Before CREATE OR REPLACE drops the old routine */
@@ -1433,6 +1512,16 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
   }
   else
   {
+    /*
+      A library is loaded first, unless it exists and stays: if that fails,
+      nothing changes, also for OR REPLACE
+    */
+    if (type() == SP_TYPE_LIBRARY &&
+        (lex->create_info.or_replace() ||
+         db_find_routine_aux(thd, sp, table) != SP_OK) &&
+        psm_load_library(thd, PSM_LIBRARY_CREATE, sp))
+      goto done;
+
     /* Checking if the routine already exists */
     if (db_find_routine_aux(thd, sp, table) == SP_OK)
     {
@@ -1447,6 +1536,7 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
         case SP_TYPE_PACKAGE_BODY:
         case SP_TYPE_FUNCTION:
         case SP_TYPE_PROCEDURE:
+        case SP_TYPE_LIBRARY:
           if (sp_drop_routine_internal(thd, sp, table))
             goto done;
           break;
@@ -1485,7 +1575,7 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
     /* NOTE: all needed privilege checks have been already done. */
     thd->lex->definer->set_lex_string(&definer, definer_buf);
 
-    if (table->s->fields < MYSQL_PROC_FIELD_COUNT)
+    if (table->s->fields < MYSQL_PROC_FIELD_LIBRARIES)
     {
       my_error(ER_SP_STORE_FAILED, MYF(0), type_str(), sp->m_name.str);
       goto done;
@@ -1594,6 +1684,11 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
         table->field[MYSQL_PROC_FIELD_PATH]->
           store(sql_path, system_charset_info);
     }
+
+    if (sp->chistics().libraries.length)
+      store_failed= store_failed ||
+        table->field[MYSQL_PROC_FIELD_LIBRARIES]->
+          store(sp->chistics().libraries, system_charset_info);
 
     if (type() == SP_TYPE_FUNCTION &&
         !trust_function_creators && mysql_bin_log.is_open())
@@ -1761,6 +1856,41 @@ Sp_handler_package::show_create_sp(THD *thd, String *buf,
 }
 
 
+/* CREATE LIBRARY [db.]name LANGUAGE lang [COMMENT 'text'] AS ... */
+
+bool
+Sp_handler_library::show_create_sp(THD *thd, String *buf,
+                                   const LEX_CSTRING &db,
+                                   const LEX_CSTRING &name,
+                                   const LEX_CSTRING &params,
+                                   const LEX_CSTRING &returns,
+                                   const LEX_CSTRING &body,
+                                   const st_sp_chistics &chistics,
+                                   const AUTHID &definer,
+                                   const DDL_options_st ddl_options,
+                                   sql_mode_t sql_mode) const
+{
+  Sql_mode_instant_set sms(thd, sql_mode);
+  return
+    buf->append(STRING_WITH_LEN("CREATE ")) ||
+    (ddl_options.or_replace() &&
+     buf->append(STRING_WITH_LEN("OR REPLACE "))) ||
+    append_definer(thd, buf, &definer.user, &definer.host) ||
+    buf->append(STRING_WITH_LEN("LIBRARY ")) ||
+    (ddl_options.if_not_exists() &&
+     buf->append(STRING_WITH_LEN("IF NOT EXISTS "))) ||
+    (db.length > 0 &&
+     (append_identifier(thd, buf, db.str, db.length) ||
+      buf->append('.'))) ||
+    append_identifier(thd, buf, name.str, name.length) ||
+    buf->append(STRING_WITH_LEN("\n    LANGUAGE ")) ||
+    append_identifier(thd, buf, &chistics.language) ||
+    buf->append('\n') ||
+    append_comment(buf, chistics.comment) ||
+    buf->append(body.str, body.length);
+}
+
+
 /**
   Delete the record for the stored routine object from mysql.proc
   and do binary logging.
@@ -1859,8 +1989,10 @@ Sp_handler::sp_update_routine(THD *thd, const Database_qualified_name *name,
   if ((ret= db_find_routine_aux(thd, name, table)) == SP_OK)
   {
     st_sp_chistics old_chistics;
+    /* A library needs only ALTER ROUTINE, see check_library_create() */
     if (old_chistics.read_from_mysql_proc_row(thd, table) ||
-        check_external_routine_access(thd, old_chistics))
+        (type() != SP_TYPE_LIBRARY &&
+         check_external_routine_access(thd, old_chistics)))
     {
       ret= SP_INTERNAL_ERROR;
       goto err;
@@ -2061,6 +2193,9 @@ sp_drop_db_routines(THD *thd, const LEX_CSTRING &db)
   MDL_savepoint mdl_savepoint= thd->mdl_context.mdl_savepoint();
   uchar keybuf[MAX_KEY_LENGTH];
   Sql_mode_instant_remove smir(thd, MODE_PAD_CHAR_TO_FULL_LENGTH); // see below
+  /* The libraries, which their languages forget once the rows are gone */
+  struct Dropped_library: public Sql_alloc { LEX_CSTRING name, language; };
+  List<Dropped_library> libraries;
   DBUG_ENTER("sp_drop_db_routines");
   DBUG_PRINT("enter", ("db: %s", db.str));
 
@@ -2086,9 +2221,20 @@ sp_drop_db_routines(THD *thd, const LEX_CSTRING &db)
 
     do
     {
+      Dropped_library *library= NULL;
+      if (table->field[MYSQL_PROC_MYSQL_TYPE]->val_int() == SP_TYPE_LIBRARY &&
+          (library= new (thd->mem_root) Dropped_library))
+      {
+        table->field[MYSQL_PROC_FIELD_NAME]->
+          val_str_nopad(thd->mem_root, &library->name);
+        table->field[MYSQL_PROC_FIELD_LANGUAGE]->
+          val_str_nopad(thd->mem_root, &library->language);
+      }
       if (! table->file->ha_delete_row(table->record[0]))
       {
 	deleted= TRUE;		/* We deleted something */
+        if (library)
+          libraries.push_back(library, thd->mem_root);
 #ifdef HAVE_PSI_SP_INTERFACE
         String buf;
         // the following assumes MODE_PAD_CHAR_TO_FULL_LENGTH being *unset*
@@ -2127,6 +2273,9 @@ err_idx_init:
     metadata locks DROP DATABASE might have acquired.
   */
   thd->mdl_context.rollback_to_savepoint(mdl_savepoint);
+
+  for (Dropped_library &library : libraries)
+    psm_drop_library(thd, db, library.name, library.language);
 
 err:
   DBUG_RETURN(ret);
@@ -3297,6 +3446,7 @@ Sp_handler::show_create_sp(THD *thd, String *buf,
     buf->append(STRING_WITH_LEN("    LANGUAGE "));
     append_identifier(thd, buf, &chistics.language);
     buf->append('\n');
+    psm_show_using(buf, chistics.libraries);
   }
   switch (chistics.daccess) {
   case SP_NO_SQL:

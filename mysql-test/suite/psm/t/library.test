@@ -1,0 +1,168 @@
+# CREATE, ALTER, DROP and SHOW LIBRARY. A library is a row of mysql.proc,
+# which the server gives to its language's load_library at CREATE and at
+# DROP, and never reads itself. Deep_Thought keeps a list of its
+# load_library calls, which library_log() returns and empties.
+--source include/not_embedded.inc
+--source suite/psm/include/have_deep_thought.inc
+# Reading library_log() empties it: a statement runs once
+--disable_ps2_protocol
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
+
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+
+--echo #
+--echo # CREATE and SHOW
+--echo #
+CREATE LIBRARY l1 LANGUAGE Deep_Thought COMMENT 'c' AS $$x$$;
+SELECT library_log();
+SHOW CREATE LIBRARY l1;
+--replace_column 5 # 6 #
+SHOW LIBRARY STATUS LIKE 'l1';
+SELECT db, name, type, language, body, comment FROM mysql.proc
+WHERE name = 'l1';
+
+--echo # The same name again
+--error ER_SP_ALREADY_EXISTS
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$y$$;
+CREATE LIBRARY IF NOT EXISTS l1 LANGUAGE Deep_Thought AS $$y$$;
+SELECT library_log();
+
+--echo # A replacement which fails to load leaves the library as it was
+--error ER_CANT_INITIALIZE_UDF
+CREATE OR REPLACE LIBRARY l1 LANGUAGE Deep_Thought AS $$fail$$;
+SELECT library_log();
+SHOW CREATE LIBRARY l1;
+
+--echo # A warning of load_library is the statement's
+CREATE OR REPLACE LIBRARY l1 LANGUAGE Deep_Thought COMMENT 'c' AS 'warn';
+SELECT library_log();
+SHOW CREATE LIBRARY l1;
+
+--echo #
+--echo # ALTER changes the comment, without loading
+--echo #
+ALTER LIBRARY l1 COMMENT 'd';
+SELECT library_log();
+SHOW CREATE LIBRARY l1;
+--error ER_SP_DOES_NOT_EXIST
+ALTER LIBRARY nosuch COMMENT 'd';
+
+--echo #
+--echo # A function of the same name is another routine
+--echo #
+CREATE FUNCTION l1() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT l1();
+DROP FUNCTION l1;
+SHOW CREATE LIBRARY l1;
+CREATE FUNCTION l1() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+DROP LIBRARY l1;
+SELECT library_log();
+SELECT l1();
+DROP FUNCTION l1;
+
+--echo #
+--echo # DROP
+--echo #
+--error ER_SP_DOES_NOT_EXIST
+DROP LIBRARY l1;
+DROP LIBRARY IF EXISTS l1;
+SELECT library_log();
+
+--echo #
+--echo # EXTERNAL NAME: a file in psm_library_dir, which the language gets
+--echo # by its full path
+--echo #
+let $libdir= $MYSQLTEST_VARDIR/psm_lib;
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT @@psm_library_dir;
+--error ER_INCORRECT_GLOBAL_LOCAL_VAR
+SET GLOBAL psm_library_dir= '/tmp';
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+EOF
+--mkdir $libdir
+--mkdir $libdir/sub
+--write_file $libdir/lib.x
+x
+EOF
+--write_file $libdir/sub/lib.y
+y
+EOF
+--write_file $MYSQLTEST_VARDIR/outside.x
+outside
+EOF
+perl;
+  my $dir= "$ENV{MYSQLTEST_VARDIR}/psm_lib";
+  symlink("/etc/passwd", "$dir/passwd") or die;
+  symlink("$dir/sub", "$dir/in") or die;
+EOF
+CREATE LIBRARY e1 LANGUAGE Deep_Thought EXTERNAL NAME 'lib.x';
+CREATE LIBRARY e2 LANGUAGE Deep_Thought EXTERNAL NAME 'sub/lib.y';
+--echo # A symbolic link which stays inside
+CREATE LIBRARY e3 LANGUAGE Deep_Thought EXTERNAL NAME 'in/lib.y';
+--replace_result $libdir PSM_LIBRARY_DIR
+SELECT library_log();
+SHOW CREATE LIBRARY e2;
+
+--echo # Not found, or outside psm_library_dir: the language is not called
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'missing.x';
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME '../outside.x';
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'sub/../../outside.x';
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME '/etc/passwd';
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'passwd';
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME 'sub';
+--error ER_SP_LIBRARY_NOT_FOUND
+CREATE LIBRARY e4 LANGUAGE Deep_Thought EXTERNAL NAME '';
+SELECT library_log();
+DROP LIBRARY e1;
+DROP LIBRARY e2;
+DROP LIBRARY e3;
+SELECT library_log();
+
+--echo #
+--echo # A language without load_library has no libraries
+--echo #
+--error ER_SP_EXTERNAL_NO_LIBRARIES
+CREATE LIBRARY s1 LANGUAGE Deep_Session AS $$x$$;
+--error ER_PLUGIN_IS_NOT_LOADED
+CREATE LIBRARY s1 LANGUAGE nosuch AS $$x$$;
+--error ER_PARSE_ERROR
+CREATE LIBRARY s1 LANGUAGE SQL AS $$x$$;
+--error ER_PARSE_ERROR
+CREATE LIBRARY s1 LANGUAGE Deep_Thought DETERMINISTIC AS $$x$$;
+SHOW LIBRARY STATUS WHERE Db = 'test';
+
+--echo #
+--echo # DROP DATABASE drops its libraries, as DROP LIBRARY does
+--echo #
+CREATE DATABASE d1;
+CREATE LIBRARY d1.b LANGUAGE Deep_Thought AS $$b$$;
+CREATE LIBRARY d1.a LANGUAGE Deep_Thought AS $$a$$;
+CREATE FUNCTION d1.f() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT library_log();
+--replace_column 5 # 6 #
+SHOW LIBRARY STATUS WHERE Db = 'd1';
+DROP DATABASE d1;
+SELECT library_log();
+SELECT COUNT(*) FROM mysql.proc WHERE db = 'd1';
+
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+EOF
+--remove_file $MYSQLTEST_VARDIR/outside.x
+DROP FUNCTION library_log;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

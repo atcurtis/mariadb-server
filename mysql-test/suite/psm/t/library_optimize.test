@@ -1,0 +1,69 @@
+#
+# OPTIMIZE LIBRARY: the language loads the library again
+#
+--source include/not_embedded.inc
+--source include/not_fenced.inc
+--source include/have_deep_thought.inc
+# Reading library_log() empties it: a statement runs once
+--disable_ps2_protocol
+
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$x$$;
+CREATE LIBRARY l2 LANGUAGE Deep_Thought AS 'warn';
+SELECT library_log();
+
+--echo # A library which loads
+OPTIMIZE LIBRARY l1;
+SELECT library_log();
+
+--echo # A warning of the language is a row of its own
+OPTIMIZE LIBRARY l2;
+SELECT library_log();
+
+--echo # Several, one of them missing: the others are still done
+OPTIMIZE LIBRARY l1, nosuch, test.l2;
+SELECT library_log();
+
+--echo # A function of the same name is not a library
+CREATE FUNCTION f() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+OPTIMIZE LIBRARY f;
+DROP FUNCTION f;
+
+--echo # A reload which fails leaves the library as it was
+SET GLOBAL Deep_Thought_fail_optimize= ON;
+OPTIMIZE LIBRARY l1;
+SET GLOBAL Deep_Thought_fail_optimize= OFF;
+SELECT library_log();
+SHOW CREATE LIBRARY l1;
+
+--echo # LOCAL and NO_WRITE_TO_BINLOG
+OPTIMIZE LOCAL LIBRARY l1;
+OPTIMIZE NO_WRITE_TO_BINLOG LIBRARY l1;
+SELECT library_log();
+
+--echo # It needs ALTER ROUTINE on the library
+CREATE USER u@localhost;
+GRANT EXECUTE ON LIBRARY test.l1 TO u@localhost;
+connect (u, localhost, u,, test);
+--error ER_PROCACCESS_DENIED_ERROR
+OPTIMIZE LIBRARY l1;
+disconnect u;
+connection default;
+GRANT ALTER ROUTINE ON LIBRARY test.l1 TO u@localhost;
+connect (u, localhost, u,, test);
+OPTIMIZE LIBRARY l1;
+--echo # and on every library named
+--error ER_PROCACCESS_DENIED_ERROR
+OPTIMIZE LIBRARY l1, l2;
+disconnect u;
+connection default;
+SELECT library_log();
+
+DROP USER u@localhost;
+DROP LIBRARY l1;
+DROP LIBRARY l2;
+DROP FUNCTION library_log;
+UNINSTALL PLUGIN Deep_Thought;

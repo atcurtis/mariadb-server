@@ -1,0 +1,79 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+SELECT COLUMN_NAME, COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA='mysql' AND
+((TABLE_NAME='proc' AND COLUMN_NAME IN ('type', 'path', 'libraries')) OR
+(TABLE_NAME='procs_priv' AND COLUMN_NAME='Routine_type'))
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+COLUMN_NAME	COLUMN_TYPE	COLLATION_NAME	COLUMN_DEFAULT	IS_NULLABLE
+type	enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY','LIBRARY')	utf8mb3_general_ci	NULL	NO
+path	text	utf8mb3_bin	'CURRENT_SCHEMA'	NO
+libraries	text	utf8mb3_bin	''	NO
+Routine_type	enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY','LIBRARY')	utf8mb3_bin	NULL	NO
+CREATE FUNCTION test.answer() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE PROCEDURE test.p0() SELECT 'before' AS p0;
+#
+# A table from an older version, before mariadb-upgrade has been run:
+# every routine works as before
+#
+ALTER TABLE mysql.proc DROP libraries,
+MODIFY type enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY') NOT NULL;
+ALTER TABLE mysql.procs_priv MODIFY Routine_type
+enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY') NOT NULL;
+FLUSH TABLES;
+SELECT test.answer();
+test.answer()
+Forty-Two
+CALL test.p0();
+p0
+before
+CREATE FUNCTION test.answer2() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+SELECT test.answer2();
+test.answer2()
+Forty-Two
+CREATE PROCEDURE test.p1() SELECT 'old table' AS p1;
+CALL test.p1();
+p1
+old table
+ALTER PROCEDURE test.p1 COMMENT 'changed';
+SHOW CREATE PROCEDURE test.p1;
+Procedure	sql_mode	Create Procedure	character_set_client	collation_connection	Database Collation
+p1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` PROCEDURE `p1`()
+    COMMENT 'changed'
+SELECT 'old table' AS p1	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+DROP PROCEDURE test.p1;
+DROP FUNCTION test.answer2;
+# Only a library can't be created there, and the warning says why
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS $$x$$;
+ERROR HY000: Cannot create stored routine `l1`. Check warnings
+SHOW WARNINGS;
+Level	Code	Message
+Warning	1105	mysql.proc does not support libraries. Please use mariadb-upgrade to fix this
+Error	1607	Cannot create stored routine `l1`. Check warnings
+# nor USING, as no library can be there
+CREATE FUNCTION test.u1() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (l1) EXTERNAL NAME 'libraries';
+ERROR 42000: LIBRARY test.l1 does not exist
+# Upgrade
+SELECT COLUMN_NAME, COLUMN_TYPE, COLLATION_NAME, COLUMN_DEFAULT, IS_NULLABLE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA='mysql' AND
+((TABLE_NAME='proc' AND COLUMN_NAME IN ('type', 'path', 'libraries')) OR
+(TABLE_NAME='procs_priv' AND COLUMN_NAME='Routine_type'))
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+COLUMN_NAME	COLUMN_TYPE	COLLATION_NAME	COLUMN_DEFAULT	IS_NULLABLE
+type	enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY','LIBRARY')	utf8mb3_general_ci	NULL	NO
+path	text	utf8mb3_bin	'CURRENT_SCHEMA'	NO
+libraries	text	utf8mb3_bin	''	NO
+Routine_type	enum('FUNCTION','PROCEDURE','PACKAGE','PACKAGE BODY','LIBRARY')	utf8mb3_bin	NULL	NO
+SELECT test.answer();
+test.answer()
+Forty-Two
+CALL test.p0();
+p0
+before
+DROP PROCEDURE test.p0;
+DROP FUNCTION test.answer;
+UNINSTALL PLUGIN Deep_Thought;

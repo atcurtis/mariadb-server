@@ -1,1 +1,2 @@
 var/lib/mysql-upgrade
+usr/share/mariadb/psm

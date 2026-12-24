@@ -125,6 +125,30 @@ static int fmp_in_fence(void)
 
 static struct psm_fence_service_st psm_fence_handler= { fmp_in_fence };
 
+/* The server's psm_cache_dir and psm_library_dir, from HELLO */
+static std::string cache_dir, library_dir;
+
+static const char *fmp_cache_dir(void)
+{
+  return cache_dir.c_str();
+}
+
+static const char *fmp_library_dir(void)
+{
+  return library_dir.c_str();
+}
+
+/* The server says what a library is, see fmp_ask_library() */
+static int fmp_library(MYSQL_THD, const char *db, size_t db_length,
+                       const char *name, size_t name_length,
+                       struct st_mysql_psm_library *library)
+{
+  return fmp_ask_library(db, db_length, name, name_length, library);
+}
+
+static struct psm_library_service_st psm_library_handler=
+{ fmp_library, fmp_cache_dir, fmp_library_dir };
+
 /* The services a fence process has; debug_sync is NULL, as in a release */
 static const struct
 {
@@ -138,6 +162,7 @@ static const struct
   { "my_print_error_service",     VERSION_my_print_error, &my_print_error_handler },
   { "my_snprintf_service",        VERSION_my_snprintf,    &my_snprintf_handler },
   { "psm_fence_service",          VERSION_psm_fence,      &psm_fence_handler },
+  { "psm_library_service",        VERSION_psm_library,    &psm_library_handler },
   { "thd_kill_statement_service", VERSION_kill_statement, &thd_kill_statement_handler }
 };
 
@@ -850,8 +875,9 @@ bool fmp_load(const char *library, const char *name)
 bool fmp_hello(Psm_fence_reader *r)
 {
   uint32 version, count;
-  const char *dir, *language, *charsets;
-  size_t dir_length, language_length, charsets_length;
+  const char *dir, *language, *charsets, *cache, *libraries;
+  size_t dir_length, language_length, charsets_length, cache_length,
+         libraries_length;
   std::vector<std::string> options;
 
   if (said_hello)
@@ -862,8 +888,12 @@ bool fmp_hello(Psm_fence_reader *r)
   said_hello= true;
   if (r->u32(&version) || r->bytes(&dir, &dir_length) ||
       r->bytes(&language, &language_length) ||
-      r->bytes(&charsets, &charsets_length) || r->u32(&count))
+      r->bytes(&charsets, &charsets_length) ||
+      r->bytes(&cache, &cache_length) ||
+      r->bytes(&libraries, &libraries_length) || r->u32(&count))
     return true;
+  cache_dir.assign(cache, cache_length);
+  library_dir.assign(libraries, libraries_length);
   for (uint32 i= 0; i < count; i++)
   {
     const char *s;
