@@ -1,0 +1,5 @@
+CREATE LIBRARY pa LANGUAGE Java AS '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pa</artifactId><version>1</version></project>';
+ERROR HY000: Java: pom libraries need the Maven Resolver packages (libmaven-resolver-java, libmaven3-core-java, libwagon-http-java)
+CREATE LIBRARY la LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+la: 000-psm_lib_a.jar 001-psm_lib_b.jar (new); copies 1
+DROP LIBRARY la;
