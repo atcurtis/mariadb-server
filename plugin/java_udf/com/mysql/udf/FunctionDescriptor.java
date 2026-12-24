@@ -11,11 +11,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The class and the methods which an external name stands for. All routines and
- * sessions with this name use the same object.
+ * sessions with this name and no libraries use the same object.
  */
 public class FunctionDescriptor {
 
     private final ParsedFunction parsedFunction;
+
+    private final ClassLoader loader;
 
     private Class functionClass;
 
@@ -25,7 +27,21 @@ public class FunctionDescriptor {
             new ConcurrentHashMap<Integer, Method>();
 
     public FunctionDescriptor(ParsedFunction parsedFunction) {
+        this(parsedFunction, FunctionDescriptor.class.getClassLoader());
+    }
+
+    /**
+     * The class is looked up with the loader, which for a routine with
+     * libraries is the one of its USING list.
+     */
+    public FunctionDescriptor(ParsedFunction parsedFunction,
+            ClassLoader loader) {
         this.parsedFunction = parsedFunction;
+        this.loader = loader;
+    }
+
+    public ClassLoader loader() {
+        return loader;
     }
 
     /**
@@ -94,7 +110,7 @@ public class FunctionDescriptor {
             try {
                 /* Static initialisers run in the call, without this lock */
                 cls = Class.forName(parsedFunction.getClassName(), false,
-                        getClass().getClassLoader());
+                        loader);
             } catch (ClassNotFoundException e) {
                 throw new UDFException("The class path has no class "
                         + parsedFunction.getClassName());

@@ -1,0 +1,3 @@
+$PSMJAVA_PLUGIN_OPT
+--loose-plugin-load=java=$PSMJAVA_PLUGIN
+--loose-plugin-java-config-file=$PSMJAVA_PLUGIN_DIR/jvm_options_test.cnf

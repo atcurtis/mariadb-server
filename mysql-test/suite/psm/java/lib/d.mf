@@ -1,0 +1,1 @@
+Class-Path: ../permitted/psm_lib_b.jar

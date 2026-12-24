@@ -1,0 +1,21 @@
+#
+# java_class_path_dirs: directories outside psm_library_dir into which a
+# library jar's Class-Path may reach, by naming a jar there
+#
+--source include/have_psmjava_plugin.inc
+--source suite/psm/include/java_library_files.inc
+
+--replace_result $MYSQLTEST_VARDIR VARDIR
+SELECT @@java_class_path_dirs;
+--error ER_INCORRECT_GLOBAL_LOCAL_VAR
+SET GLOBAL java_class_path_dirs= '/tmp';
+CREATE LIBRARY ld LANGUAGE Java EXTERNAL NAME 'psm_lib_d.jar';
+let $library= ld;
+--source suite/psm/include/java_library_tree.inc
+DROP LIBRARY ld;
+
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/permitted");
+EOF
