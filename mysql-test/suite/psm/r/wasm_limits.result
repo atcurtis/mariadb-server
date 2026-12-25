@@ -1,0 +1,109 @@
+call mtr.add_suppression("The fence process [0-9]+ of Wasm did not end");
+#
+# WASI: random numbers, but no variables, arguments or directories
+#
+SELECT rnd(), given();
+rnd()	given()
+1	0
+# stderr goes to the error log, a line for each line
+SELECT say();
+say()
+0
+SELECT say();
+say()
+0
+FOUND 2 /Wasm: hello from "wasm"\n/ in mysqld.1.err
+FOUND 2 /Wasm: second %s line\n/ in mysqld.1.err
+FOUND 2 /Wasm: half\n/ in mysqld.1.err
+# The stack of a trap goes there too, and its names forge no lines
+CREATE PROCEDURE forged() NO SQL LANGUAGE Wasm AS $$(component
+(core module $m (func $"x\0a2026-01-01 [Fault] forged" (export "f")
+unreachable))
+(core instance $i (instantiate $m))
+(func (export "a") (canon lift (core func $i "f"))))$$;
+CALL forged();
+ERROR HY000: Wasm: trap: wasm trap: wasm `unreachable` instruction executed
+FOUND 1 /Wasm: .*unreachable/ in mysqld.1.err
+FOUND 1 /Wasm: .*\[Fault\] forged/ in mysqld.1.err
+NOT FOUND /\n2026-01-01 \[Fault\] forged/ in mysqld.1.err
+# A call has at most 1000 lines there, and the next one starts again
+CREATE PROCEDURE chat(n INT) NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'chat';
+CALL chat(5000);
+1000 lines, 1 note
+CALL chat(3);
+1003 lines, 1 note
+# Its exit ends the instance, not the process
+SELECT cnt();
+cnt()
+1
+SELECT cnt();
+cnt()
+2
+CALL quit(0);
+ERROR HY000: Wasm: quit ended itself, with exit status 0
+SELECT cnt();
+cnt()
+1
+CALL quit(1);
+ERROR HY000: Wasm: quit ended itself, with exit status 1
+SELECT cnt();
+cnt()
+1
+#
+# Memory: 64 MB, unless the variable says otherwise
+#
+SELECT @@wasm_memory_limit;
+@@wasm_memory_limit
+67108864
+SELECT grow(1023), grow(1), grow(0);
+grow(1023)	grow(1)	grow(0)
+1	-1	1024
+connect  con1,localhost,root,,;
+SET wasm_memory_limit= 1048576;
+SELECT grow(16), grow(15), grow(0);
+grow(16)	grow(15)	grow(0)
+-1	1	16
+CREATE LIBRARY big LANGUAGE Wasm AS $$(component
+(core module $m (memory 32) (func (export "f") (result i32) (i32.const 5)))
+(core instance $i (instantiate $m))
+(func (export "f") (result s32) (canon lift (core func $i "f"))))$$;
+CREATE FUNCTION big() RETURNS INT NO SQL
+LANGUAGE Wasm USING (big) EXTERNAL NAME 'f';
+SELECT big();
+ERROR HY000: Wasm: start: memory minimum size of 32 pages exceeds memory limits
+# Nor can many memories, or a table, take more
+SELECT memories();
+ERROR HY000: Wasm: start: resource limit exceeded: memory count too high at 5
+SELECT elements();
+ERROR HY000: Wasm: start: table minimum size of 100001 elements exceeds table limits
+SELECT many_tables();
+ERROR HY000: Wasm: start: resource limit exceeded: table count too high at 17
+SET wasm_memory_limit= 0;
+SELECT big();
+big()
+5
+disconnect con1;
+connection default;
+#
+# KILL and max_statement_time end a loop, and the session goes on
+#
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 1;
+SET max_statement_time= 0.5;
+CALL spin();
+ERROR 70100: Query was interrupted: execution time limit 0.5 sec exceeded
+SET max_statement_time= DEFAULT;
+SELECT cnt();
+cnt()
+1
+CALL spin();
+connect  con2,localhost,root,,;
+disconnect con2;
+connection default;
+ERROR 70100: Query execution was interrupted
+SELECT cnt();
+cnt()
+1
+# Their processes are killed, here and not at the server's shutdown
+2 killed
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;

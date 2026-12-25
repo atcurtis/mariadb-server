@@ -1,0 +1,84 @@
+CREATE FUNCTION twice(a INT) RETURNS INT NO SQL LANGUAGE Wasm AS $$(component
+(core module $m (func (export "f") (param i32) (result i32)
+(i32.mul (local.get 0) (i32.const 2))))
+(core instance $i (instantiate $m))
+(func (export "twice") (param "a" s32) (result s32)
+(canon lift (core func $i "f"))))$$;
+SELECT twice(21);
+twice(21)
+42
+SELECT SUM(twice(seq)) FROM seq_1_to_1000;
+SUM(twice(seq))
+1001000
+# The code is checked at CREATE, and not run
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm AS $$(component ($$;
+ERROR HY000: Wasm: MESSAGE
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm AS $$(component)$$;
+ERROR HY000: Wasm: the component exports 0 functions, and the code of a routine must export one
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm AS $$(component
+(core module $m (func (export "f") (result i32) (i32.const 1)))
+(core instance $i (instantiate $m))
+(func (export "a") (result s32) (canon lift (core func $i "f")))
+(func (export "b") (result s32) (canon lift (core func $i "f"))))$$;
+ERROR HY000: Wasm: the component exports 2 functions, and the code of a routine must export one
+CREATE FUNCTION bad() RETURNS TEXT NO SQL LANGUAGE Wasm AS $$(component
+(core module $m (func (export "f") (result i32) (i32.const 1)))
+(core instance $i (instantiate $m))
+(func (export "a") (result s32) (canon lift (core func $i "f"))))$$;
+ERROR HY000: Wasm: a: the result is text, and s32 in the component
+CREATE PROCEDURE starts() NO SQL LANGUAGE Wasm AS $$(component
+(core module $m (func $s unreachable) (start $s) (func (export "f")))
+(core instance $i (instantiate $m))
+(func (export "a") (canon lift (core func $i "f"))))$$;
+CALL starts();
+ERROR HY000: Wasm: start: wasm trap: wasm `unreachable` instruction executed
+# A library has nothing to give it
+CREATE LIBRARY lib LANGUAGE Wasm AS $$(component)$$;
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm USING (lib)
+AS $$(component)$$;
+ERROR HY000: Wasm: the code of a routine can not use a library: there is USING only with EXTERNAL NAME
+# Its instance lasts for the session, from one statement to the next
+CREATE FUNCTION counter() RETURNS INT NO SQL LANGUAGE Wasm AS '(component
+(core module (global (mut i32) (i32.const 0))
+(func (export "f") (result i32)
+(global.set 0 (i32.add (global.get 0) (i32.const 1)))
+(global.get 0)))
+(core instance (instantiate 0))
+(alias core export 0 "f" (core func))
+(func (export "n") (result s32) (canon lift (core func 0))))';
+SELECT counter();
+counter()
+1
+SELECT counter();
+counter()
+102
+connect  con1,localhost,root,,;
+SELECT counter();
+counter()
+1
+disconnect con1;
+connection default;
+# Another routine with the same code has data of its own
+CREATE FUNCTION counter2() RETURNS INT NO SQL LANGUAGE Wasm AS '(component
+(core module (global (mut i32) (i32.const 0))
+(func (export "f") (result i32)
+(global.set 0 (i32.add (global.get 0) (i32.const 1)))
+(global.get 0)))
+(core instance (instantiate 0))
+(alias core export 0 "f" (core func))
+(func (export "n") (result s32) (canon lift (core func 0))))';
+SELECT counter2(), counter();
+counter2()	counter()
+1	103
+# More code than a session keeps compiled, in one statement and the next
+total
+55
+55
+55
+total
+55
+# A block
+BEGIN NOT ATOMIC LANGUAGE Wasm AS $$(component
+(core module $m (func (export "f")))
+(core instance $i (instantiate $m))
+(func (export "a") (canon lift (core func $i "f"))))$$ END|

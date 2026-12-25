@@ -1,0 +1,190 @@
+#
+# Routines in Wasm: functions of a component, their arguments and results
+# checked against the declaration, sessions and traps
+#
+--source include/have_psmwasm_plugin.inc
+--source include/have_sequence.inc
+--source include/count_sessions.inc
+--disable_query_log
+--source suite/psm/include/wasm_components.inc
+--enable_query_log
+
+--echo #
+--echo # Numbers, and a component's own data, which lasts for the session
+--echo #
+CREATE FUNCTION addf(a DOUBLE, b DOUBLE) RETURNS DOUBLE NO SQL
+  LANGUAGE Wasm USING (geo) EXTERNAL NAME 'add';
+SELECT addf(1.5, 2);
+SELECT SUM(addf(seq, 0.5)) FROM seq_1_to_100;
+CREATE FUNCTION cnt() RETURNS INT NO SQL
+  LANGUAGE Wasm USING (geo AS g) EXTERNAL NAME 'g.count';
+SELECT cnt();
+SELECT cnt(), cnt();
+--connect (con1,localhost,root,,)
+SELECT cnt();
+--connection default
+SELECT cnt();
+
+--echo # NULL needs an option
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT addf(1, NULL);
+--echo # A result which is no number of SQL
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT addf(1.7e308, 1.7e308);
+SELECT cnt();
+
+--echo #
+--echo # A trap is an error, and the next call has a new instance
+--echo #
+CREATE PROCEDURE tr() NO SQL LANGUAGE Wasm USING (geo) EXTERNAL NAME 'trap';
+CREATE PROCEDURE rec() NO SQL
+  LANGUAGE Wasm USING (geo) EXTERNAL NAME 'recurse';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL tr();
+SELECT cnt();
+SELECT cnt();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL rec();
+SELECT cnt();
+--echo # Both in one statement of the client
+DELIMITER |;
+CREATE PROCEDURE trap_between()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'trapped';
+  SELECT cnt() AS before_it;
+  CALL tr();
+  SELECT cnt() AS after_it;
+END|
+DELIMITER ;|
+CALL trap_between();
+
+--echo #
+--echo # A library which is replaced while sessions use it
+--echo #
+--connection con1
+SELECT cnt();
+--connection default
+CREATE OR REPLACE LIBRARY geo LANGUAGE Wasm AS $$(component
+  (core module $m (func (export "f") (result i32) (i32.const 42)))
+  (core instance $i (instantiate $m))
+  (func (export "count") (result s32) (canon lift (core func $i "f"))))$$;
+SELECT cnt();
+--connection con1
+SELECT cnt();
+--connection default
+DROP LIBRARY geo;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT cnt();
+--disable_query_log
+--source suite/psm/include/wasm_components.inc
+--enable_query_log
+SELECT cnt();
+
+--echo # Its compiled file damaged, emptied or gone: it is made again
+let CACHE= `SELECT @@psm_cache_dir`;
+let $n= 3;
+while ($n)
+{
+  let DAMAGE= $n;
+  perl;
+    my $file= "$ENV{CACHE}/wasm/test.geo";
+    if ($ENV{DAMAGE} == 1) {
+      unlink($file) or die;
+    } else {
+      # A new file: Wasmtime has the old one mapped
+      open(my $f, '>', "$file.new") or die;
+      print $f 'x' if $ENV{DAMAGE} == 2;
+      close($f);
+      rename("$file.new", $file) or die;
+    }
+EOF
+  --connect (con2,localhost,root,,)
+  eval SELECT addf(1, $n);
+  --disconnect con2
+  --connection default
+  dec $n;
+}
+let $library= geo;
+--source suite/psm/include/wasm_cache.inc
+
+--echo #
+--echo # What doesn't fit is an error at the first call
+--echo #
+CREATE LIBRARY other LANGUAGE Wasm AS $$(component
+  (core module $m (memory (export "m") 1)
+    (func (export "i") (result i32) (i32.const 7))
+    (func (export "id") (param i32) (result i32) (local.get 0)))
+  (core instance $i (instantiate $m))
+  (func (export "count") (result s32) (canon lift (core func $i "i")))
+  (func (export "small") (param "a" s8) (result s8)
+    (canon lift (core func $i "id")))
+  (func (export "letter") (param "a" char) (result char)
+    (canon lift (core func $i "id")))
+  (type $f' (flags "x" "y"))
+  (export $f "f" (type $f'))
+  (func (export "flag") (result $f) (canon lift (core func $i "i"))))$$;
+let $sql= NO SQL LANGUAGE Wasm;
+DELIMITER |;
+--disable_query_log
+eval CREATE FUNCTION no_export() RETURNS INT $sql USING (geo) EXTERNAL NAME 'nope'|
+eval CREATE FUNCTION no_alias() RETURNS INT $sql USING (geo) EXTERNAL NAME 'x.count'|
+eval CREATE FUNCTION no_using() RETURNS INT $sql EXTERNAL NAME 'count'|
+eval CREATE FUNCTION in_two() RETURNS INT $sql USING (geo, other) EXTERNAL NAME 'count'|
+eval CREATE FUNCTION not_func() RETURNS INT $sql USING (geo) EXTERNAL NAME 'row'|
+eval CREATE FUNCTION too_many(a DOUBLE, b DOUBLE, c DOUBLE) RETURNS DOUBLE $sql USING (geo) EXTERNAL NAME 'add'|
+eval CREATE FUNCTION too_few(a DOUBLE) RETURNS DOUBLE $sql USING (geo) EXTERNAL NAME 'add'|
+eval CREATE FUNCTION int_for_f64(a DOUBLE, b INT) RETURNS DOUBLE $sql USING (geo) EXTERNAL NAME 'add'|
+eval CREATE FUNCTION text_for_f64(a TEXT, b DOUBLE) RETURNS DOUBLE $sql USING (geo) EXTERNAL NAME 'add'|
+eval CREATE FUNCTION text_of_f64(a DOUBLE, b DOUBLE) RETURNS TEXT $sql USING (geo) EXTERNAL NAME 'add'|
+eval CREATE FUNCTION no_result() RETURNS INT $sql USING (geo) EXTERNAL NAME 'trap'|
+eval CREATE PROCEDURE a_result() $sql USING (geo) EXTERNAL NAME 'count'|
+eval CREATE FUNCTION letter(a TEXT) RETURNS TEXT $sql USING (other) EXTERNAL NAME 'letter'|
+eval CREATE FUNCTION flag() RETURNS INT $sql USING (other) EXTERNAL NAME 'flag'|
+eval CREATE FUNCTION small(a INT) RETURNS INT $sql USING (other) EXTERNAL NAME 'small'|
+CREATE FUNCTION with_sql() RETURNS INT CONTAINS SQL LANGUAGE Wasm USING (geo) EXTERNAL NAME 'count'|
+--enable_query_log
+DELIMITER ;|
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT no_export();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT no_alias();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT no_using();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT in_two();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT not_func();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT too_many(1, 2, 3);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT too_few(1);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT int_for_f64(1, 2);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT text_for_f64('a', 2);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT text_of_f64(1, 2);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT no_result();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL a_result();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT letter('a');
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT flag();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT with_sql();
+--echo # A value out of the range of the parameter in Wasm
+SELECT small(127), small(-128);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT small(128);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT small(-129);
+--echo # It never runs in the server
+--error ER_WRONG_USAGE
+CREATE FUNCTION nf() RETURNS INT NOT FENCED NO SQL
+  LANGUAGE Wasm USING (geo) EXTERNAL NAME 'count';
+
+--disconnect con1
+--source suite/psm/include/wasm_cleanup.inc
+--source include/wait_until_count_sessions.inc

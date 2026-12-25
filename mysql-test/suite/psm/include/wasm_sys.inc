@@ -1,0 +1,101 @@
+# A component for the tests of the Wasm language, as the library sys: what
+# WASI gives, exits, memory which grows, and a loop without an end
+CREATE LIBRARY sys LANGUAGE Wasm AS $$(component
+  (import "wasi:random/random@0.2.0" (instance $r
+    (export "get-random-u64" (func (result u64)))))
+  (import "wasi:cli/environment@0.2.0" (instance $e
+    (export "get-environment" (func (result (list (tuple string string)))))
+    (export "get-arguments" (func (result (list string))))))
+  (import "wasi:cli/exit@0.2.0" (instance $x
+    (export "exit" (func (param "status" (result))))))
+  (import "wasi:filesystem/types@0.2.0" (instance $ft
+    (export "descriptor" (type (sub resource)))))
+  (alias export $ft "descriptor" (type $descriptor))
+  (import "wasi:filesystem/preopens@0.2.0" (instance $p
+    (alias outer 1 $descriptor (type $d1))
+    (export "descriptor" (type $d2 (eq $d1)))
+    (export "get-directories"
+      (func (result (list (tuple (own $d2) string)))))))
+  (import "wasi:io/error@0.2.0" (instance $er
+    (export "error" (type (sub resource)))))
+  (alias export $er "error" (type $error))
+  (import "wasi:io/streams@0.2.0" (instance $st
+    (export "output-stream" (type $os (sub resource)))
+    (alias outer 1 $error (type $e1))
+    (export "error" (type $e2 (eq $e1)))
+    (type $se (variant (case "last-operation-failed" (own $e2))
+                       (case "closed")))
+    (export "stream-error" (type $se2 (eq $se)))
+    (export "[method]output-stream.blocking-write-and-flush"
+      (func (param "self" (borrow $os)) (param "contents" (list u8))
+            (result (result (error $se2)))))))
+  (alias export $st "output-stream" (type $ostream))
+  (import "wasi:cli/stderr@0.2.0" (instance $se
+    (alias outer 1 $ostream (type $o1))
+    (export "output-stream" (type $o2 (eq $o1)))
+    (export "get-stderr" (func (result (own $o2))))))
+  (core module $mm
+    (memory (export "m") 1)
+    (data (i32.const 0) "hello from \22wasm\22\0asecond %s line\0ahalf")
+    (func (export "re") (param i32 i32 i32 i32) (result i32)
+      (i32.const 1024)))
+  (core instance $mi (instantiate $mm))
+  (alias core export $mi "m" (core memory $mem))
+  (alias core export $mi "re" (core func $re))
+  (core func $rnd (canon lower (func $r "get-random-u64")))
+  (core func $env (canon lower (func $e "get-environment")
+    (memory $mem) (realloc $re)))
+  (core func $arg (canon lower (func $e "get-arguments")
+    (memory $mem) (realloc $re)))
+  (core func $dir (canon lower (func $p "get-directories")
+    (memory $mem) (realloc $re)))
+  (core func $exit (canon lower (func $x "exit")))
+  (core func $gs (canon lower (func $se "get-stderr")))
+  (core func $wr (canon lower
+    (func $st "[method]output-stream.blocking-write-and-flush")
+    (memory $mem)))
+  (core module $m
+    (import "h" "rnd" (func $rnd (result i64)))
+    (import "h" "env" (func $env (param i32)))
+    (import "h" "arg" (func $arg (param i32)))
+    (import "h" "dir" (func $dir (param i32)))
+    (import "h" "exit" (func $exit (param i32)))
+    (import "h" "gs" (func $gs (result i32)))
+    (import "h" "wr" (func $wr (param i32 i32 i32 i32)))
+    (import "h" "m" (memory 1))
+    (global $count (mut i32) (i32.const 0))
+    (func (export "rnd") (result i32) (i64.ne (call $rnd) (call $rnd)))
+    (func (export "given") (result i32)
+      (call $env (i32.const 512)) (call $arg (i32.const 520))
+      (call $dir (i32.const 528))
+      (i32.add (i32.load (i32.const 516))
+        (i32.add (i32.load (i32.const 524)) (i32.load (i32.const 532)))))
+    (func (export "say") (result i32)
+      (call $wr (call $gs) (i32.const 0) (i32.const 37) (i32.const 512))
+      (i32.load8_u (i32.const 512)))
+    (func (export "chat") (param i32) (loop $l
+      (call $wr (call $gs) (i32.const 18) (i32.const 15) (i32.const 512))
+      (br_if $l (local.tee 0 (i32.sub (local.get 0) (i32.const 1))))))
+    (func (export "quit") (param i32) (call $exit (local.get 0)))
+    (func (export "count") (result i32)
+      (global.set $count (i32.add (global.get $count) (i32.const 1)))
+      (global.get $count))
+    (func (export "grow") (param i32) (result i32)
+      (memory.grow (local.get 0)))
+    (func (export "spin") (loop $l (br $l))))
+  (core instance $i (instantiate $m (with "h" (instance
+    (export "rnd" (func $rnd)) (export "env" (func $env))
+    (export "arg" (func $arg)) (export "dir" (func $dir))
+    (export "exit" (func $exit)) (export "gs" (func $gs))
+    (export "wr" (func $wr)) (export "m" (memory $mem))))))
+  (func (export "rnd") (result bool) (canon lift (core func $i "rnd")))
+  (func (export "given") (result s32) (canon lift (core func $i "given")))
+  (func (export "say") (result s32) (canon lift (core func $i "say")))
+  (func (export "chat") (param "times" s32)
+    (canon lift (core func $i "chat")))
+  (func (export "quit") (param "bad" bool)
+    (canon lift (core func $i "quit")))
+  (func (export "count") (result s32) (canon lift (core func $i "count")))
+  (func (export "grow") (param "pages" s32) (result s32)
+    (canon lift (core func $i "grow")))
+  (func (export "spin") (canon lift (core func $i "spin"))))$$;

@@ -1,0 +1,393 @@
+#
+# The SQL types in Wasm: each type as its own in WIT, and as an option
+#
+--source include/have_psmwasm_plugin.inc
+SET NAMES utf8mb4;
+--disable_query_log
+--source suite/psm/include/wasm_types.inc
+--source suite/psm/include/wasm_components.inc
+--enable_query_log
+
+--echo #
+--echo # Integers, to the ends of the range of each type of WIT
+--echo #
+let $name= i8;
+let $type= TINYINT;
+let $export= s8-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT i8(-128), i8(127);
+let $name= i8;
+let $type= TINYINT;
+let $export= s8-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT i8(-128), i8(127), i8(NULL);
+let $name= u8;
+let $type= TINYINT UNSIGNED;
+let $export= u8-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT u8(0), u8(255);
+let $name= u8;
+let $type= TINYINT UNSIGNED;
+let $export= u8-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT u8(0), u8(255), u8(NULL);
+let $name= i16;
+let $type= SMALLINT;
+let $export= s16-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT i16(-32768), i16(32767);
+let $name= i16;
+let $type= SMALLINT;
+let $export= s16-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT i16(-32768), i16(32767), i16(NULL);
+let $name= u16;
+let $type= SMALLINT UNSIGNED;
+let $export= u16-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT u16(0), u16(65535);
+let $name= u16;
+let $type= SMALLINT UNSIGNED;
+let $export= u16-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT u16(0), u16(65535), u16(NULL);
+let $name= i32;
+let $type= INT;
+let $export= s32-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT i32(-2147483648), i32(2147483647);
+let $name= i32;
+let $type= INT;
+let $export= s32-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT i32(-2147483648), i32(2147483647), i32(NULL);
+let $name= u32;
+let $type= INT UNSIGNED;
+let $export= u32-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT u32(0), u32(4294967295);
+let $name= u32;
+let $type= INT UNSIGNED;
+let $export= u32-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT u32(0), u32(4294967295), u32(NULL);
+let $name= i64;
+let $type= BIGINT;
+let $export= s64-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT i64(-9223372036854775808), i64(9223372036854775807);
+let $name= i64;
+let $type= BIGINT;
+let $export= s64-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT i64(-9223372036854775808), i64(9223372036854775807), i64(NULL);
+let $name= u64;
+let $type= BIGINT UNSIGNED;
+let $export= u64-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT u64(0), u64(18446744073709551615);
+let $name= u64;
+let $type= BIGINT UNSIGNED;
+let $export= u64-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT u64(0), u64(18446744073709551615), u64(NULL);
+--echo # One beyond it is an error
+let $name= big;
+let $type= BIGINT;
+let $export= s8-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(-129);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(128);
+let $name= big;
+let $type= BIGINT;
+let $export= u8-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(-1);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(256);
+let $name= big;
+let $type= BIGINT;
+let $export= s16-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(-32769);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(32768);
+let $name= big;
+let $type= BIGINT;
+let $export= u16-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(-1);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(65536);
+let $name= big;
+let $type= BIGINT;
+let $export= s32-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(-2147483649);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(2147483648);
+let $name= big;
+let $type= BIGINT;
+let $export= u32-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(-1);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(4294967296);
+let $name= big;
+let $type= BIGINT;
+let $export= u64-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(-1);
+let $name= ubig;
+let $type= BIGINT UNSIGNED;
+let $export= s64-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT ubig(9223372036854775807);
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT ubig(9223372036854775808);
+--echo # An option too
+let $name= big;
+let $type= BIGINT;
+let $export= s8-opt;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT big(128);
+let $name= yes;
+let $type= TINYINT;
+let $export= bool-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT yes(0), yes(1), yes(-5);
+let $name= yes;
+let $type= BOOLEAN;
+let $export= bool-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT yes(0), yes(1), yes(NULL);
+let $name= b8;
+let $type= BIT(8);
+let $export= u8-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(b8(b'10000001'));
+let $name= b64;
+let $type= BIT(64);
+let $export= u64-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(b64(0xFFFFFFFFFFFFFFFF)), b64(NULL);
+let $name= yr;
+let $type= YEAR;
+let $export= u16-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT yr(2026), yr(0);
+
+--echo #
+--echo # Reals
+--echo #
+let $name= d;
+let $type= DOUBLE;
+let $export= f64-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT d(1.7976931348623157e308), d(-2.5), d(0.1);
+let $name= d;
+let $type= DOUBLE;
+let $export= f64-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT d(0.1), d(NULL);
+let $name= f;
+let $type= FLOAT;
+let $export= f32-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT f(1.5), f(-0.25);
+let $name= f;
+let $type= FLOAT;
+let $export= f32-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT f(1.5), f(NULL);
+--echo # Too large for the type in Wasm
+let $name= d;
+let $type= DOUBLE;
+let $export= f32-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_WARN_DATA_OUT_OF_RANGE
+SELECT d(1e300);
+
+--echo #
+--echo # Text, and what SQL writes as text
+--echo #
+let $name= txt;
+let $type= TEXT CHARACTER SET utf8mb4;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT txt('hello'), txt(''), HEX(txt('é€😀'));
+let $name= txt;
+let $type= TEXT CHARACTER SET utf8mb4;
+let $export= string-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT txt('hello'), txt(''), txt(NULL);
+let $name= l1;
+let $type= VARCHAR(20) CHARACTER SET latin1;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(l1(_latin1 X'E9')), CHARSET(l1('a'));
+let $name= u2;
+let $type= VARCHAR(20) CHARACTER SET ucs2;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(u2('é€'));
+let $name= dec65;
+let $type= DECIMAL(65,30);
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT dec65(-12345678901234567890123456789012345.123456789012345678901234567890);
+let $name= dec65;
+let $type= DECIMAL(65,30);
+let $export= string-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT dec65(NULL);
+let $name= da;
+let $type= DATE;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT da('2024-02-29');
+let $name= dt;
+let $type= DATETIME(6);
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT dt('2026-12-24 23:59:59.123456');
+let $name= ts;
+let $type= TIMESTAMP;
+let $export= string-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT ts('2026-12-24 23:59:59'), ts(NULL);
+let $name= ti;
+let $type= TIME(6);
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT ti('-12:34:56.654321');
+let $name= js;
+let $type= JSON;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT js('{"a": [1, "é"]}');
+let $name= en;
+let $type= ENUM('a','b');
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT en('b');
+let $name= se;
+let $type= SET('a','b','c');
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT se('a,c'), HEX(se(''));
+let $name= uu;
+let $type= UUID;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT uu('123e4567-e89b-12d3-a456-426655440000');
+let $name= i6;
+let $type= INET6;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT i6('2001:db8::1');
+
+--echo #
+--echo # Bytes
+--echo #
+let $name= bl;
+let $type= LONGBLOB;
+let $export= bytes-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(bl(X'00FF80C3')), HEX(bl('')), CHARSET(bl('a'));
+let $name= bl;
+let $type= LONGBLOB;
+let $export= bytes-opt;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(bl(X'00FF')), HEX(bl('')), bl(NULL);
+let $name= vb;
+let $type= VARBINARY(20);
+let $export= bytes-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(vb(X'00FF'));
+let $name= bi;
+let $type= BINARY(3);
+let $export= bytes-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT HEX(bi('a'));
+let $name= ve;
+let $type= VECTOR(3);
+let $export= bytes-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT VEC_ToText(ve(VEC_FromText('[1,2.5,-3]')));
+let $name= po;
+let $type= POINT;
+let $export= bytes-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT ST_AsText(po(POINT(1, 2.5)));
+--echo # Text is no bytes, and bytes no text
+let $name= nofit;
+let $type= TEXT;
+let $export= bytes-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT nofit('a');
+let $name= nofit;
+let $type= BLOB;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT nofit('a');
+
+--echo #
+--echo # Text which is not valid UTF-8 would end the fence process
+--echo #
+CREATE FUNCTION cnt() RETURNS INT NO SQL
+  LANGUAGE Wasm USING (geo) EXTERNAL NAME 'count';
+SELECT cnt();
+CREATE TABLE t (u3 TEXT CHARACTER SET utf8mb3);
+INSERT INTO t VALUES (_utf8mb3 X'EDA080');
+SELECT HEX(u3) FROM t;
+let $name= t3;
+let $type= TEXT CHARACTER SET utf8mb3;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT t3(u3) FROM t;
+let $name= t3;
+let $type= TEXT CHARACTER SET utf8mb3;
+let $export= string-opt;
+--source suite/psm/include/wasm_echo.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT t3(u3) FROM t;
+--echo # Half of a surrogate pair in ucs2 is no character either
+SELECT HEX(u2(_ucs2 X'D8000041'));
+--echo # The same process
+SELECT cnt();
+DROP TABLE t;
+
+--echo #
+--echo # Large values: 2.5 MB of bytes at most, each way
+--echo #
+SELECT LENGTH(bl(REPEAT('x', 2621440)));
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT LENGTH(bl(REPEAT('x', 2621441)));
+CREATE FUNCTION bytes_of(n INT) RETURNS LONGBLOB NO SQL
+  LANGUAGE Wasm USING (types) EXTERNAL NAME 'bytes-of';
+SELECT LENGTH(bytes_of(2621440));
+--replace_regex /trap: .*too much data/too much data/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT LENGTH(bytes_of(4194304));
+SELECT LENGTH(bytes_of(10));
+let $name= lt;
+let $type= LONGTEXT;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT LENGTH(lt(REPEAT('x', 10000000)));
+SELECT cnt();
+
+--source suite/psm/include/wasm_cleanup.inc

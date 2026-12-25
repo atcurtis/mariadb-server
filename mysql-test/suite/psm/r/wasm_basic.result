@@ -1,0 +1,175 @@
+#
+# Numbers, and a component's own data, which lasts for the session
+#
+CREATE FUNCTION addf(a DOUBLE, b DOUBLE) RETURNS DOUBLE NO SQL
+LANGUAGE Wasm USING (geo) EXTERNAL NAME 'add';
+SELECT addf(1.5, 2);
+addf(1.5, 2)
+3.5
+SELECT SUM(addf(seq, 0.5)) FROM seq_1_to_100;
+SUM(addf(seq, 0.5))
+5100
+CREATE FUNCTION cnt() RETURNS INT NO SQL
+LANGUAGE Wasm USING (geo AS g) EXTERNAL NAME 'g.count';
+SELECT cnt();
+cnt()
+1
+SELECT cnt(), cnt();
+cnt()	cnt()
+2	3
+connect  con1,localhost,root,,;
+SELECT cnt();
+cnt()
+1
+connection default;
+SELECT cnt();
+cnt()
+4
+# NULL needs an option
+SELECT addf(1, NULL);
+ERROR HY000: Wasm: parameter b can not be NULL: it is no option in the component
+# A result which is no number of SQL
+SELECT addf(1.7e308, 1.7e308);
+ERROR HY000: Wasm: a result is infinite or not a number
+SELECT cnt();
+cnt()
+5
+#
+# A trap is an error, and the next call has a new instance
+#
+CREATE PROCEDURE tr() NO SQL LANGUAGE Wasm USING (geo) EXTERNAL NAME 'trap';
+CREATE PROCEDURE rec() NO SQL
+LANGUAGE Wasm USING (geo) EXTERNAL NAME 'recurse';
+CALL tr();
+ERROR HY000: Wasm: trap: wasm trap: wasm `unreachable` instruction executed
+SELECT cnt();
+cnt()
+1
+SELECT cnt();
+cnt()
+2
+CALL rec();
+ERROR HY000: Wasm: trap: wasm trap: call stack exhausted
+SELECT cnt();
+cnt()
+1
+# Both in one statement of the client
+CREATE PROCEDURE trap_between()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SELECT 'trapped';
+SELECT cnt() AS before_it;
+CALL tr();
+SELECT cnt() AS after_it;
+END|
+CALL trap_between();
+before_it
+2
+trapped
+trapped
+after_it
+1
+#
+# A library which is replaced while sessions use it
+#
+connection con1;
+SELECT cnt();
+cnt()
+2
+connection default;
+CREATE OR REPLACE LIBRARY geo LANGUAGE Wasm AS $$(component
+(core module $m (func (export "f") (result i32) (i32.const 42)))
+(core instance $i (instantiate $m))
+(func (export "count") (result s32) (canon lift (core func $i "f"))))$$;
+SELECT cnt();
+cnt()
+42
+connection con1;
+SELECT cnt();
+cnt()
+42
+connection default;
+DROP LIBRARY geo;
+SELECT cnt();
+ERROR HY000: Wasm: library test.geo does not exist
+SELECT cnt();
+cnt()
+1
+# Its compiled file damaged, emptied or gone: it is made again
+connect  con2,localhost,root,,;
+SELECT addf(1, 3);
+addf(1, 3)
+4
+disconnect con2;
+connection default;
+connect  con2,localhost,root,,;
+SELECT addf(1, 2);
+addf(1, 2)
+3
+disconnect con2;
+connection default;
+connect  con2,localhost,root,,;
+SELECT addf(1, 1);
+addf(1, 1)
+2
+disconnect con2;
+connection default;
+geo: a file, mode 0600 in 0700
+#
+# What doesn't fit is an error at the first call
+#
+CREATE LIBRARY other LANGUAGE Wasm AS $$(component
+(core module $m (memory (export "m") 1)
+(func (export "i") (result i32) (i32.const 7))
+(func (export "id") (param i32) (result i32) (local.get 0)))
+(core instance $i (instantiate $m))
+(func (export "count") (result s32) (canon lift (core func $i "i")))
+(func (export "small") (param "a" s8) (result s8)
+(canon lift (core func $i "id")))
+(func (export "letter") (param "a" char) (result char)
+(canon lift (core func $i "id")))
+(type $f' (flags "x" "y"))
+  (export $f "f" (type $f'))
+(func (export "flag") (result $f) (canon lift (core func $i "i"))))$$;
+SELECT no_export();
+ERROR HY000: Wasm: no library of USING exports a function nope
+SELECT no_alias();
+ERROR HY000: Wasm: no library of USING is called x
+SELECT no_using();
+ERROR HY000: Wasm: count needs a library: USING (library)
+SELECT in_two();
+ERROR HY000: Wasm: count is in more than one library of USING: name the library, as in library.count
+SELECT not_func();
+ERROR HY000: Wasm: row is not a function
+SELECT too_many(1, 2, 3);
+ERROR HY000: Wasm: add has 3 parameters, and 2 in the component
+SELECT too_few(1);
+ERROR HY000: Wasm: add has 1 parameters, and 2 in the component
+SELECT int_for_f64(1, 2);
+ERROR HY000: Wasm: add: parameter b is int(11), and f64 in the component
+SELECT text_for_f64('a', 2);
+ERROR HY000: Wasm: add: parameter a is text, and f64 in the component
+SELECT text_of_f64(1, 2);
+ERROR HY000: Wasm: add: the result is text, and f64 in the component
+SELECT no_result();
+ERROR HY000: Wasm: trap has no result in the component
+CALL a_result();
+ERROR HY000: Wasm: count has a result in the component, and none in SQL
+SELECT letter('a');
+ERROR HY000: Wasm: letter: parameter a: the component's type is none for a value of SQL
+SELECT flag();
+ERROR HY000: Wasm: flag: the result: the component's type is none for a value of SQL
+SELECT with_sql();
+ERROR HY000: Wasm: a routine must be declared NO SQL
+# A value out of the range of the parameter in Wasm
+SELECT small(127), small(-128);
+small(127)	small(-128)
+127	-128
+SELECT small(128);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+SELECT small(-129);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+# It never runs in the server
+CREATE FUNCTION nf() RETURNS INT NOT FENCED NO SQL
+LANGUAGE Wasm USING (geo) EXTERNAL NAME 'count';
+ERROR HY000: Incorrect usage of NOT FENCED and a language which is only run fenced
+disconnect con1;

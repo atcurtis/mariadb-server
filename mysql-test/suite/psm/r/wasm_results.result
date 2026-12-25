@@ -1,0 +1,140 @@
+CREATE FUNCTION cnt() RETURNS INT NO SQL
+LANGUAGE Wasm USING (geo) EXTERNAL NAME 'count';
+#
+# OUT and INOUT: a result, or a tuple of them in the declared order
+#
+CREATE PROCEDURE nothing() NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'nothing';
+CALL nothing();
+CREATE PROCEDURE one(OUT x INT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'one';
+CALL one(@x);
+SELECT @x;
+@x
+1
+CREATE PROCEDURE two(OUT s TEXT, INOUT x INT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'two';
+SET @x= 41;
+CALL two(@s, @x);
+SELECT @s, @x;
+@s	@x
+news	42
+# The value of a function comes first
+CREATE FUNCTION first_one(x INT, OUT s TEXT) RETURNS INT NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'first';
+SET @s= NULL;
+SET @r= first_one(4, @s);
+SELECT @r, @s;
+@r	@s
+40	news
+#
+# A result which can be an error: SQLSTATE 45000 and its text
+#
+CREATE PROCEDURE chk(x BOOLEAN) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'check';
+CALL chk(0);
+CALL chk(1);
+ERROR 45000: badnews
+CREATE FUNCTION try_one(x INT) RETURNS INT NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'try-one';
+SELECT try_one(5);
+try_one(5)
+5
+SELECT try_one(-5);
+ERROR 45000: badnews
+CREATE PROCEDURE try_two(INOUT a INT, OUT b INT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'try-two';
+SET @a= 6, @b= 0;
+CALL try_two(@a, @b);
+SELECT @a, @b;
+@a	@b
+6	12
+# An error leaves the variables
+SET @a= -6, @b= 77;
+CALL try_two(@a, @b);
+ERROR 45000: badnews
+SELECT @a, @b;
+@a	@b
+-6	77
+CREATE FUNCTION divf(a INT, b INT) RETURNS INT NO SQL
+LANGUAGE Wasm USING (geo) EXTERNAL NAME 'div';
+CREATE PROCEDURE handled()
+BEGIN
+DECLARE EXIT HANDLER FOR SQLSTATE '45000'
+  BEGIN
+GET DIAGNOSTICS CONDITION 1 @m= MESSAGE_TEXT;
+SELECT @m;
+END;
+SELECT cnt();
+SELECT divf(1, 0);
+END|
+CALL handled();
+cnt()
+1
+divf(1, 0)
+@m
+division by zero
+# The instance lives: only a trap ends it
+SELECT cnt();
+cnt()
+2
+SELECT divf(-2147483648, -1);
+ERROR HY000: Wasm: trap: wasm trap: integer overflow
+SELECT cnt();
+cnt()
+1
+#
+# A table: a list of records, the columns by name or by position
+#
+CREATE FUNCTION tab(n INT) RETURNS TABLE (nick TEXT, how_many BIGINT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'tab';
+SELECT * FROM TABLE(tab(2)) AS t;
+nick	how_many
+news	-5
+NULL	9223372036854775807
+SELECT * FROM TABLE(tab(0)) AS t;
+nick	how_many
+CREATE FUNCTION swapped(n INT) RETURNS TABLE (how_many BIGINT, nick TEXT)
+NO SQL LANGUAGE Wasm USING (res) EXTERNAL NAME 'tab';
+SELECT * FROM TABLE(swapped(2)) AS t;
+how_many	nick
+-5	news
+9223372036854775807	NULL
+CREATE FUNCTION other_names(n INT) RETURNS TABLE (a TEXT, b BIGINT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'tab';
+SELECT * FROM TABLE(other_names(2)) AS t;
+a	b
+news	-5
+NULL	9223372036854775807
+CREATE FUNCTION wider(n INT) RETURNS TABLE (a TEXT, b BIGINT, c INT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'tab';
+SELECT * FROM TABLE(wider(2)) AS t;
+ERROR HY000: Error when executing command Wasm: wrong number of columns for the table
+CREATE FUNCTION many(n INT) RETURNS TABLE (id INT, the_name TEXT) NO SQL
+LANGUAGE Wasm USING (geo) EXTERNAL NAME 'rows';
+SELECT COUNT(*), SUM(id), MAX(the_name) FROM TABLE(many(100000)) AS t;
+COUNT(*)	SUM(id)	MAX(the_name)
+100000	4999950000	row
+#
+# What doesn't fit
+#
+CREATE PROCEDURE bad1(OUT s TEXT, INOUT x INT, OUT y INT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'two';
+CALL bad1(@s, @x, @y);
+ERROR HY000: Wasm: two has 3 results, and no tuple of as many in the component
+CREATE PROCEDURE bad2(INOUT x INT, OUT s TEXT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'two';
+CALL bad2(@x, @s);
+ERROR HY000: Wasm: two: parameter x is int(11), and string in the component
+CREATE FUNCTION bad3(x INT) RETURNS INT NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'odd-error';
+SELECT bad3(1);
+ERROR HY000: Wasm: odd-error: the error of its result is no string
+CREATE FUNCTION bad4(n INT) RETURNS TABLE (a TEXT) NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'strings';
+SELECT * FROM TABLE(bad4(1)) AS t;
+ERROR HY000: Wasm: strings gives no list of records for a table
+CREATE FUNCTION bad5(n INT) RETURNS INT NO SQL
+LANGUAGE Wasm USING (res) EXTERNAL NAME 'tab';
+SELECT bad5(1);
+ERROR HY000: Wasm: tab: the result: the component's type is none for a value of SQL

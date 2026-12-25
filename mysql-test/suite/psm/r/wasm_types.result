@@ -1,0 +1,305 @@
+SET NAMES utf8mb4;
+#
+# Integers, to the ends of the range of each type of WIT
+#
+i8: TINYINT as s8-echo
+SELECT i8(-128), i8(127);
+i8(-128)	i8(127)
+-128	127
+i8: TINYINT as s8-opt
+SELECT i8(-128), i8(127), i8(NULL);
+i8(-128)	i8(127)	i8(NULL)
+-128	127	NULL
+u8: TINYINT UNSIGNED as u8-echo
+SELECT u8(0), u8(255);
+u8(0)	u8(255)
+0	255
+u8: TINYINT UNSIGNED as u8-opt
+SELECT u8(0), u8(255), u8(NULL);
+u8(0)	u8(255)	u8(NULL)
+0	255	NULL
+i16: SMALLINT as s16-echo
+SELECT i16(-32768), i16(32767);
+i16(-32768)	i16(32767)
+-32768	32767
+i16: SMALLINT as s16-opt
+SELECT i16(-32768), i16(32767), i16(NULL);
+i16(-32768)	i16(32767)	i16(NULL)
+-32768	32767	NULL
+u16: SMALLINT UNSIGNED as u16-echo
+SELECT u16(0), u16(65535);
+u16(0)	u16(65535)
+0	65535
+u16: SMALLINT UNSIGNED as u16-opt
+SELECT u16(0), u16(65535), u16(NULL);
+u16(0)	u16(65535)	u16(NULL)
+0	65535	NULL
+i32: INT as s32-echo
+SELECT i32(-2147483648), i32(2147483647);
+i32(-2147483648)	i32(2147483647)
+-2147483648	2147483647
+i32: INT as s32-opt
+SELECT i32(-2147483648), i32(2147483647), i32(NULL);
+i32(-2147483648)	i32(2147483647)	i32(NULL)
+-2147483648	2147483647	NULL
+u32: INT UNSIGNED as u32-echo
+SELECT u32(0), u32(4294967295);
+u32(0)	u32(4294967295)
+0	4294967295
+u32: INT UNSIGNED as u32-opt
+SELECT u32(0), u32(4294967295), u32(NULL);
+u32(0)	u32(4294967295)	u32(NULL)
+0	4294967295	NULL
+i64: BIGINT as s64-echo
+SELECT i64(-9223372036854775808), i64(9223372036854775807);
+i64(-9223372036854775808)	i64(9223372036854775807)
+-9223372036854775808	9223372036854775807
+i64: BIGINT as s64-opt
+SELECT i64(-9223372036854775808), i64(9223372036854775807), i64(NULL);
+i64(-9223372036854775808)	i64(9223372036854775807)	i64(NULL)
+-9223372036854775808	9223372036854775807	NULL
+u64: BIGINT UNSIGNED as u64-echo
+SELECT u64(0), u64(18446744073709551615);
+u64(0)	u64(18446744073709551615)
+0	18446744073709551615
+u64: BIGINT UNSIGNED as u64-opt
+SELECT u64(0), u64(18446744073709551615), u64(NULL);
+u64(0)	u64(18446744073709551615)	u64(NULL)
+0	18446744073709551615	NULL
+# One beyond it is an error
+big: BIGINT as s8-echo
+SELECT big(-129);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+SELECT big(128);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+big: BIGINT as u8-echo
+SELECT big(-1);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+SELECT big(256);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+big: BIGINT as s16-echo
+SELECT big(-32769);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+SELECT big(32768);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+big: BIGINT as u16-echo
+SELECT big(-1);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+SELECT big(65536);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+big: BIGINT as s32-echo
+SELECT big(-2147483649);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+SELECT big(2147483648);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+big: BIGINT as u32-echo
+SELECT big(-1);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+SELECT big(4294967296);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+big: BIGINT as u64-echo
+SELECT big(-1);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+ubig: BIGINT UNSIGNED as s64-echo
+SELECT ubig(9223372036854775807);
+ubig(9223372036854775807)
+9223372036854775807
+SELECT ubig(9223372036854775808);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+# An option too
+big: BIGINT as s8-opt
+SELECT big(128);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+yes: TINYINT as bool-echo
+SELECT yes(0), yes(1), yes(-5);
+yes(0)	yes(1)	yes(-5)
+0	1	1
+yes: BOOLEAN as bool-opt
+SELECT yes(0), yes(1), yes(NULL);
+yes(0)	yes(1)	yes(NULL)
+0	1	NULL
+b8: BIT(8) as u8-echo
+SELECT HEX(b8(b'10000001'));
+HEX(b8(b'10000001'))
+81
+b64: BIT(64) as u64-opt
+SELECT HEX(b64(0xFFFFFFFFFFFFFFFF)), b64(NULL);
+HEX(b64(0xFFFFFFFFFFFFFFFF))	b64(NULL)
+FFFFFFFFFFFFFFFF	NULL
+yr: YEAR as u16-echo
+SELECT yr(2026), yr(0);
+yr(2026)	yr(0)
+2026	0
+#
+# Reals
+#
+d: DOUBLE as f64-echo
+SELECT d(1.7976931348623157e308), d(-2.5), d(0.1);
+d(1.7976931348623157e308)	d(-2.5)	d(0.1)
+1.7976931348623157e308	-2.5	0.1
+d: DOUBLE as f64-opt
+SELECT d(0.1), d(NULL);
+d(0.1)	d(NULL)
+0.1	NULL
+f: FLOAT as f32-echo
+SELECT f(1.5), f(-0.25);
+f(1.5)	f(-0.25)
+1.5	-0.25
+f: FLOAT as f32-opt
+SELECT f(1.5), f(NULL);
+f(1.5)	f(NULL)
+1.5	NULL
+# Too large for the type in Wasm
+d: DOUBLE as f32-echo
+SELECT d(1e300);
+ERROR 22003: Wasm: the value of parameter a is out of the range of its type in the component
+#
+# Text, and what SQL writes as text
+#
+txt: TEXT CHARACTER SET utf8mb4 as string-echo
+SELECT txt('hello'), txt(''), HEX(txt('é€😀'));
+txt('hello')	txt('')	HEX(txt('é€?'))
+hello		C3A9E282ACF09F9880
+txt: TEXT CHARACTER SET utf8mb4 as string-opt
+SELECT txt('hello'), txt(''), txt(NULL);
+txt('hello')	txt('')	txt(NULL)
+hello		NULL
+l1: VARCHAR(20) CHARACTER SET latin1 as string-echo
+SELECT HEX(l1(_latin1 X'E9')), CHARSET(l1('a'));
+HEX(l1(_latin1 X'E9'))	CHARSET(l1('a'))
+E9	latin1
+u2: VARCHAR(20) CHARACTER SET ucs2 as string-echo
+SELECT HEX(u2('é€'));
+HEX(u2('é€'))
+00E920AC
+dec65: DECIMAL(65,30) as string-echo
+SELECT dec65(-12345678901234567890123456789012345.123456789012345678901234567890);
+dec65(-12345678901234567890123456789012345.123456789012345678901234567890)
+-12345678901234567890123456789012345.123456789012345678901234567890
+dec65: DECIMAL(65,30) as string-opt
+SELECT dec65(NULL);
+dec65(NULL)
+NULL
+da: DATE as string-echo
+SELECT da('2024-02-29');
+da('2024-02-29')
+2024-02-29
+dt: DATETIME(6) as string-echo
+SELECT dt('2026-12-24 23:59:59.123456');
+dt('2026-12-24 23:59:59.123456')
+2026-12-24 23:59:59.123456
+ts: TIMESTAMP as string-opt
+SELECT ts('2026-12-24 23:59:59'), ts(NULL);
+ts('2026-12-24 23:59:59')	ts(NULL)
+2026-12-24 23:59:59	NULL
+ti: TIME(6) as string-echo
+SELECT ti('-12:34:56.654321');
+ti('-12:34:56.654321')
+-12:34:56.654321
+js: JSON as string-echo
+SELECT js('{"a": [1, "é"]}');
+js('{"a": [1, "é"]}')
+{"a": [1, "é"]}
+en: ENUM('a','b') as string-echo
+SELECT en('b');
+en('b')
+b
+se: SET('a','b','c') as string-echo
+SELECT se('a,c'), HEX(se(''));
+se('a,c')	HEX(se(''))
+a,c	
+uu: UUID as string-echo
+SELECT uu('123e4567-e89b-12d3-a456-426655440000');
+uu('123e4567-e89b-12d3-a456-426655440000')
+123e4567-e89b-12d3-a456-426655440000
+i6: INET6 as string-echo
+SELECT i6('2001:db8::1');
+i6('2001:db8::1')
+2001:db8::1
+#
+# Bytes
+#
+bl: LONGBLOB as bytes-echo
+SELECT HEX(bl(X'00FF80C3')), HEX(bl('')), CHARSET(bl('a'));
+HEX(bl(X'00FF80C3'))	HEX(bl(''))	CHARSET(bl('a'))
+00FF80C3		binary
+bl: LONGBLOB as bytes-opt
+SELECT HEX(bl(X'00FF')), HEX(bl('')), bl(NULL);
+HEX(bl(X'00FF'))	HEX(bl(''))	bl(NULL)
+00FF		NULL
+vb: VARBINARY(20) as bytes-echo
+SELECT HEX(vb(X'00FF'));
+HEX(vb(X'00FF'))
+00FF
+bi: BINARY(3) as bytes-echo
+SELECT HEX(bi('a'));
+HEX(bi('a'))
+610000
+ve: VECTOR(3) as bytes-echo
+SELECT VEC_ToText(ve(VEC_FromText('[1,2.5,-3]')));
+VEC_ToText(ve(VEC_FromText('[1,2.5,-3]')))
+[1,2.5,-3]
+po: POINT as bytes-echo
+SELECT ST_AsText(po(POINT(1, 2.5)));
+ST_AsText(po(POINT(1, 2.5)))
+POINT(1 2.5)
+# Text is no bytes, and bytes no text
+nofit: TEXT as bytes-echo
+SELECT nofit('a');
+ERROR HY000: Wasm: bytes-echo: parameter a is text, and list<u8> in the component
+nofit: BLOB as string-echo
+SELECT nofit('a');
+ERROR HY000: Wasm: string-echo: parameter a is blob, and string in the component
+#
+# Text which is not valid UTF-8 would end the fence process
+#
+CREATE FUNCTION cnt() RETURNS INT NO SQL
+LANGUAGE Wasm USING (geo) EXTERNAL NAME 'count';
+SELECT cnt();
+cnt()
+1
+CREATE TABLE t (u3 TEXT CHARACTER SET utf8mb3);
+INSERT INTO t VALUES (_utf8mb3 X'EDA080');
+SELECT HEX(u3) FROM t;
+HEX(u3)
+EDA080
+t3: TEXT CHARACTER SET utf8mb3 as string-echo
+SELECT t3(u3) FROM t;
+ERROR HY000: Wasm: parameter a is not valid UTF-8
+t3: TEXT CHARACTER SET utf8mb3 as string-opt
+SELECT t3(u3) FROM t;
+ERROR HY000: Wasm: parameter a is not valid UTF-8
+# Half of a surrogate pair in ucs2 is no character either
+SELECT HEX(u2(_ucs2 X'D8000041'));
+HEX(u2(_ucs2 X'D8000041'))
+003F0041
+# The same process
+SELECT cnt();
+cnt()
+2
+DROP TABLE t;
+#
+# Large values: 2.5 MB of bytes at most, each way
+#
+SELECT LENGTH(bl(REPEAT('x', 2621440)));
+LENGTH(bl(REPEAT('x', 2621440)))
+2621440
+SELECT LENGTH(bl(REPEAT('x', 2621441)));
+ERROR HY000: Wasm: parameter a has 2621441 bytes, and a binary value can have 2621440 at most
+CREATE FUNCTION bytes_of(n INT) RETURNS LONGBLOB NO SQL
+LANGUAGE Wasm USING (types) EXTERNAL NAME 'bytes-of';
+SELECT LENGTH(bytes_of(2621440));
+LENGTH(bytes_of(2621440))
+2621440
+SELECT LENGTH(bytes_of(4194304));
+ERROR HY000: Wasm: too much data is being copied between the host and the guest: fuel allocated for hostcalls has been exhausted
+SELECT LENGTH(bytes_of(10));
+LENGTH(bytes_of(10))
+10
+lt: LONGTEXT as string-echo
+SELECT LENGTH(lt(REPEAT('x', 10000000)));
+LENGTH(lt(REPEAT('x', 10000000)))
+10000000
+SELECT cnt();
+cnt()
+3
