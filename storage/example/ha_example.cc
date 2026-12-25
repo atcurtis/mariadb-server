@@ -1047,6 +1047,11 @@ static MYSQL_THDVAR_INT(
   deprecated_var, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_DEPRECATED, "-1..1",
   NULL, NULL, 0, -1, 1, 0);
 
+static MYSQL_THDVAR_STR(
+  str_thdvar, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_READONLY,
+  "A string which belongs to the plugin, without PLUGIN_VAR_MEMALLOC",
+  NULL, NULL, "a string");
+
 static struct st_mysql_sys_var* example_system_variables[]= {
   MYSQL_SYSVAR(enum_var),
   MYSQL_SYSVAR(ulong_var),
@@ -1055,6 +1060,7 @@ static struct st_mysql_sys_var* example_system_variables[]= {
   MYSQL_SYSVAR(double_thdvar),
   MYSQL_SYSVAR(deprecated_var),
   MYSQL_SYSVAR(varopt_default),
+  MYSQL_SYSVAR(str_thdvar),
   NULL
 };
 
