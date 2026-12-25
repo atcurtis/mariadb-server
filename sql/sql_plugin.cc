@@ -4549,9 +4549,14 @@ static int test_plugin_options(MEM_ROOT *tmp_root, struct st_plugin_int *tmp,
         if ((((*opt)->flags & (PLUGIN_VAR_TYPEMASK | PLUGIN_VAR_NOCMDOPT |
                                PLUGIN_VAR_MEMALLOC)) == PLUGIN_VAR_STR))
         {
-          sysvar_str_t* str= (sysvar_str_t *)*opt;
-          if (*str->value)
-            *str->value= strdup_root(mem_root, *str->value);
+          char **value;
+          if ((*opt)->flags & PLUGIN_VAR_THDLOCAL)
+            value= (char**) (global_system_variables.dynamic_variables_ptr +
+                             ((thdvar_str_t *) *opt)->offset);
+          else
+            value= ((sysvar_str_t *) *opt)->value;
+          if (*value)
+            *value= strdup_root(mem_root, *value);
         }
       }
       /* same issue with config file names */

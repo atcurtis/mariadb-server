@@ -1,0 +1,18 @@
+--source include/not_embedded.inc
+--source include/have_example_plugin.inc
+
+--echo #
+--echo # INSTALL of a plugin with a session variable of type string which has no
+--echo # PLUGIN_VAR_MEMALLOC: the server took it for a global one, and crashed
+--echo #
+INSTALL PLUGIN example SONAME 'ha_example';
+SELECT @@GLOBAL.example_str_thdvar, @@SESSION.example_str_thdvar;
+--error ER_INCORRECT_GLOBAL_LOCAL_VAR
+SET example_str_thdvar= 'another';
+connect (con1,localhost,root,,);
+SELECT @@example_str_thdvar;
+disconnect con1;
+connection default;
+--disable_warnings
+UNINSTALL PLUGIN example;
+--enable_warnings
