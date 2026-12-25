@@ -1,0 +1,139 @@
+#
+# What a component in Wasm may do: WASI without files, environment or
+# network, the memory limit, and KILL
+#
+--source include/have_psmwasm_plugin.inc
+--source include/count_sessions.inc
+# A loop is only ended with its fence process
+call mtr.add_suppression("The fence process [0-9]+ of Wasm did not end");
+--disable_query_log
+--source suite/psm/include/wasm_sys.inc
+CREATE FUNCTION rnd() RETURNS BOOLEAN NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'rnd';
+CREATE FUNCTION given() RETURNS INT NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'given';
+CREATE FUNCTION say() RETURNS INT NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'say';
+CREATE PROCEDURE quit(bad BOOLEAN) NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'quit';
+CREATE FUNCTION cnt() RETURNS INT NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'count';
+CREATE FUNCTION grow(n INT) RETURNS INT NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'grow';
+CREATE PROCEDURE spin() NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'spin';
+--enable_query_log
+
+--echo #
+--echo # WASI: random numbers, but no variables, arguments or directories
+--echo #
+SELECT rnd(), given();
+
+--echo # stderr goes to the error log, a line for each line
+SELECT say();
+SELECT say();
+let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err;
+let SEARCH_PATTERN= Wasm: hello from "wasm"\n;
+--source include/search_pattern_in_file.inc
+let SEARCH_PATTERN= Wasm: second %s line\n;
+--source include/search_pattern_in_file.inc
+let SEARCH_PATTERN= Wasm: half\n;
+--source include/search_pattern_in_file.inc
+
+--echo # Its exit ends the instance, not the process
+SELECT cnt();
+SELECT cnt();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL quit(0);
+SELECT cnt();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL quit(1);
+SELECT cnt();
+
+--echo #
+--echo # Memory: 64 MB, unless the variable says otherwise
+--echo #
+SELECT @@wasm_memory_limit;
+SELECT grow(1023), grow(1), grow(0);
+--connect (con1,localhost,root,,)
+SET wasm_memory_limit= 1048576;
+SELECT grow(16), grow(15), grow(0);
+CREATE LIBRARY big LANGUAGE Wasm AS $$(component
+  (core module $m (memory 32) (func (export "f") (result i32) (i32.const 5)))
+  (core instance $i (instantiate $m))
+  (func (export "f") (result s32) (canon lift (core func $i "f"))))$$;
+CREATE FUNCTION big() RETURNS INT NO SQL
+  LANGUAGE Wasm USING (big) EXTERNAL NAME 'f';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT big();
+--echo # Nor can many memories, or a table, take more
+let $n= 17;
+let $memories= ;
+while ($n)
+{
+  let $memories= $memories (memory 1);
+  dec $n;
+}
+--disable_query_log
+eval CREATE LIBRARY memories LANGUAGE Wasm AS '(component
+  (core module $memories (func (export "f") (result i32) (i32.const 5)))
+  (core instance (instantiate 0)) (alias core export 0 "f" (core func))
+  (func (export "f") (result s32) (canon lift (core func 0))))';
+CREATE LIBRARY elements LANGUAGE Wasm AS '(component
+  (core module (table 2000000 funcref)
+    (func (export "f") (result i32) (i32.const 5)))
+  (core instance (instantiate 0)) (alias core export 0 "f" (core func))
+  (func (export "f") (result s32) (canon lift (core func 0))))';
+CREATE FUNCTION memories() RETURNS INT NO SQL LANGUAGE Wasm USING (memories) EXTERNAL NAME 'f';
+CREATE FUNCTION elements() RETURNS INT NO SQL LANGUAGE Wasm USING (elements) EXTERNAL NAME 'f';
+--enable_query_log
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT memories();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT elements();
+SET wasm_memory_limit= 0;
+SELECT big();
+--disconnect con1
+--connection default
+
+--echo #
+--echo # KILL and max_statement_time end a loop, and the session goes on
+--echo #
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 1;
+let LOG= $MYSQLTEST_VARDIR/log/mysqld.1.err;
+let KILLED_FILE= $MYSQLTEST_VARDIR/tmp/wasm_killed;
+--perl
+open(my $log, '<', $ENV{LOG}) or die;
+open(my $to, '>', $ENV{KILLED_FILE}) or die;
+print $to scalar(grep(/of Wasm did not end/, <$log>));
+EOF
+SET max_statement_time= 0.5;
+--error ER_STATEMENT_TIMEOUT
+CALL spin();
+SET max_statement_time= DEFAULT;
+SELECT cnt();
+let $id= `SELECT CONNECTION_ID()`;
+--send CALL spin()
+--connect (con2,localhost,root,,)
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO = 'CALL spin()';
+--source include/wait_condition.inc
+--disable_query_log
+eval KILL QUERY $id;
+--enable_query_log
+--disconnect con2
+--connection default
+--error ER_QUERY_INTERRUPTED
+--reap
+SELECT cnt();
+--echo # Their processes are killed, here and not at the server's shutdown
+--perl
+open(my $from, '<', $ENV{KILLED_FILE}) or die;
+my ($before, $now)= (<$from>, 0);
+for (1..150) {
+  open(my $log, '<', $ENV{LOG}) or die;
+  $now= grep(/of Wasm did not end/, <$log>) - $before;
+  last if $now >= 2;
+  select(undef, undef, undef, 0.1);
+}
+print "$now killed\n";
+EOF
+--remove_file $KILLED_FILE
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+
+--source suite/psm/include/wasm_cleanup.inc
+--source include/wait_until_count_sessions.inc

@@ -396,6 +396,52 @@ wasm_export(const wasmtime_component_type_t *type, const char *name,
 }
 
 
+/* Whether export nth is a function, with its name; -1 if there is none */
+static int function_nth(const wasmtime_component_type_t *type, size_t nth,
+                        const char **name, size_t *length)
+{
+  wasmtime_component_item_t item;
+  int is_function;
+#ifdef WASMTIME_EXTERN_ITEMS
+  wasmtime_component_extern_t *export;
+  if (!wasmtime_component_type_export_nth(type, wasm_engine, nth, name,
+                                          length, &export))
+    return -1;
+  wasmtime_component_extern_type(export, &item);
+  wasmtime_component_extern_delete(export);
+#else
+  if (!wasmtime_component_type_export_nth(type, wasm_engine, nth, name,
+                                          length, &item))
+    return -1;
+#endif
+  is_function= item.kind == WASMTIME_COMPONENT_ITEM_COMPONENT_FUNC;
+  wasmtime_component_item_delete(&item);
+  return is_function;
+}
+
+
+char *wasm_only_function(const wasmtime_component_type_t *type)
+{
+  char *found= NULL;
+  const char *name;
+  size_t i, length;
+  int is_function, count= 0;
+
+  for (i= 0; (is_function= function_nth(type, i, &name, &length)) >= 0; i++)
+    if (is_function && !count++ && !(found= strndup(name, length)))
+    {
+      wasm_report("out of memory");
+      return NULL;
+    }
+  if (count == 1)
+    return found;
+  free(found);
+  wasm_report("the component exports %d functions, and the code of a routine "
+              "must export one", count);
+  return NULL;
+}
+
+
 int wasm_bind(const wasmtime_component_func_type_t *type, const char *name,
               const struct st_mysql_psm_param *params, int param_count,
               struct wasm_signature *to)

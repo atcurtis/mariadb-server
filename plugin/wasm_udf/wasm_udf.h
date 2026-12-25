@@ -104,6 +104,11 @@ struct wasm_signature
 wasmtime_component_func_type_t *
 wasm_export(const wasmtime_component_type_t *type, const char *name,
             size_t name_length, int *other);
+/*
+  The name of the only function a component exports, for the caller to
+  free(); NULL after an error, which is also for none and more than one
+*/
+char *wasm_only_function(const wasmtime_component_type_t *type);
 /* Non-zero after an error, which names the export and what doesn't fit */
 int wasm_bind(const wasmtime_component_func_type_t *type, const char *name,
               const struct st_mysql_psm_param *params, int param_count,

@@ -1,0 +1,101 @@
+#
+# Code in Wasm after AS: a component in the text format with one function
+#
+--source include/have_psmwasm_plugin.inc
+--source include/have_sequence.inc
+
+CREATE FUNCTION twice(a INT) RETURNS INT NO SQL LANGUAGE Wasm AS $$(component
+  (core module $m (func (export "f") (param i32) (result i32)
+    (i32.mul (local.get 0) (i32.const 2))))
+  (core instance $i (instantiate $m))
+  (func (export "twice") (param "a" s32) (result s32)
+    (canon lift (core func $i "f"))))$$;
+SELECT twice(21);
+SELECT SUM(twice(seq)) FROM seq_1_to_1000;
+
+--echo # The code is checked at CREATE, and not run
+--replace_regex /Wasm: .*/Wasm: MESSAGE/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm AS $$(component ($$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm AS $$(component)$$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm AS $$(component
+  (core module $m (func (export "f") (result i32) (i32.const 1)))
+  (core instance $i (instantiate $m))
+  (func (export "a") (result s32) (canon lift (core func $i "f")))
+  (func (export "b") (result s32) (canon lift (core func $i "f"))))$$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION bad() RETURNS TEXT NO SQL LANGUAGE Wasm AS $$(component
+  (core module $m (func (export "f") (result i32) (i32.const 1)))
+  (core instance $i (instantiate $m))
+  (func (export "a") (result s32) (canon lift (core func $i "f"))))$$;
+CREATE PROCEDURE starts() NO SQL LANGUAGE Wasm AS $$(component
+  (core module $m (func $s unreachable) (start $s) (func (export "f")))
+  (core instance $i (instantiate $m))
+  (func (export "a") (canon lift (core func $i "f"))))$$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CALL starts();
+--echo # A library has nothing to give it
+CREATE LIBRARY lib LANGUAGE Wasm AS $$(component)$$;
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE FUNCTION bad() RETURNS INT NO SQL LANGUAGE Wasm USING (lib)
+  AS $$(component)$$;
+
+--echo # Its instance lasts for the session, from one statement to the next
+# mysqltest would take names with a $ for its own
+let $counter= (component
+  (core module (global (mut i32) (i32.const 0))
+    (func (export "f") (result i32)
+      (global.set 0 (i32.add (global.get 0) (i32.const 1)))
+      (global.get 0)))
+  (core instance (instantiate 0))
+  (alias core export 0 "f" (core func))
+  (func (export "n") (result s32) (canon lift (core func 0))));
+eval CREATE FUNCTION counter() RETURNS INT NO SQL LANGUAGE Wasm AS '$counter';
+SELECT counter();
+--disable_query_log
+--disable_result_log
+let $n= 100;
+while ($n)
+{
+  SELECT counter();
+  dec $n;
+}
+--enable_result_log
+--enable_query_log
+SELECT counter();
+--connect (con1,localhost,root,,)
+SELECT counter();
+--disconnect con1
+--connection default
+--echo # Another routine with the same code has data of its own
+eval CREATE FUNCTION counter2() RETURNS INT NO SQL LANGUAGE Wasm AS '$counter';
+SELECT counter2(), counter();
+
+--echo # More code than a session keeps compiled, in one statement and the next
+--disable_query_log
+let $n= 10;
+let $all= 0;
+while ($n)
+{
+  eval CREATE FUNCTION c$n() RETURNS INT NO SQL LANGUAGE Wasm AS '(component
+    (core module (func (export "f") (result i32) (i32.const $n)))
+    (core instance (instantiate 0)) (alias core export 0 "f" (core func))
+    (func (export "n") (result s32) (canon lift (core func 0))))';
+  let $all= $all + c$n();
+  dec $n;
+}
+eval SELECT $all AS total FROM seq_1_to_3;
+eval SELECT $all AS total;
+--enable_query_log
+
+--echo # A block
+DELIMITER |;
+BEGIN NOT ATOMIC LANGUAGE Wasm AS $$(component
+  (core module $m (func (export "f")))
+  (core instance $i (instantiate $m))
+  (func (export "a") (canon lift (core func $i "f"))))$$ END|
+DELIMITER ;|
+
+--source suite/psm/include/wasm_cleanup.inc

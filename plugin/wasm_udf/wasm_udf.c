@@ -32,21 +32,50 @@
 
 wasm_engine_t *wasm_engine;
 
+/* The components of code after AS a session keeps */
+#define WASM_KEEP_CODE 8
+/* A line of the error log is no longer than a message can be */
+#define WASM_LOG_LINE 480
 /*
-  A component which a session uses, and the instance which has its data. Both
-  stay from one statement to the next. The handles of a statement can use one
-  which the session has replaced meanwhile.
+  wasm_memory_limit is for each memory and Wasmtime has no limit for all
+  of them, nor for tables in bytes: a component gets this many
+*/
+#define WASM_MAX_MEMORIES 16
+#define WASM_MAX_TABLE 1000000
+
+/* What a component wrote to its stdout or stderr, up to the end of a line */
+struct wasm_output
+{
+  char line[WASM_LOG_LINE];
+  size_t length;
+};
+
+/* A component with its data, which one or more routines call */
+struct wasm_instance
+{
+  struct wasm_instance *next;
+  char *routine;                /* "" for a library's: all have the same */
+  struct wasm_output out, err;
+  wasmtime_store_t *store;      /* NULL until the next call makes it */
+  wasmtime_component_instance_t instance;
+};
+
+/*
+  A component which a session uses, of a library or of code after AS. It
+  stays with its instances from one statement to the next. The handles of a
+  statement can use one which the session has replaced meanwhile.
 */
 struct wasm_library
 {
   struct wasm_library *next;
-  char *path;                   /* its file in the cache */
+  char *path;                   /* its file in the cache, NULL for code */
   struct stat file;             /* as it was when it was opened */
+  char *code;                   /* the code after AS, else NULL */
+  size_t code_length;
   int refs;                     /* the handles which use it */
   my_bool forgotten;            /* not in the session's list any more */
   wasmtime_component_t *component;
-  wasmtime_store_t *store;      /* of the instance, NULL if there is none */
-  wasmtime_component_instance_t instance;
+  struct wasm_instance *instances;
 };
 
 struct wasm_session
@@ -54,7 +83,7 @@ struct wasm_session
   struct wasm_library *libraries;
 };
 
-/* The handle of find() */
+/* The handle of find() and compile() */
 struct wasm_routine
 {
   struct wasm_library *library;
@@ -65,8 +94,14 @@ struct wasm_routine
 
 static MYSQL_THDVAR_OPAQUE(session, struct wasm_session);
 
+static MYSQL_THDVAR_ULONGLONG(memory_limit, PLUGIN_VAR_RQCMDARG,
+  "The most memory, in bytes, a WebAssembly memory of a component may have, "
+  "0 for no limit. It is for instances made after it is set",
+  NULL, NULL, 64ULL << 20, 0, ULONGLONG_MAX, 1);
+
 static struct st_mysql_sys_var *wasm_variables[]=
 {
+  MYSQL_SYSVAR(memory_limit),
   MYSQL_SYSVAR(session),
   NULL
 };
@@ -146,50 +181,125 @@ static wasmtime_component_linker_t *the_linker(void)
 }
 
 
-static void drop_instance(struct wasm_library *library)
+/* A line for the error log, without what could look like another one */
+static void log_line(struct wasm_output *output)
 {
-  if (library->store)
-    wasmtime_store_delete(library->store);
-  library->store= NULL;
+  size_t i;
+  for (i= 0; i < output->length; i++)
+    if ((uchar) output->line[i] < ' ' && output->line[i] != '\t')
+      output->line[i]= '?';
+  if (output->length)
+    my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND, "Wasm: %.*s",
+                    MYF(ME_ERROR_LOG_ONLY | ME_NOTE), (int) output->length,
+                    output->line);
+  output->length= 0;
 }
 
 
-/* An instance for the next call; non-zero after an error */
-static int make_instance(struct wasm_library *library)
+/* Wasmtime calls it, in the thread which calls the component */
+static ptrdiff_t write_output(void *arg, const unsigned char *bytes,
+                              size_t length)
 {
+  struct wasm_output *output= (struct wasm_output *) arg;
+  size_t i;
+  for (i= 0; i < length; i++)
+  {
+    if (bytes[i] == '\n' || output->length == sizeof(output->line))
+      log_line(output);
+    if (bytes[i] != '\n')
+      output->line[output->length++]= (char) bytes[i];
+  }
+  return (ptrdiff_t) length;
+}
+
+
+static void drop_instance(struct wasm_instance *instance)
+{
+  if (instance->store)
+    wasmtime_store_delete(instance->store);
+  instance->store= NULL;
+}
+
+
+/*
+  The instance for a call of routine; NULL after an error. A library has one
+  for all its routines. Code after AS has one for each routine, as two
+  routines can have the same code and different definers.
+*/
+static struct wasm_instance *open_instance(MYSQL_THD thd,
+                                           struct wasm_library *library,
+                                           const char *routine)
+{
+  struct wasm_instance *instance;
   wasmtime_component_linker_t *linker;
   wasmtime_context_t *context;
+  wasi_config_t *wasi;
+  ulonglong limit;
 
-  if (library->store)
-    return 0;
+  if (!library->code)
+    routine= "";
+  for (instance= library->instances; instance; instance= instance->next)
+    if (!strcmp(instance->routine, routine))
+      break;
+  if (!instance)
+  {
+    if (!(instance= calloc(1, sizeof(*instance))) ||
+        !(instance->routine= strdup(routine)))
+    {
+      free(instance);
+      wasm_report("out of memory");
+      return NULL;
+    }
+    instance->next= library->instances;
+    library->instances= instance;
+  }
+  if (instance->store)
+    return instance;
   if (!(linker= the_linker()))
-    return 1;
-  library->store= wasmtime_store_new(wasm_engine, NULL, NULL);
-  context= wasmtime_store_context(library->store);
-  if (wasm_failed(wasmtime_context_set_wasi(context, wasi_config_new()),
-                  "WASI") ||
+    return NULL;
+
+  instance->store= wasmtime_store_new(wasm_engine, NULL, NULL);
+  limit= THDVAR(thd, memory_limit);
+  wasmtime_store_limiter(instance->store,
+                         limit && limit <= LONGLONG_MAX ? (int64_t) limit : -1,
+                         WASM_MAX_TABLE, -1, -1, WASM_MAX_MEMORIES);
+  /* No directories, variables, arguments or network: only what it writes */
+  wasi= wasi_config_new();
+  wasi_config_set_stdout_custom(wasi, write_output, &instance->out, NULL);
+  wasi_config_set_stderr_custom(wasi, write_output, &instance->err, NULL);
+  context= wasmtime_store_context(instance->store);
+  if (wasm_failed(wasmtime_context_set_wasi(context, wasi), "WASI") ||
       wasm_failed(wasmtime_component_linker_instantiate(linker, context,
                                                         library->component,
-                                                        &library->instance),
+                                                        &instance->instance),
                   "start"))
   {
-    drop_instance(library);
-    return 1;
+    drop_instance(instance);
+    return NULL;
   }
-  return 0;
+  return instance;
 }
 
 
 static void free_library(struct wasm_library *library)
 {
-  drop_instance(library);
-  wasmtime_component_delete(library->component);
+  struct wasm_instance *instance;
+  while ((instance= library->instances))
+  {
+    library->instances= instance->next;
+    drop_instance(instance);
+    free(instance->routine);
+    free(instance);
+  }
+  if (library->component)
+    wasmtime_component_delete(library->component);
   free(library->path);
+  free(library->code);
   free(library);
 }
 
 
-/* Not the session's current one of its path any more; the handles go on */
+/* Not in the session's list any more; the handles go on */
 static void forget_library(struct wasm_session *session,
                            struct wasm_library *library)
 {
@@ -246,7 +356,7 @@ static struct wasm_library *open_library(MYSQL_THD thd,
   if (!session || wasm_library_path(use, path))
     return NULL;
   for (library= session->libraries; library; library= library->next)
-    if (!strcmp(library->path, path))
+    if (library->path && !strcmp(library->path, path))
     {
       if (!stat(path, &file) && same_file(&file, &library->file))
         return library;
@@ -263,10 +373,59 @@ static struct wasm_library *open_library(MYSQL_THD thd,
   if (!(library->component= wasm_library_open(thd, use, path,
                                               &library->file)))
   {
-    free(library->path);
-    free(library);
+    free_library(library);
     return NULL;
   }
+  library->next= session->libraries;
+  session->libraries= library;
+  return library;
+}
+
+
+/*
+  The component of code after AS. The session keeps the last WASM_KEEP_CODE
+  of them, the latest first, so that not each statement compiles its own.
+*/
+static struct wasm_library *open_code(MYSQL_THD thd, const char *code,
+                                      size_t length)
+{
+  struct wasm_session *session= session_of(thd);
+  struct wasm_library **at, *library, *last= NULL;
+  int count= 0;
+
+  if (!session)
+    return NULL;
+  for (at= &session->libraries; (library= *at); at= &library->next)
+  {
+    if (!library->code)
+      continue;
+    if (library->code_length == length &&
+        !memcmp(library->code, code, length))
+    {
+      *at= library->next;
+      library->next= session->libraries;
+      session->libraries= library;
+      return library;
+    }
+    last= library;
+    count++;
+  }
+  if (!(library= calloc(1, sizeof(*library))) ||
+      !(library->code= malloc(length + 1)))
+  {
+    free(library);
+    wasm_report("out of memory");
+    return NULL;
+  }
+  memcpy(library->code, code, length);
+  library->code_length= length;
+  if (!(library->component= wasm_compile_text(code, length)))
+  {
+    free_library(library);
+    return NULL;
+  }
+  if (count >= WASM_KEEP_CODE)
+    forget_library(session, last);
   library->next= session->libraries;
   session->libraries= library;
   return library;
@@ -367,21 +526,22 @@ static int wasm_release(MYSQL_THD thd __attribute__((unused)),
 }
 
 
-static int wasm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
-                     const char *name, size_t name_length,
-                     const struct st_mysql_psm_param *params, int param_count,
-                     const struct st_mysql_psm_using *libs, int lib_count)
+/*
+  The handle for a function of a component. It takes the reference to
+  library and frees type, also after an error.
+*/
+static int make_routine(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
+                        struct wasm_library *library,
+                        wasmtime_component_func_type_t *type,
+                        const char *export, size_t length,
+                        const struct st_mysql_psm_param *params,
+                        int param_count)
 {
   struct wasm_routine *routine;
-  struct wasm_library *library;
-  wasmtime_component_func_type_t *type;
-  const char *export;
   int failed;
 
-  if (!(library= find_export(thd, name, name_length, libs, lib_count, &type)))
-    return 1;
   if (!(routine= calloc(1, sizeof(*routine))) ||
-      !(routine->name= strndup(name, name_length)))
+      !(routine->name= strndup(export, length)))
   {
     wasmtime_component_func_type_delete(type);
     release_library(library);
@@ -389,15 +549,14 @@ static int wasm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
     return wasm_report("out of memory");
   }
   routine->library= library;
-  export= strrchr(routine->name, '.');
-  export= export ? export + 1 : routine->name;
-  failed= wasm_bind(type, export, params, param_count, &routine->signature);
+  failed= wasm_bind(type, routine->name, params, param_count,
+                    &routine->signature);
   wasmtime_component_func_type_delete(type);
   if (!failed &&
       !(routine->export=
         wasmtime_component_get_export_index(library->component, NULL, export,
-                                            strlen(export))))
-    failed= wasm_report("no function %s", export);
+                                            length)))
+    failed= wasm_report("no function %s", routine->name);
   if (failed)
     wasm_release(thd, (MYSQL_PSM_ROUTINE) routine);
   else
@@ -406,30 +565,95 @@ static int wasm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
 }
 
 
+static int wasm_find(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
+                     const char *name, size_t name_length,
+                     const struct st_mysql_psm_param *params, int param_count,
+                     const struct st_mysql_psm_using *libs, int lib_count)
+{
+  struct wasm_library *library;
+  wasmtime_component_func_type_t *type;
+  size_t start= name_length;
+
+  if (!(library= find_export(thd, name, name_length, libs, lib_count, &type)))
+    return 1;
+  while (start && name[start - 1] != '.')
+    start--;
+  return make_routine(thd, handle, library, type, name + start,
+                      name_length - start, params, param_count);
+}
+
+
+static int wasm_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *handle,
+                        const char *body, size_t body_length,
+                        const struct st_mysql_psm_param *params,
+                        int param_count,
+                        const struct st_mysql_psm_using *libs
+                          __attribute__((unused)),
+                        int lib_count)
+{
+  struct wasm_library *library;
+  wasmtime_component_type_t *component;
+  wasmtime_component_func_type_t *type= NULL;
+  char *export;
+  int failed= 1, other;
+
+  if (lib_count)
+    return wasm_report("the code of a routine can not use a library: there "
+                       "is USING only with EXTERNAL NAME");
+  if (!(library= open_code(thd, body, body_length)))
+    return 1;
+  component= wasmtime_component_type(library->component);
+  if ((export= wasm_only_function(component)))
+    type= wasm_export(component, export, strlen(export), &other);
+  wasmtime_component_type_delete(component);
+  if (type)
+  {
+    library->refs++;
+    failed= make_routine(thd, handle, library, type, export, strlen(export),
+                         params, param_count);
+  }
+  free(export);
+  return failed;
+}
+
+
 /* Calls it; result is to be deleted if this returns 0 */
-static int call(struct wasm_routine *routine,
+static int call(struct wasm_routine *routine, MYSQL_PSM_CONTEXT context,
                 const wasmtime_component_val_t *args,
                 wasmtime_component_val_t *result)
 {
-  struct wasm_library *library= routine->library;
-  wasmtime_context_t *context;
+  struct wasm_instance *instance= open_instance(context->thd,
+                                                routine->library,
+                                                context->routine_name);
+  wasmtime_context_t *store;
   wasmtime_component_func_t func;
+  wasmtime_error_t *error;
+  int status;
 
-  if (make_instance(library))
+  if (!instance)
     return 1;
-  context= wasmtime_store_context(library->store);
-  if (!wasmtime_component_instance_get_func(&library->instance, context,
+  store= wasmtime_store_context(instance->store);
+  if (!wasmtime_component_instance_get_func(&instance->instance, store,
                                             routine->export, &func))
     return wasm_report("no function %s", routine->name);
-  if (wasm_failed(wasmtime_component_func_call(&func, context, args,
-                    (size_t) routine->signature.arg_count, result,
-                    routine->signature.returns ? 1 : 0), "trap"))
+  error= wasmtime_component_func_call(&func, store, args,
+                                      (size_t) routine->signature.arg_count,
+                                      result,
+                                      routine->signature.returns ? 1 : 0);
+  /* A last line without an end is of this call, whatever comes next */
+  log_line(&instance->out);
+  log_line(&instance->err);
+  if (!error)
+    return 0;
+  /* It refuses every other call from now on */
+  drop_instance(instance);
+  if (wasmtime_error_exit_status(error, &status))
   {
-    /* It refuses every other call from now on */
-    drop_instance(library);
-    return 1;
+    wasmtime_error_delete(error);
+    return wasm_report("%s ended itself, with exit status %d", routine->name,
+                       status);
   }
-  return 0;
+  return wasm_failed(error, "trap");
 }
 
 
@@ -439,7 +663,8 @@ static int wasm_execute(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
   wasmtime_component_val_t *args, result;
   int i, failed;
 
-  if (!context->no_sql)
+  /* A block has no name, and nowhere to say NO SQL */
+  if (!context->no_sql && *context->routine_name)
     return wasm_report("a routine must be declared NO SQL");
   if (!(args= calloc((size_t) routine->signature.arg_count + 1,
                      sizeof(*args))))
@@ -447,7 +672,7 @@ static int wasm_execute(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
   /* Wasmtime frees what a result has before it sets it */
   memset(&result, 0, sizeof(result));
   if (!(failed= wasm_to_args(context, &routine->signature, args)) &&
-      !(failed= call(routine, args, &result)))
+      !(failed= call(routine, context, args, &result)))
   {
     failed= wasm_from_result(context, &routine->signature, &result);
     wasmtime_component_val_delete(&result);
@@ -494,7 +719,7 @@ static struct st_mysql_psmlanguage wasm_descriptor=
   NULL,
   PSM_FLAGS_FENCE_SUPPORTED | PSM_FLAGS_FENCE_REQUIRED,
   wasm_find,
-  NULL,
+  wasm_compile,
   wasm_load_library,
   wasm_release,
   wasm_execute,
