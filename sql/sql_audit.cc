@@ -515,7 +515,7 @@ static void debug_set_condition(mariadb_event_debug *event, uint error_code,
 }
 
 
-/** ENTER, LEAVE and STATEMENT, of the routine being executed */
+/** ENTER, LEAVE, STATEMENT and RETURN, of the routine being executed */
 
 void mysql_audit_debug(THD *thd, uint subclass)
 {

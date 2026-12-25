@@ -26,6 +26,7 @@ ENTER PROCEDURE test.p2 depth=1
 STATEMENT PROCEDURE test.p2 line=3 depth=1
 ENTER FUNCTION test.f1 depth=2
 STATEMENT FUNCTION test.f1 line=2 depth=2
+RETURN FUNCTION test.f1 line=2 depth=2
 LEAVE FUNCTION test.f1 depth=2
 LEAVE PROCEDURE test.p2 depth=1
 STATEMENT PROCEDURE test.p1 line=4 depth=0
@@ -62,12 +63,15 @@ f1(a)
 # events:
 ENTER FUNCTION test.f1 depth=0
 STATEMENT FUNCTION test.f1 line=2 depth=0
+RETURN FUNCTION test.f1 line=2 depth=0
 LEAVE FUNCTION test.f1 depth=0
 ENTER FUNCTION test.f1 depth=0
 STATEMENT FUNCTION test.f1 line=2 depth=0
+RETURN FUNCTION test.f1 line=2 depth=0
 LEAVE FUNCTION test.f1 depth=0
 ENTER FUNCTION test.f1 depth=0
 STATEMENT FUNCTION test.f1 line=2 depth=0
+RETURN FUNCTION test.f1 line=2 depth=0
 LEAVE FUNCTION test.f1 depth=0
 # end
 # A trigger, called by a statement of a procedure. Depths 0, 1
@@ -152,6 +156,7 @@ STATEMENT FUNCTION test.g1 line=6 depth=0
 RAISE FUNCTION test.g1 line=6 depth=0 error 1329 02000 No data - zero rows fetched, selected, or processed
 CONDITION FUNCTION test.g1 handled=1 line=6 depth=0 error 1329 02000 No data - zero rows fetched, selected, or processed
 STATEMENT FUNCTION test.g1 line=4 depth=0
+RETURN FUNCTION test.g1 line=4 depth=0
 LEAVE FUNCTION test.g1 depth=0
 # end
 # An error at depth 2 leaves them all; then it starts at 0 again

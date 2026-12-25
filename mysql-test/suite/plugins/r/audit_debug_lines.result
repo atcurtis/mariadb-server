@@ -364,6 +364,7 @@ f1(1)
 ENTER FUNCTION test.f1 depth=0
 STATEMENT FUNCTION test.f1 line=3 depth=0
 STATEMENT FUNCTION test.f1 line=4 depth=0
+RETURN FUNCTION test.f1 line=4 depth=0
 LEAVE FUNCTION test.f1 depth=0
 # end
 CREATE FUNCTION f2() RETURNS INT
@@ -374,6 +375,7 @@ f2()
 # events:
 ENTER FUNCTION test.f2 depth=0
 STATEMENT FUNCTION test.f2 line=2 depth=0
+RETURN FUNCTION test.f2 line=2 depth=0
 LEAVE FUNCTION test.f2 depth=0
 # end
 # A trigger

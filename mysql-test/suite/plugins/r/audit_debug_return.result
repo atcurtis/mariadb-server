@@ -1,0 +1,221 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# When a routine returns, as the audit debug class tells it
+#
+INSTALL SONAME 'audit_debug_test';
+SET audit_debug_test_variables= ON;
+# The value is known, and the function has not ended
+CREATE FUNCTION f1(a INT) RETURNS DECIMAL(6,2)
+BEGIN
+IF a > 0 THEN
+RETURN
+a / 3;
+END IF;
+RETURN NULL;
+END//
+# SELECT f1(1)
+f1(1)
+0.33
+Warnings:
+Note	1265	Data truncated for column 'f1(1)' at row 0
+# events:
+ENTER FUNCTION test.f1 depth=0
+  lines: 3 4 7
+  frame 0 FUNCTION f1 line=0 visible=1 own=1
+    a int(11) '1'
+STATEMENT FUNCTION test.f1 line=3 depth=0
+  frame 0 FUNCTION f1 line=3 visible=1 own=1
+    a int(11) '1'
+STATEMENT FUNCTION test.f1 line=4 depth=0
+  frame 0 FUNCTION f1 line=4 visible=1 own=1
+    a int(11) '1'
+RETURN FUNCTION test.f1 line=4 depth=0
+  returns decimal(6,2) '0.33'
+LEAVE FUNCTION test.f1 depth=0
+  returns decimal(6,2) '0.33'
+# end
+# SELECT f1(0)
+f1(0)
+NULL
+# events:
+ENTER FUNCTION test.f1 depth=0
+  lines: 3 4 7
+  frame 0 FUNCTION f1 line=0 visible=1 own=1
+    a int(11) '0'
+STATEMENT FUNCTION test.f1 line=3 depth=0
+  frame 0 FUNCTION f1 line=3 visible=1 own=1
+    a int(11) '0'
+STATEMENT FUNCTION test.f1 line=7 depth=0
+  frame 0 FUNCTION f1 line=7 visible=1 own=1
+    a int(11) '0'
+RETURN FUNCTION test.f1 line=7 depth=0
+  returns decimal(6,2) NULL
+LEAVE FUNCTION test.f1 depth=0
+  returns decimal(6,2) NULL
+# end
+SET audit_debug_test_variables= OFF//
+# What the expression calls comes before
+CREATE FUNCTION f2() RETURNS INT
+RETURN f1(3) + 1//
+# SELECT f2()
+f2()
+2
+# events:
+ENTER FUNCTION test.f2 depth=0
+STATEMENT FUNCTION test.f2 line=2 depth=0
+ENTER FUNCTION test.f1 depth=1
+STATEMENT FUNCTION test.f1 line=3 depth=1
+STATEMENT FUNCTION test.f1 line=4 depth=1
+RETURN FUNCTION test.f1 line=4 depth=1
+LEAVE FUNCTION test.f1 depth=1
+RETURN FUNCTION test.f2 line=2 depth=0
+LEAVE FUNCTION test.f2 depth=0
+# end
+# In a loop, a block and a handler
+CREATE FUNCTION f3() RETURNS INT
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+RETURN 7;
+LOOP
+SIGNAL SQLSTATE '45000';
+END LOOP;
+END//
+# SELECT f3()
+f3()
+7
+# events:
+ENTER FUNCTION test.f3 depth=0
+STATEMENT FUNCTION test.f3 line=6 depth=0
+RAISE FUNCTION test.f3 line=6 depth=0 error 1644 45000 Unhandled user-defined exception condition
+CONDITION FUNCTION test.f3 handled=1 line=6 depth=0 error 1644 45000 Unhandled user-defined exception condition
+STATEMENT FUNCTION test.f3 line=4 depth=0
+RETURN FUNCTION test.f3 line=4 depth=0
+LEAVE FUNCTION test.f3 depth=0
+# end
+SET audit_debug_test_variables= ON//
+# It fails: no RETURN, and LEAVE has no value
+CREATE FUNCTION f4() RETURNS INT
+RETURN (SELECT 1 UNION SELECT 2)//
+# SELECT f4()
+ERROR 21000: Subquery returns more than 1 row
+# events:
+ENTER FUNCTION test.f4 depth=0
+  lines: 2
+  frame 0 FUNCTION f4 line=0 visible=1 own=1
+STATEMENT FUNCTION test.f4 line=2 depth=0
+  frame 0 FUNCTION f4 line=2 visible=1 own=1
+RAISE FUNCTION test.f4 line=2 depth=0 error 1242 21000 Subquery returns more than 1 row
+CONDITION FUNCTION test.f4 handled=0 line=2 depth=0 error 1242 21000 Subquery returns more than 1 row
+LEAVE FUNCTION test.f4 depth=0
+# end
+# It fails, and a handler returns something else
+CREATE FUNCTION f5() RETURNS INT
+BEGIN
+DECLARE EXIT HANDLER FOR SQLEXCEPTION
+RETURN 8;
+RETURN (SELECT 1 UNION SELECT 2);
+END//
+# SELECT f5()
+f5()
+8
+# events:
+ENTER FUNCTION test.f5 depth=0
+  lines: 4 5
+  frame 0 FUNCTION f5 line=0 visible=1 own=1
+STATEMENT FUNCTION test.f5 line=5 depth=0
+  frame 0 FUNCTION f5 line=5 visible=1 own=1
+RAISE FUNCTION test.f5 line=5 depth=0 error 1242 21000 Subquery returns more than 1 row
+CONDITION FUNCTION test.f5 handled=1 line=5 depth=0 error 1242 21000 Subquery returns more than 1 row
+STATEMENT FUNCTION test.f5 line=4 depth=0
+  frame 0 FUNCTION f5 line=4 visible=1 own=1
+RETURN FUNCTION test.f5 line=4 depth=0
+  returns int(11) '8'
+LEAVE FUNCTION test.f5 depth=0
+  returns int(11) '8'
+# end
+# Another language: only LEAVE has the value
+CREATE FUNCTION e1(a INT) RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo'//
+# SELECT e1(5)
+e1(5)
+5
+# events:
+ENTER FUNCTION test.e1 language=Deep_Thought depth=0
+  lines:
+  frame 0 FUNCTION e1 line=0 visible=1 own=1
+    a int(11) '5'
+LEAVE FUNCTION test.e1 language=Deep_Thought depth=0
+  returns int(11) '5'
+# end
+# A procedure which reaches its end does not return
+CREATE PROCEDURE p1()
+SET @r= 1//
+# CALL p1()
+# events:
+ENTER PROCEDURE test.p1 depth=0
+  lines: 2
+  frame 0 PROCEDURE p1 line=0 visible=1 own=1
+STATEMENT PROCEDURE test.p1 line=2 depth=0
+  frame 0 PROCEDURE p1 line=2 visible=1 own=1
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# One which returns has no value
+SET sql_mode= ORACLE//
+CREATE PROCEDURE p2()
+AS
+BEGIN
+IF 1 = 1 THEN
+RETURN;
+END IF;
+SET @r= 1;
+END//
+# CALL p2()
+# events:
+ENTER PROCEDURE test.p2 depth=0
+  lines: 4 5 7
+  frame 0 PROCEDURE p2 line=0 visible=1 own=1
+STATEMENT PROCEDURE test.p2 line=4 depth=0
+  frame 0 PROCEDURE p2 line=4 visible=1 own=1
+STATEMENT PROCEDURE test.p2 line=5 depth=0
+  frame 0 PROCEDURE p2 line=5 visible=1 own=1
+RETURN PROCEDURE test.p2 line=5 depth=0
+LEAVE PROCEDURE test.p2 depth=0
+# end
+SET sql_mode= DEFAULT//
+# The value is as secret as the variables
+CREATE USER foo@localhost//
+GRANT EXECUTE ON test.* TO foo@localhost//
+connect  foo,localhost,foo,,test;
+SET audit_debug_test_variables= ON//
+# SELECT f1(1)
+f1(1)
+0.33
+Warnings:
+Note	1265	Data truncated for column 'f1(1)' at row 0
+# events:
+ENTER FUNCTION test.f1 depth=0
+  lines:
+  frame 0 FUNCTION f1 line=0 visible=0 own=0
+STATEMENT FUNCTION test.f1 line=3 depth=0
+  frame 0 FUNCTION f1 line=3 visible=0 own=0
+STATEMENT FUNCTION test.f1 line=4 depth=0
+  frame 0 FUNCTION f1 line=4 visible=0 own=0
+RETURN FUNCTION test.f1 line=4 depth=0
+LEAVE FUNCTION test.f1 depth=0
+# end
+disconnect foo;
+connection default;
+DROP USER foo@localhost;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP FUNCTION e1;
+DROP FUNCTION f1;
+DROP FUNCTION f2;
+DROP FUNCTION f3;
+DROP FUNCTION f4;
+DROP FUNCTION f5;
+SET audit_debug_test_variables= DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+UNINSTALL PLUGIN Deep_Thought;

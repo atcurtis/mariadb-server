@@ -143,6 +143,7 @@ STATEMENT PROCEDURE test.pkg.one line=4 depth=0
 STATEMENT PROCEDURE test.pkg.one line=6 depth=0
 ENTER FUNCTION test.pkg.two depth=1
 STATEMENT FUNCTION test.pkg.two line=10 depth=1
+RETURN FUNCTION test.pkg.two line=10 depth=1
 LEAVE FUNCTION test.pkg.two depth=1
 LEAVE PROCEDURE test.pkg.one depth=0
 # end

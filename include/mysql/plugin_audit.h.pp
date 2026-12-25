@@ -824,6 +824,7 @@ struct mariadb_audit_debug_services
                         unsigned int *to, unsigned int size);
   int (*wait)(THD* thd, unsigned int milliseconds);
   int (*wake)(unsigned long thread_id);
+  int (*return_value)(THD* thd, struct mariadb_audit_debug_value *to);
 };
 struct mariadb_event_debug
 {

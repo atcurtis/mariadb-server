@@ -160,6 +160,21 @@ static void print_frames(MYSQL_THD thd)
 }
 
 
+static void print_return_value(MYSQL_THD thd)
+{
+  struct mariadb_audit_debug_value value;
+  if (services->return_value(thd, &value))
+    return;
+  fprintf(trace_file, "  returns %.*s", (int) value.type.length,
+          value.type.str);
+  if (value.is_null)
+    fprintf(trace_file, " NULL\n");
+  else
+    fprintf(trace_file, " '%.*s'\n",
+            (int) value.value.length, value.value.str);
+}
+
+
 static void print_lines(MYSQL_THD thd)
 {
   unsigned int lines[100];
@@ -256,6 +271,15 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
       fprintf(trace_file, "LEAVE");
       print_routine(event);
       fprintf(trace_file, " depth=%u\n", event->depth);
+      if (THDVAR(thd, variables))
+        print_return_value(thd);
+      break;
+    case MARIADB_AUDIT_DEBUG_RETURN:
+      fprintf(trace_file, "RETURN");
+      print_routine(event);
+      fprintf(trace_file, " line=%u depth=%u\n", event->line, event->depth);
+      if (THDVAR(thd, variables))
+        print_return_value(thd);
       break;
     case MARIADB_AUDIT_DEBUG_CONDITION:
       fprintf(trace_file, "CONDITION");

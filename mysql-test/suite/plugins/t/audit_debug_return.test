@@ -1,0 +1,113 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # When a routine returns, as the audit debug class tells it
+--echo #
+INSTALL SONAME 'audit_debug_test';
+SET audit_debug_test_variables= ON;
+
+--delimiter //
+--echo # The value is known, and the function has not ended
+CREATE FUNCTION f1(a INT) RETURNS DECIMAL(6,2)
+BEGIN
+  IF a > 0 THEN
+    RETURN
+      a / 3;
+  END IF;
+  RETURN NULL;
+END//
+let $statement= SELECT f1(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= SELECT f1(0)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+SET audit_debug_test_variables= OFF//
+--echo # What the expression calls comes before
+CREATE FUNCTION f2() RETURNS INT
+  RETURN f1(3) + 1//
+let $statement= SELECT f2()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # In a loop, a block and a handler
+CREATE FUNCTION f3() RETURNS INT
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+    RETURN 7;
+  LOOP
+    SIGNAL SQLSTATE '45000';
+  END LOOP;
+END//
+let $statement= SELECT f3()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+SET audit_debug_test_variables= ON//
+--echo # It fails: no RETURN, and LEAVE has no value
+CREATE FUNCTION f4() RETURNS INT
+  RETURN (SELECT 1 UNION SELECT 2)//
+let $error= ER_SUBQUERY_NO_1_ROW//
+let $statement= SELECT f4()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # It fails, and a handler returns something else
+CREATE FUNCTION f5() RETURNS INT
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    RETURN 8;
+  RETURN (SELECT 1 UNION SELECT 2);
+END//
+let $statement= SELECT f5()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Another language: only LEAVE has the value
+CREATE FUNCTION e1(a INT) RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo'//
+let $statement= SELECT e1(5)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A procedure which reaches its end does not return
+CREATE PROCEDURE p1()
+  SET @r= 1//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # One which returns has no value
+SET sql_mode= ORACLE//
+CREATE PROCEDURE p2()
+AS
+BEGIN
+  IF 1 = 1 THEN
+    RETURN;
+  END IF;
+  SET @r= 1;
+END//
+let $statement= CALL p2()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET sql_mode= DEFAULT//
+
+--echo # The value is as secret as the variables
+CREATE USER foo@localhost//
+GRANT EXECUTE ON test.* TO foo@localhost//
+connect (foo,localhost,foo,,test)//
+SET audit_debug_test_variables= ON//
+let $statement= SELECT f1(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+disconnect foo//
+connection default//
+--delimiter ;
+
+DROP USER foo@localhost;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP FUNCTION e1;
+DROP FUNCTION f1;
+DROP FUNCTION f2;
+DROP FUNCTION f3;
+DROP FUNCTION f4;
+DROP FUNCTION f5;
+SET audit_debug_test_variables= DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';
+UNINSTALL PLUGIN Deep_Thought;

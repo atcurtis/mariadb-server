@@ -169,6 +169,10 @@ struct mysql_event_table
   statements here. line is the line where it starts, in the text that SHOW
   CREATE gives.
 
+  RETURN occurs when a routine has executed a RETURN: its value is known and
+  the routine has not ended yet. There is none for a RETURN which fails, for a
+  procedure which reaches its end, nor for a routine in another language.
+
   RAISE occurs when an error or a warning is raised, in a routine or not.
 
   CONDITION occurs when a statement of a routine has failed, or has a warning
@@ -189,6 +193,7 @@ struct mysql_event_table
 #define MARIADB_AUDIT_DEBUG_VARIABLE  5
 #define MARIADB_AUDIT_DEBUG_LOG       6
 #define MARIADB_AUDIT_DEBUG_RESET     7
+#define MARIADB_AUDIT_DEBUG_RETURN    8
 
 enum mariadb_audit_debug_level
 {
@@ -275,6 +280,11 @@ struct mariadb_audit_debug_services
   int (*wait)(MYSQL_THD thd, unsigned int milliseconds);
   /* Returns 1 if there is no such session */
   int (*wake)(unsigned long thread_id);
+  /*
+    What the function which the event is about returns, at RETURN and at LEAVE.
+    It has no name, and is valid as long as that of variable()
+  */
+  int (*return_value)(MYSQL_THD thd, struct mariadb_audit_debug_value *to);
 };
 
 /* What does not apply to an event is NULL or 0 */

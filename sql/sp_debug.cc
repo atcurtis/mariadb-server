@@ -327,44 +327,75 @@ static int debug_frame(MYSQL_THD thd, unsigned int number,
 }
 
 
+/**
+  Describe a value for the plugin
+
+  @param array  The type, if it is an array
+*/
+
+static bool describe(THD *thd, Field *field,
+                     const Type_handler_composite *array,
+                     struct mariadb_audit_debug_value *to)
+{
+  StringBuffer<MAX_FIELD_WIDTH> type(system_charset_info), buf;
+  if (Debug_value::to_array(field) && array)
+    type.copy(array->name().ptr(), array->name().length(),
+              system_charset_info);
+  else
+    field->sql_type(type);
+  to->children= Debug_value::children(field);
+  to->is_null= field->is_null();
+  to->value.str= NULL;
+  to->value.length= 0;
+  if (copy_text(thd, &to->type, type.ptr(), type.length(), type.charset()))
+    return true;
+  if (to->is_null || !Debug_value::is_scalar(field))
+    return false;
+  String *str= field->val_str(&buf);
+  return !str || copy_text(thd, &to->value, str->ptr(), str->length(),
+                           str->charset());
+}
+
+
 static int debug_variable(MYSQL_THD thd, unsigned int number,
                           const unsigned int *path, unsigned int path_length,
                           struct mariadb_audit_debug_value *to)
 {
   Debug_value value;
   Debug_error_handler errors;
-  StringBuffer<MAX_FIELD_WIDTH> type(system_charset_info), buf;
   const Sp_debug_frame *frame= find_frame(thd, number);
-  int res= 1;
 
   free_root(&thd->debug_event_root, MYF(0));
   if (!frame || !is_source_visible(thd, frame))
     return 1;
 
   thd->push_internal_handler(&errors);
-  if (!value.find(thd, frame, path, path_length))
-  {
-    Field *field= value.field;
-    if (Debug_value::to_array(field) && value.array)
-      type.copy(value.array->name().ptr(), value.array->name().length(),
-                system_charset_info);
-    else
-      field->sql_type(type);
-    to->children= Debug_value::children(field);
-    to->is_null= field->is_null();
-    to->value.str= NULL;
-    to->value.length= 0;
-    res= copy_text(thd, &to->name, value.name.str, value.name.length,
-                   value.element && value.name.str == value.key.ptr() ?
-                   value.key.charset() : system_charset_info) ||
-         copy_text(thd, &to->type, type.ptr(), type.length(), type.charset());
-    if (!res && !to->is_null && Debug_value::is_scalar(field))
-    {
-      String *str= field->val_str(&buf);
-      res= !str || copy_text(thd, &to->value, str->ptr(), str->length(),
-                             str->charset());
-    }
-  }
+  bool res= value.find(thd, frame, path, path_length) ||
+            copy_text(thd, &to->name, value.name.str, value.name.length,
+                      value.element && value.name.str == value.key.ptr() ?
+                      value.key.charset() : system_charset_info) ||
+            describe(thd, value.field, value.array, to);
+  thd->pop_internal_handler();
+  return res;
+}
+
+
+static int debug_return_value(MYSQL_THD thd,
+                              struct mariadb_audit_debug_value *to)
+{
+  Debug_error_handler errors;
+  const Sp_debug_frame *frame= thd->debug_frame;
+
+  free_root(&thd->debug_event_root, MYF(0));
+  /* A RETURN which failed has set something, but that is not returned */
+  if (!frame || !frame->ctx->return_value() || thd->is_error() ||
+      !is_source_visible(thd, frame))
+    return 1;
+
+  to->name.str= NULL;
+  to->name.length= 0;
+  thd->push_internal_handler(&errors);
+  bool res= describe(thd, frame->ctx->return_value(), NULL, to);
   thd->pop_internal_handler();
   return res;
 }
@@ -532,5 +563,5 @@ static int debug_wake(unsigned long thread_id)
 const struct mariadb_audit_debug_services sp_debug_services=
 {
   debug_frame, debug_variable, debug_set_variable, debug_lines, debug_wait,
-  debug_wake
+  debug_wake, debug_return_value
 };

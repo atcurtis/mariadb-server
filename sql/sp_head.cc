@@ -1519,6 +1519,10 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
       err_status= FALSE;
     }
 
+    /* It was a RETURN, and no handler goes on instead */
+    if (ip == UINT_MAX && !err_status && mysql_audit_debug_enabled())
+      mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_RETURN);
+
     /* Reset sp_rcontext::end_partial_result_set flag. */
     ctx->end_partial_result_set= FALSE;
 
