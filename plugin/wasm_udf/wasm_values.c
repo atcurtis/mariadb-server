@@ -23,6 +23,7 @@
 #include <mysqld_error.h>
 #include <my_sys.h>
 #include <m_ctype.h>
+#include <mysql_com.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -339,11 +340,66 @@ static int store_val(MYSQL_PSM_CONTEXT context, const struct wasm_slot *slot,
 }
 
 
+/* The error of a result<..., string>, as SIGNAL SQLSTATE '45000' does it */
+static int store_error(MYSQL_PSM_CONTEXT context,
+                       const wasmtime_component_val_t *error)
+{
+  char *message= strndup(error->of.string.data, error->of.string.size);
+  if (!message)
+    return wasm_report("out of memory");
+  context->cb->set_error(context, ER_SIGNAL_EXCEPTION, "45000", message);
+  free(message);
+  return 1;
+}
+
+
+static int store_table(MYSQL_PSM_CONTEXT context,
+                       const struct wasm_signature *signature,
+                       const wasmtime_component_vallist_t *rows)
+{
+  const struct st_mysql_psmcallbacks *cb= context->cb;
+  size_t row;
+  int i;
+
+  /* The server matches the names to the columns, and ignores the types */
+  for (i= 0; i < signature->result_count; i++)
+    if (cb->row_field(context, signature->results[i].name,
+                      MYSQL_TYPE_LONG_BLOB, 0, 0))
+      return 1;
+  for (row= 0; row < rows->size; row++)
+  {
+    const wasmtime_component_valrecord_t *record= &rows->data[row].of.record;
+    if (cb->row_prepare(context))
+      return 1;
+    for (i= 0; i < signature->result_count; i++)
+      if (store_val(context, signature->results + i, &record->data[i].val))
+        return 1;
+    if (cb->row_send(context))
+      return 1;
+  }
+  return cb->row_send_eof(context);
+}
+
+
 int wasm_from_result(MYSQL_PSM_CONTEXT context,
                      const struct wasm_signature *signature,
                      const wasmtime_component_val_t *result)
 {
-  if (!signature->result_count)
-    return 0;
-  return store_val(context, signature->results, result);
+  int i;
+
+  if (signature->fallible)
+  {
+    if (!result->of.result.is_ok)
+      return store_error(context, result->of.result.val);
+    result= result->of.result.val;
+  }
+  if (signature->table)
+    return store_table(context, signature, &result->of.list);
+  if (!signature->tuple)
+    return signature->result_count &&
+           store_val(context, signature->results, result);
+  for (i= 0; i < signature->result_count; i++)
+    if (store_val(context, signature->results + i, result->of.tuple.data + i))
+      return 1;
+  return 0;
 }

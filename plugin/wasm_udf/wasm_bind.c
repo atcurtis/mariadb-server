@@ -144,6 +144,8 @@ static void slot_sql(const struct st_mysql_psm_param *param,
 
 static my_bool slot_fits(const struct wasm_slot *slot)
 {
+  if (slot->sql == WASM_SQL_ANY)
+    return 1;
   switch (slot->kind) {
   case WASMTIME_COMPONENT_BOOL:
     return slot->is_tinyint;
@@ -221,17 +223,71 @@ static int bind_args(const wasmtime_component_func_type_t *type,
 }
 
 
-/* type is NULL if the function gives nothing */
-static int bind_results(const wasmtime_component_valtype_t *type,
-                        const char *name,
-                        const struct st_mysql_psm_param *params,
-                        int param_count, struct wasm_signature *to)
+/* The columns of a table are the fields of the records of a list */
+static int bind_table(const wasmtime_component_valtype_t *type,
+                      const char *name, struct wasm_signature *to)
 {
-  int i, wanted= 0;
+  wasmtime_component_valtype_t record;
+  size_t i, count;
+  int failed= 0;
+
+  if (type->kind != WASMTIME_COMPONENT_VALTYPE_LIST)
+    return wasm_report("%s gives no list of records for a table", name);
+  wasmtime_component_list_type_element(type->of.list, &record);
+  if (record.kind != WASMTIME_COMPONENT_VALTYPE_RECORD)
+  {
+    wasmtime_component_valtype_delete(&record);
+    return wasm_report("%s gives no list of records for a table", name);
+  }
+  count= wasmtime_component_record_type_field_count(record.of.record);
+  free(to->results);
+  if (!(to->results= calloc(count + 1, sizeof(*to->results))))
+    failed= wasm_report("out of memory");
+  for (i= 0; !failed && i < count; i++)
+  {
+    struct wasm_slot *slot= to->results + i;
+    wasmtime_component_valtype_t field;
+    const char *field_name;
+    size_t length;
+    char *c;
+    if (!wasmtime_component_record_type_field_nth(record.of.record, i,
+                                                  &field_name, &length,
+                                                  &field))
+      break;
+    slot->sql= WASM_SQL_ANY;
+    to->result_count++;
+    if (!(slot->name= strndup(field_name, length)))
+      failed= wasm_report("out of memory");
+    else if (slot_kind(&field, slot))
+      failed= wasm_report("%s: field %s: the component's type is none for a "
+                          "value of SQL", name, slot->name);
+    else
+      /* WIT has names-like-this, and SQL names_like_this */
+      for (c= slot->name; *c; c++)
+        if (*c == '-')
+          *c= '_';
+    wasmtime_component_valtype_delete(&field);
+  }
+  wasmtime_component_valtype_delete(&record);
+  return failed;
+}
+
+
+/* type is what the function gives, NULL for nothing */
+static int bind_values(const wasmtime_component_valtype_t *type,
+                       const char *name,
+                       const struct st_mysql_psm_param *params,
+                       int param_count, struct wasm_signature *to)
+{
+  int i, wanted= 0, returned= -1;
 
   for (i= 0; i < param_count; i++)
     if (params[i].mode != MYSQL_PSM_PARAM_IN)
+    {
       wanted++;
+      if (params[i].mode == MYSQL_PSM_PARAM_RETURN)
+        returned= i;
+    }
   if (!wanted && type)
     return wasm_report("%s has a result in the component, and none in SQL",
                        name);
@@ -239,13 +295,75 @@ static int bind_results(const wasmtime_component_valtype_t *type,
     return wasm_report("%s has no result in the component", name);
   if (!wanted)
     return 0;
-  if (wanted > 1)
-    return wasm_report("not implemented");
-  for (i= 0; params[i].mode == MYSQL_PSM_PARAM_IN; i++) {}
-  to->result_count= 1;
-  return bind_slot(name, params + i,
-                   params[i].mode == MYSQL_PSM_PARAM_RETURN ? -1 : i, type,
-                   to->results);
+  if (returned >= 0 &&
+      is_word(params[returned].type, params[returned].type_length, "table"))
+  {
+    if (wanted > 1)
+      return wasm_report("%s: a table function can have no OUT parameters",
+                         name);
+    to->table= 1;
+    return bind_table(type, name, to);
+  }
+  if (wanted == 1)
+  {
+    for (i= 0; params[i].mode == MYSQL_PSM_PARAM_IN; i++) {}
+    to->result_count= 1;
+    return bind_slot(name, params + i, i == returned ? -1 : i, type,
+                     to->results);
+  }
+
+  /* A function's value first, though its entry comes last */
+  to->tuple= 1;
+  if (type->kind != WASMTIME_COMPONENT_VALTYPE_TUPLE ||
+      wasmtime_component_tuple_type_types_count(type->of.tuple) !=
+        (size_t) wanted)
+    return wasm_report("%s has %d results, and no tuple of as many in the "
+                       "component", name, wanted);
+  for (i= returned >= 0 ? -1 : 0; i < param_count; i++)
+  {
+    wasmtime_component_valtype_t part;
+    int at= i < 0 ? returned : i, failed;
+    if (i == returned || params[at].mode == MYSQL_PSM_PARAM_IN)
+      continue;
+    if (!wasmtime_component_tuple_type_types_nth(type->of.tuple,
+                                                 (size_t) to->result_count,
+                                                 &part))
+      return wasm_report("%s: no such result", name);
+    failed= bind_slot(name, params + at, i, &part,
+                      to->results + to->result_count++);
+    wasmtime_component_valtype_delete(&part);
+    if (failed)
+      return 1;
+  }
+  return 0;
+}
+
+
+/* The same, but type can be a result which can be an error */
+static int bind_results(const wasmtime_component_valtype_t *type,
+                        const char *name,
+                        const struct st_mysql_psm_param *params,
+                        int param_count, struct wasm_signature *to)
+{
+  wasmtime_component_valtype_t part;
+  int failed;
+
+  if (!type || type->kind != WASMTIME_COMPONENT_VALTYPE_RESULT)
+    return bind_values(type, name, params, param_count, to);
+  to->fallible= 1;
+  failed= !wasmtime_component_result_type_err(type->of.result, &part);
+  if (!failed)
+  {
+    failed= part.kind != WASMTIME_COMPONENT_VALTYPE_STRING;
+    wasmtime_component_valtype_delete(&part);
+  }
+  if (failed)
+    return wasm_report("%s: the error of its result is no string", name);
+  if (!wasmtime_component_result_type_ok(type->of.result, &part))
+    return bind_values(NULL, name, params, param_count, to);
+  failed= bind_values(&part, name, params, param_count, to);
+  wasmtime_component_valtype_delete(&part);
+  return failed;
 }
 
 
