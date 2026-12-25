@@ -45,3 +45,5 @@ connection default;
 disconnect con1;
 DROP PROCEDURE p1;
 UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown

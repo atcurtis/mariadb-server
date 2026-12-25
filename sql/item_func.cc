@@ -51,6 +51,7 @@
 #include "debug_sync.h"
 #include "sql_base.h"
 #include "sql_cte.h"
+#include "sql_audit.h"
 #ifdef WITH_WSREP
 #include "mysql/service_wsrep.h"
 #endif /* WITH_WSREP */
@@ -5064,6 +5065,9 @@ update_hash(user_var_entry *entry, bool set_null, void *ptr, size_t length,
   thd->session_tracker.user_variables.mark_as_changed(thd, entry);
 #endif
 #endif // USER_VAR_TRACKING
+  if (mysql_audit_debug_enabled())
+    mysql_audit_debug_variable(current_thd, MARIADB_AUDIT_DEBUG_USER,
+                               entry->name);
   return 0;
 }
 

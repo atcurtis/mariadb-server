@@ -49,7 +49,9 @@ x
 # events:
 ENTER PROCEDURE test.p1 depth=0
 STATEMENT PROCEDURE test.p1 line=4 depth=0
+VARIABLE PROCEDURE test.p1 line=4 depth=0 local x
 STATEMENT PROCEDURE test.p1 line=6 depth=0
+VARIABLE PROCEDURE test.p1 line=6 depth=0 local x
 STATEMENT PROCEDURE test.p1 line=9 depth=0
 STATEMENT PROCEDURE test.p1 line=12 depth=0
 LEAVE PROCEDURE test.p1 depth=0
@@ -70,6 +72,7 @@ ERROR 45000: x
 # events:
 ENTER PROCEDURE test.p2 depth=0
 STATEMENT PROCEDURE test.p2 line=3 depth=0
+VARIABLE PROCEDURE test.p2 line=3 depth=0 local a
 STATEMENT PROCEDURE test.p2 line=6 depth=0
 RAISE PROCEDURE test.p2 line=6 depth=0 error 1644 45000 x
 CONDITION PROCEDURE test.p2 handled=0 line=6 depth=0 error 1644 45000 x
@@ -92,6 +95,7 @@ ENTER PROCEDURE test.p3 depth=0
 STATEMENT PROCEDURE test.p3 line=3 depth=0
 STATEMENT PROCEDURE test.p3 line=5 depth=0
 STATEMENT PROCEDURE test.p3 line=8 depth=0
+VARIABLE PROCEDURE test.p3 line=8 depth=0 local a
 LEAVE PROCEDURE test.p3 depth=0
 # end
 # Expected: 3, 7, 8 twice, and 3
@@ -110,9 +114,11 @@ END//
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
 STATEMENT PROCEDURE test.p4 line=7 depth=0
+VARIABLE PROCEDURE test.p4 line=7 depth=0 local a
 STATEMENT PROCEDURE test.p4 line=8 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
 STATEMENT PROCEDURE test.p4 line=7 depth=0
+VARIABLE PROCEDURE test.p4 line=7 depth=0 local a
 STATEMENT PROCEDURE test.p4 line=8 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
 LEAVE PROCEDURE test.p4 depth=0
@@ -126,7 +132,10 @@ END//
 # CALL p5()
 # events:
 ENTER PROCEDURE test.p5 depth=0
+VARIABLE PROCEDURE test.p5 line=0 depth=0 local x
 STATEMENT PROCEDURE test.p5 line=4 depth=0
+VARIABLE PROCEDURE test.p5 line=4 depth=0 local y
+VARIABLE PROCEDURE test.p5 line=4 depth=0 local z
 LEAVE PROCEDURE test.p5 depth=0
 # end
 # Simple CASE. Expected: 3, 5, 7, 9
@@ -149,6 +158,7 @@ STATEMENT PROCEDURE test.p6 line=3 depth=0
 STATEMENT PROCEDURE test.p6 line=5 depth=0
 STATEMENT PROCEDURE test.p6 line=7 depth=0
 STATEMENT PROCEDURE test.p6 line=9 depth=0
+VARIABLE PROCEDURE test.p6 line=9 depth=0 local a
 LEAVE PROCEDURE test.p6 depth=0
 # end
 # Searched CASE. Expected: 4, 6, 8
@@ -168,6 +178,7 @@ ENTER PROCEDURE test.p7 depth=0
 STATEMENT PROCEDURE test.p7 line=4 depth=0
 STATEMENT PROCEDURE test.p7 line=6 depth=0
 STATEMENT PROCEDURE test.p7 line=8 depth=0
+VARIABLE PROCEDURE test.p7 line=8 depth=0 local a
 LEAVE PROCEDURE test.p7 depth=0
 # end
 # REPEAT. Expected: 4, 5, 4, 5
@@ -183,8 +194,10 @@ END//
 # events:
 ENTER PROCEDURE test.p8 depth=0
 STATEMENT PROCEDURE test.p8 line=4 depth=0
+VARIABLE PROCEDURE test.p8 line=4 depth=0 local a
 STATEMENT PROCEDURE test.p8 line=5 depth=0
 STATEMENT PROCEDURE test.p8 line=4 depth=0
+VARIABLE PROCEDURE test.p8 line=4 depth=0 local a
 STATEMENT PROCEDURE test.p8 line=5 depth=0
 LEAVE PROCEDURE test.p8 depth=0
 # end
@@ -205,11 +218,14 @@ x
 1
 # events:
 ENTER PROCEDURE test.p9 depth=0
+VARIABLE PROCEDURE test.p9 line=0 depth=0 local x
 STATEMENT PROCEDURE test.p9 line=5 depth=0
 STATEMENT PROCEDURE test.p9 line=6 depth=0
+VARIABLE PROCEDURE test.p9 line=6 depth=0 local x
 STATEMENT PROCEDURE test.p9 line=8 depth=0
 STATEMENT PROCEDURE test.p9 line=9 depth=0
 STATEMENT PROCEDURE test.p9 line=10 depth=0
+VARIABLE PROCEDURE test.p9 line=10 depth=0 local x
 LEAVE PROCEDURE test.p9 depth=0
 # end
 # LEAVE and ITERATE as the target of another jump.
@@ -232,19 +248,26 @@ END//
 # events:
 ENTER PROCEDURE test.p10 depth=0
 STATEMENT PROCEDURE test.p10 line=3 depth=0
+VARIABLE PROCEDURE test.p10 line=3 depth=0 local n
 STATEMENT PROCEDURE test.p10 line=4 depth=0
+VARIABLE PROCEDURE test.p10 line=4 depth=0 local a
 STATEMENT PROCEDURE test.p10 line=5 depth=0
+VARIABLE PROCEDURE test.p10 line=5 depth=0 local n
 STATEMENT PROCEDURE test.p10 line=6 depth=0
 STATEMENT PROCEDURE test.p10 line=7 depth=0
+VARIABLE PROCEDURE test.p10 line=7 depth=0 local a
 STATEMENT PROCEDURE test.p10 line=5 depth=0
+VARIABLE PROCEDURE test.p10 line=5 depth=0 local n
 STATEMENT PROCEDURE test.p10 line=6 depth=0
 STATEMENT PROCEDURE test.p10 line=8 depth=0
 STATEMENT PROCEDURE test.p10 line=8 depth=0
 STATEMENT PROCEDURE test.p10 line=5 depth=0
+VARIABLE PROCEDURE test.p10 line=5 depth=0 local n
 STATEMENT PROCEDURE test.p10 line=6 depth=0
 STATEMENT PROCEDURE test.p10 line=8 depth=0
 STATEMENT PROCEDURE test.p10 line=10 depth=0
 STATEMENT PROCEDURE test.p10 line=13 depth=0
+VARIABLE PROCEDURE test.p10 line=13 depth=0 local a
 LEAVE PROCEDURE test.p10 depth=0
 # end
 # A handler whose body is one statement. Expected: 5, 4, 6
@@ -262,7 +285,9 @@ STATEMENT PROCEDURE test.p11 line=5 depth=0
 RAISE PROCEDURE test.p11 line=5 depth=0 error 1644 45000 Unhandled user-defined exception condition
 CONDITION PROCEDURE test.p11 handled=1 line=5 depth=0 error 1644 45000 Unhandled user-defined exception condition
 STATEMENT PROCEDURE test.p11 line=4 depth=0
+VARIABLE PROCEDURE test.p11 line=4 depth=0 user caught
 STATEMENT PROCEDURE test.p11 line=6 depth=0
+VARIABLE PROCEDURE test.p11 line=6 depth=0 user after
 LEAVE PROCEDURE test.p11 depth=0
 # end
 # A routine which is one statement. Expected: 2
@@ -272,6 +297,7 @@ SET @one= 1//
 # events:
 ENTER PROCEDURE test.p12 depth=0
 STATEMENT PROCEDURE test.p12 line=2 depth=0
+VARIABLE PROCEDURE test.p12 line=2 depth=0 user one
 LEAVE PROCEDURE test.p12 depth=0
 # end
 # An empty block: nothing for it nor for the jump back.
@@ -290,6 +316,7 @@ END//
 ENTER PROCEDURE test.p13 depth=0
 STATEMENT PROCEDURE test.p13 line=4 depth=0
 STATEMENT PROCEDURE test.p13 line=5 depth=0
+VARIABLE PROCEDURE test.p13 line=5 depth=0 local a
 STATEMENT PROCEDURE test.p13 line=4 depth=0
 STATEMENT PROCEDURE test.p13 line=4 depth=0
 LEAVE PROCEDURE test.p13 depth=0
@@ -307,8 +334,14 @@ END//
 # events:
 ENTER PROCEDURE test.p14 depth=0
 STATEMENT PROCEDURE test.p14 line=3 depth=0
+VARIABLE PROCEDURE test.p14 line=3 depth=0 local i
+VARIABLE PROCEDURE test.p14 line=3 depth=0 local [target_bound]
 STATEMENT PROCEDURE test.p14 line=6 depth=0
+VARIABLE PROCEDURE test.p14 line=6 depth=0 user i
+VARIABLE PROCEDURE test.p14 line=6 depth=0 local i
 STATEMENT PROCEDURE test.p14 line=6 depth=0
+VARIABLE PROCEDURE test.p14 line=6 depth=0 user i
+VARIABLE PROCEDURE test.p14 line=6 depth=0 local i
 LEAVE PROCEDURE test.p14 depth=0
 # end
 # Comments, empty lines, WITH. Expected: 5, 8, 11
@@ -330,8 +363,10 @@ a
 # events:
 ENTER PROCEDURE test.p15 depth=0
 STATEMENT PROCEDURE test.p15 line=5 depth=0
+VARIABLE PROCEDURE test.p15 line=5 depth=0 user a
 STATEMENT PROCEDURE test.p15 line=8 depth=0
 STATEMENT PROCEDURE test.p15 line=11 depth=0
+VARIABLE PROCEDURE test.p15 line=11 depth=0 user b
 LEAVE PROCEDURE test.p15 depth=0
 # end
 # A string of several lines. Expected: 3, 6
@@ -346,7 +381,9 @@ END//
 # events:
 ENTER PROCEDURE test.p16 depth=0
 STATEMENT PROCEDURE test.p16 line=3 depth=0
+VARIABLE PROCEDURE test.p16 line=3 depth=0 user s
 STATEMENT PROCEDURE test.p16 line=6 depth=0
+VARIABLE PROCEDURE test.p16 line=6 depth=0 user s
 LEAVE PROCEDURE test.p16 depth=0
 # end
 # A function: 3, 4, and one which is a RETURN: 2
@@ -363,6 +400,7 @@ f1(1)
 # events:
 ENTER FUNCTION test.f1 depth=0
 STATEMENT FUNCTION test.f1 line=3 depth=0
+VARIABLE FUNCTION test.f1 line=3 depth=0 local a
 STATEMENT FUNCTION test.f1 line=4 depth=0
 RETURN FUNCTION test.f1 line=4 depth=0
 LEAVE FUNCTION test.f1 depth=0
@@ -397,6 +435,7 @@ END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci	#
 # events:
 ENTER TRIGGER test.t2_bi depth=0
 STATEMENT TRIGGER test.t2_bi line=3 depth=0
+VARIABLE TRIGGER test.t2_bi line=3 depth=0 user t
 STATEMENT TRIGGER test.t2_bi line=4 depth=0
 LEAVE TRIGGER test.t2_bi depth=0
 # end
@@ -408,7 +447,9 @@ END
 # events:
 ENTER PROCEDURE depth=0
 STATEMENT PROCEDURE line=2 depth=0
+VARIABLE PROCEDURE line=2 depth=0 local x
 STATEMENT PROCEDURE line=3 depth=0
+VARIABLE PROCEDURE line=3 depth=0 local x
 LEAVE PROCEDURE depth=0
 # end
 # IF 1 THEN

@@ -1,0 +1,124 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # Variables which get a value, as the audit debug class tells it
+--echo #
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT, b VARCHAR(10));
+INSERT INTO t1 VALUES (1,'one'), (2,'two'), (3,'three');
+
+--delimiter //
+--echo # Of a routine: DEFAULT, SET, SELECT INTO, FETCH, a row and its field.
+--echo # The SET which fails tells nothing
+CREATE PROCEDURE p1(z INT)
+BEGIN
+  DECLARE x, y INT DEFAULT 1;
+  DECLARE s VARCHAR(10);
+  DECLARE r ROW (a INT, b VARCHAR(10));
+  DECLARE c CURSOR FOR SELECT a, b FROM t1;
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+  SET x= 2;
+  SELECT 3, 4 INTO x, y;
+  OPEN c;
+  FETCH c INTO x, s;
+  FETCH c INTO r;
+  CLOSE c;
+  SET r.a= 5;
+  SET x= (SELECT a FROM t1);
+END//
+let $statement= CALL p1(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # An OUT parameter: x in the callee, then y in the caller.
+--echo # The argument itself tells nothing
+CREATE PROCEDURE p2(a INT, OUT x INT)
+  SET x= a//
+CREATE PROCEDURE p3()
+BEGIN
+  DECLARE y INT;
+  CALL p2(1, y);
+END//
+let $statement= CALL p3()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Elements of arrays, and the variable of a package
+SET sql_mode= ORACLE//
+CREATE PROCEDURE o1()
+AS
+  TYPE names IS TABLE OF VARCHAR(20) INDEX BY VARCHAR(10);
+  TYPE rec IS RECORD (a INT, b VARCHAR(10));
+  TYPE recs IS TABLE OF rec INDEX BY INT;
+  n names;
+  r recs;
+BEGIN
+  n('one') := 'first';
+  r(5) := rec(1, 'x');
+  r(5).b := 'y';
+END//
+let $statement= CALL o1()//
+--source suite/plugins/include/audit_debug_trace.inc
+CREATE PACKAGE pkg AS
+  PROCEDURE one;
+END//
+CREATE PACKAGE BODY pkg AS
+  v INT := 7;
+  PROCEDURE one AS
+  BEGIN
+    v := 8;
+  END;
+END//
+let $statement= CALL pkg.one//
+--source suite/plugins/include/audit_debug_trace.inc
+DROP PACKAGE pkg//
+SET sql_mode= DEFAULT//
+
+--echo # User variables
+let $statement= SET @u= 1, @v= NULL//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= SELECT @u:= a FROM t1//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= SELECT a, b INTO @u, @v FROM t1 LIMIT 1//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # System variables
+let $statement= SET SESSION sort_buffer_size= 100000, lock_wait_timeout= DEFAULT//
+--source suite/plugins/include/audit_debug_trace.inc
+SET @old= @@GLOBAL.lock_wait_timeout//
+let $statement= SET GLOBAL lock_wait_timeout= 5//
+--source suite/plugins/include/audit_debug_trace.inc
+SET GLOBAL lock_wait_timeout= @old//
+let $statement= SET NAMES utf8mb4//
+--source suite/plugins/include/audit_debug_trace.inc
+--echo # Set, and set back
+let $statement= SET STATEMENT lock_wait_timeout= 6 FOR SELECT @@lock_wait_timeout//
+--source suite/plugins/include/audit_debug_trace.inc
+--echo # What fails tells nothing
+let $error= ER_WRONG_VALUE_FOR_VAR//
+let $statement= SET SESSION sql_mode= 'nonsense'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET NAMES DEFAULT//
+SET SESSION sort_buffer_size= DEFAULT//
+--delimiter ;
+
+--echo # A connection which is reset. The trace is asked for with the default
+--echo # value, because its session variable is reset too
+SET GLOBAL audit_debug_test_trace= ON;
+connect (con1,localhost,root,,test);
+reset_connection;
+SELECT 1;
+disconnect con1;
+connection default;
+SET GLOBAL audit_debug_test_trace= OFF;
+let $datadir= `SELECT @@datadir`;
+--echo # events:
+--exec grep -c RESET $datadir/audit_debug_test.log
+
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE o1;
+DROP TABLE t1;
+UNINSTALL SONAME 'audit_debug_test';

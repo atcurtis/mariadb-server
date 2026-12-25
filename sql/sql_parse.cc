@@ -1752,6 +1752,8 @@ dispatch_command_return dispatch_command(enum enum_server_command command,
     /* Restore original charset from client authentication packet.*/
     if(thd->org_charset)
       thd->update_charset(thd->org_charset,thd->org_charset,thd->org_charset);
+    if (mysql_audit_debug_enabled())
+      mysql_audit_debug_reset(thd);
     my_ok(thd, 0, 0, 0);
     break;
   }

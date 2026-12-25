@@ -1,0 +1,197 @@
+#
+# Variables which get a value, as the audit debug class tells it
+#
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT, b VARCHAR(10));
+INSERT INTO t1 VALUES (1,'one'), (2,'two'), (3,'three');
+# Of a routine: DEFAULT, SET, SELECT INTO, FETCH, a row and its field.
+# The SET which fails tells nothing
+CREATE PROCEDURE p1(z INT)
+BEGIN
+DECLARE x, y INT DEFAULT 1;
+DECLARE s VARCHAR(10);
+DECLARE r ROW (a INT, b VARCHAR(10));
+DECLARE c CURSOR FOR SELECT a, b FROM t1;
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION BEGIN END;
+SET x= 2;
+SELECT 3, 4 INTO x, y;
+OPEN c;
+FETCH c INTO x, s;
+FETCH c INTO r;
+CLOSE c;
+SET r.a= 5;
+SET x= (SELECT a FROM t1);
+END//
+# CALL p1(1)
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+VARIABLE PROCEDURE test.p1 line=3 depth=0 local x
+VARIABLE PROCEDURE test.p1 line=3 depth=0 local y
+VARIABLE PROCEDURE test.p1 line=3 depth=0 local s
+VARIABLE PROCEDURE test.p1 line=3 depth=0 local r
+STATEMENT PROCEDURE test.p1 line=8 depth=0
+VARIABLE PROCEDURE test.p1 line=8 depth=0 local x
+STATEMENT PROCEDURE test.p1 line=9 depth=0
+VARIABLE PROCEDURE test.p1 line=9 depth=0 local x
+VARIABLE PROCEDURE test.p1 line=9 depth=0 local y
+STATEMENT PROCEDURE test.p1 line=10 depth=0
+STATEMENT PROCEDURE test.p1 line=11 depth=0
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local x
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local s
+STATEMENT PROCEDURE test.p1 line=12 depth=0
+VARIABLE PROCEDURE test.p1 line=12 depth=0 local r
+STATEMENT PROCEDURE test.p1 line=13 depth=0
+STATEMENT PROCEDURE test.p1 line=14 depth=0
+VARIABLE PROCEDURE test.p1 line=14 depth=0 local r.a
+STATEMENT PROCEDURE test.p1 line=15 depth=0
+RAISE PROCEDURE test.p1 line=15 depth=0 error 1242 21000 Subquery returns more than 1 row
+CONDITION PROCEDURE test.p1 handled=1 line=15 depth=0 error 1242 21000 Subquery returns more than 1 row
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# An OUT parameter: x in the callee, then y in the caller.
+# The argument itself tells nothing
+CREATE PROCEDURE p2(a INT, OUT x INT)
+SET x= a//
+CREATE PROCEDURE p3()
+BEGIN
+DECLARE y INT;
+CALL p2(1, y);
+END//
+# CALL p3()
+# events:
+ENTER PROCEDURE test.p3 depth=0
+VARIABLE PROCEDURE test.p3 line=0 depth=0 local y
+STATEMENT PROCEDURE test.p3 line=4 depth=0
+ENTER PROCEDURE test.p2 depth=1
+STATEMENT PROCEDURE test.p2 line=2 depth=1
+VARIABLE PROCEDURE test.p2 line=2 depth=1 local x
+LEAVE PROCEDURE test.p2 depth=1
+VARIABLE PROCEDURE test.p3 line=4 depth=0 local y
+LEAVE PROCEDURE test.p3 depth=0
+# end
+# Elements of arrays, and the variable of a package
+SET sql_mode= ORACLE//
+CREATE PROCEDURE o1()
+AS
+TYPE names IS TABLE OF VARCHAR(20) INDEX BY VARCHAR(10);
+TYPE rec IS RECORD (a INT, b VARCHAR(10));
+TYPE recs IS TABLE OF rec INDEX BY INT;
+n names;
+r recs;
+BEGIN
+n('one') := 'first';
+r(5) := rec(1, 'x');
+r(5).b := 'y';
+END//
+# CALL o1()
+# events:
+ENTER PROCEDURE test.o1 depth=0
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local n
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local r
+STATEMENT PROCEDURE test.o1 line=9 depth=0
+VARIABLE PROCEDURE test.o1 line=9 depth=0 local n('one')
+STATEMENT PROCEDURE test.o1 line=10 depth=0
+VARIABLE PROCEDURE test.o1 line=10 depth=0 local r('5')
+STATEMENT PROCEDURE test.o1 line=11 depth=0
+VARIABLE PROCEDURE test.o1 line=11 depth=0 local r('5').b
+LEAVE PROCEDURE test.o1 depth=0
+# end
+CREATE PACKAGE pkg AS
+PROCEDURE one;
+END//
+CREATE PACKAGE BODY pkg AS
+v INT := 7;
+PROCEDURE one AS
+BEGIN
+v := 8;
+END;
+END//
+# CALL pkg.one
+# events:
+ENTER PACKAGE BODY test.pkg depth=0
+STATEMENT PACKAGE BODY test.pkg line=2 depth=0
+VARIABLE PACKAGE BODY test.pkg line=2 depth=0 local v
+LEAVE PACKAGE BODY test.pkg depth=0
+ENTER PROCEDURE test.pkg.one depth=0
+STATEMENT PROCEDURE test.pkg.one line=5 depth=0
+VARIABLE PROCEDURE test.pkg.one line=5 depth=0 local v
+LEAVE PROCEDURE test.pkg.one depth=0
+# end
+DROP PACKAGE pkg//
+SET sql_mode= DEFAULT//
+# User variables
+# SET @u= 1, @v= NULL
+# events:
+VARIABLE line=0 depth=0 user u
+VARIABLE line=0 depth=0 user v
+# end
+# SELECT @u:= a FROM t1
+@u:= a
+1
+2
+3
+# events:
+VARIABLE line=0 depth=0 user u
+VARIABLE line=0 depth=0 user u
+VARIABLE line=0 depth=0 user u
+# end
+# SELECT a, b INTO @u, @v FROM t1 LIMIT 1
+# events:
+VARIABLE line=0 depth=0 user u
+VARIABLE line=0 depth=0 user v
+# end
+# System variables
+# SET SESSION sort_buffer_size= 100000, lock_wait_timeout= DEFAULT
+# events:
+VARIABLE line=0 depth=0 session sort_buffer_size
+VARIABLE line=0 depth=0 session lock_wait_timeout
+# end
+SET @old= @@GLOBAL.lock_wait_timeout//
+# SET GLOBAL lock_wait_timeout= 5
+# events:
+VARIABLE line=0 depth=0 global lock_wait_timeout
+# end
+SET GLOBAL lock_wait_timeout= @old//
+# SET NAMES utf8mb4
+# events:
+VARIABLE line=0 depth=0 session character_set_client
+VARIABLE line=0 depth=0 session character_set_results
+VARIABLE line=0 depth=0 session character_set_connection
+# end
+# Set, and set back
+# SET STATEMENT lock_wait_timeout= 6 FOR SELECT @@lock_wait_timeout
+@@lock_wait_timeout
+6
+# events:
+VARIABLE line=0 depth=0 session lock_wait_timeout
+VARIABLE line=0 depth=0 session lock_wait_timeout
+# end
+# What fails tells nothing
+# SET SESSION sql_mode= 'nonsense'
+ERROR 42000: Variable 'sql_mode' can't be set to the value of 'nonsense'
+# events:
+RAISE line=0 depth=0 error 1231 42000 Variable 'sql_mode' can't be set to the value of 'nonsense'
+# end
+SET NAMES DEFAULT//
+SET SESSION sort_buffer_size= DEFAULT//
+# A connection which is reset. The trace is asked for with the default
+# value, because its session variable is reset too
+SET GLOBAL audit_debug_test_trace= ON;
+connect  con1,localhost,root,,test;
+SELECT 1;
+1
+1
+disconnect con1;
+connection default;
+SET GLOBAL audit_debug_test_trace= OFF;
+# events:
+1
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE o1;
+DROP TABLE t1;
+UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown

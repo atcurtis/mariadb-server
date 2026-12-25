@@ -63,6 +63,14 @@ extern void mysql_audit_debug_raise(THD *thd, uint error_code,
                                     const char *sqlstate,
                                     Sql_condition::enum_warning_level level,
                                     const char *message);
+extern void mysql_audit_debug_variable(THD *thd,
+                                       enum mariadb_audit_debug_variable kind,
+                                       const LEX_CSTRING &name);
+extern void mysql_audit_debug_local(THD *thd, const sp_rcontext *ctx,
+                                    const LEX_CSTRING &name,
+                                    const LEX_CSTRING *key,
+                                    const LEX_CSTRING *field);
+extern void mysql_audit_debug_reset(THD *thd);
 
 #else
 static inline void mysql_audit_notify(THD *thd, uint event_class,
@@ -75,6 +83,9 @@ static inline void mysql_audit_notify(THD *thd, uint event_class,
 #define mysql_audit_debug_condition(thd, instr) do { } while (0)
 #define mysql_audit_debug_raise(thd, error_code, sqlstate, level, message) \
   do { } while (0)
+#define mysql_audit_debug_variable(thd, kind, name) do { } while (0)
+#define mysql_audit_debug_local(thd, ctx, name, key, field) do { } while (0)
+#define mysql_audit_debug_reset(thd) do { } while (0)
 #endif
 extern my_bool mysql_audit_release_required(THD *thd);
 extern void mysql_audit_release(THD *thd);

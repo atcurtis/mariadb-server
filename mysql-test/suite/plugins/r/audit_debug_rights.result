@@ -38,6 +38,7 @@ ENTER PROCEDURE test.def depth=0
 STATEMENT PROCEDURE test.def line=3 depth=0
   set a=100: failed
   frame 0 PROCEDURE def line=3 visible=0 own=0
+VARIABLE PROCEDURE test.def line=3 depth=0 local a
 STATEMENT PROCEDURE test.def line=4 depth=0
   frame 0 PROCEDURE def line=4 visible=0 own=0
 ENTER PROCEDURE test.inv depth=1
@@ -47,6 +48,7 @@ ENTER PROCEDURE test.inv depth=1
 STATEMENT PROCEDURE test.inv line=4 depth=1
   frame 0 PROCEDURE inv line=4 visible=0 own=0
   frame 1 PROCEDURE def line=4 visible=0 own=0
+VARIABLE PROCEDURE test.inv line=4 depth=1 local b
 STATEMENT PROCEDURE test.inv line=5 depth=1
   frame 0 PROCEDURE inv line=5 visible=0 own=0
   frame 1 PROCEDURE def line=4 visible=0 own=0
@@ -60,9 +62,11 @@ ENTER PROCEDURE depth=1
 STATEMENT PROCEDURE line=1 depth=1
   frame 0 PROCEDURE  line=1 visible=0 own=0
   frame 1 PROCEDURE def line=5 visible=0 own=0
+VARIABLE PROCEDURE line=1 depth=1 local s
 STATEMENT PROCEDURE line=1 depth=1
   frame 0 PROCEDURE  line=1 visible=0 own=0
   frame 1 PROCEDURE def line=5 visible=0 own=0
+VARIABLE PROCEDURE line=1 depth=1 local s
 LEAVE PROCEDURE depth=1
 STATEMENT PROCEDURE test.def line=6 depth=0
   frame 0 PROCEDURE def line=6 visible=0 own=0
@@ -76,6 +80,7 @@ ENTER TRIGGER test.t1_bi depth=0
 STATEMENT TRIGGER test.t1_bi line=3 depth=0
   set a=100: failed
   frame 0 TRIGGER t1_bi line=3 visible=0 own=0
+VARIABLE TRIGGER test.t1_bi line=3 depth=0 local q
 STATEMENT TRIGGER test.t1_bi line=4 depth=0
   frame 0 TRIGGER t1_bi line=4 visible=0 own=0
 LEAVE TRIGGER test.t1_bi depth=0
@@ -99,6 +104,7 @@ STATEMENT PROCEDURE test.def line=3 depth=0
   set a=100: failed
   frame 0 PROCEDURE def line=3 visible=1 own=0
     a int(11) '1'
+VARIABLE PROCEDURE test.def line=3 depth=0 local a
 STATEMENT PROCEDURE test.def line=4 depth=0
   frame 0 PROCEDURE def line=4 visible=1 own=0
     a int(11) '2'
@@ -113,6 +119,7 @@ STATEMENT PROCEDURE test.inv line=4 depth=1
     b int(11) '2'
   frame 1 PROCEDURE def line=4 visible=1 own=0
     a int(11) '2'
+VARIABLE PROCEDURE test.inv line=4 depth=1 local b
 STATEMENT PROCEDURE test.inv line=5 depth=1
   frame 0 PROCEDURE inv line=5 visible=1 own=0
     b int(11) '3'
@@ -131,10 +138,12 @@ STATEMENT PROCEDURE line=1 depth=1
   frame 0 PROCEDURE  line=1 visible=0 own=0
   frame 1 PROCEDURE def line=5 visible=1 own=0
     a int(11) '2'
+VARIABLE PROCEDURE line=1 depth=1 local s
 STATEMENT PROCEDURE line=1 depth=1
   frame 0 PROCEDURE  line=1 visible=0 own=0
   frame 1 PROCEDURE def line=5 visible=1 own=0
     a int(11) '2'
+VARIABLE PROCEDURE line=1 depth=1 local s
 LEAVE PROCEDURE depth=1
 STATEMENT PROCEDURE test.def line=6 depth=0
   frame 0 PROCEDURE def line=6 visible=1 own=0
@@ -150,6 +159,7 @@ STATEMENT TRIGGER test.t1_bi line=3 depth=0
   set a=100: failed
   frame 0 TRIGGER t1_bi line=3 visible=1 own=0
     q int(11) NULL
+VARIABLE TRIGGER test.t1_bi line=3 depth=0 local q
 STATEMENT TRIGGER test.t1_bi line=4 depth=0
   frame 0 TRIGGER t1_bi line=4 visible=1 own=0
     q int(11) '1'
@@ -168,6 +178,7 @@ ENTER PROCEDURE test.inv depth=0
 STATEMENT PROCEDURE test.inv line=4 depth=0
   frame 0 PROCEDURE inv line=4 visible=1 own=1
     b int(11) '1'
+VARIABLE PROCEDURE test.inv line=4 depth=0 local b
 STATEMENT PROCEDURE test.inv line=5 depth=0
   frame 0 PROCEDURE inv line=5 visible=1 own=1
     b int(11) '2'
@@ -187,6 +198,7 @@ STATEMENT PROCEDURE test.def line=3 depth=0
   set b=100: failed
   frame 0 PROCEDURE def line=3 visible=1 own=0
     a int(11) '1'
+VARIABLE PROCEDURE test.def line=3 depth=0 local a
 STATEMENT PROCEDURE test.def line=4 depth=0
   frame 0 PROCEDURE def line=4 visible=1 own=0
     a int(11) '2'
@@ -201,6 +213,7 @@ STATEMENT PROCEDURE test.inv line=4 depth=1
     b int(11) '2'
   frame 1 PROCEDURE def line=4 visible=1 own=0
     a int(11) '2'
+VARIABLE PROCEDURE test.inv line=4 depth=1 local b
 STATEMENT PROCEDURE test.inv line=5 depth=1
   frame 0 PROCEDURE inv line=5 visible=1 own=0
     b int(11) '3'
@@ -219,10 +232,12 @@ STATEMENT PROCEDURE line=1 depth=1
   frame 0 PROCEDURE  line=1 visible=0 own=0
   frame 1 PROCEDURE def line=5 visible=1 own=0
     a int(11) '2'
+VARIABLE PROCEDURE line=1 depth=1 local s
 STATEMENT PROCEDURE line=1 depth=1
   frame 0 PROCEDURE  line=1 visible=0 own=0
   frame 1 PROCEDURE def line=5 visible=1 own=0
     a int(11) '2'
+VARIABLE PROCEDURE line=1 depth=1 local s
 LEAVE PROCEDURE depth=1
 STATEMENT PROCEDURE test.def line=6 depth=0
   frame 0 PROCEDURE def line=6 visible=1 own=0
@@ -247,6 +262,7 @@ ENTER PROCEDURE other.p1 depth=0
   frame 0 PROCEDURE p1 line=0 visible=0 own=0
 STATEMENT PROCEDURE other.p1 line=3 depth=0
   frame 0 PROCEDURE p1 line=3 visible=0 own=0
+VARIABLE PROCEDURE other.p1 line=3 depth=0 local secret
 LEAVE PROCEDURE other.p1 depth=0
 # end
 SHOW CREATE PROCEDURE other.p1//

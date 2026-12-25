@@ -36,6 +36,7 @@
 #include "tztime.h"     // my_tz_find, my_tz_SYSTEM, struct Time_zone
 #include "sql_select.h" // free_underlaid_joins
 #include "sql_i_s.h"
+#include "sql_audit.h"
 #include "sql_view.h"   // updatable_views_with_limit_typelib
 #include "lock.h"                               // lock_global_read_lock,
                                                 // make_global_read_lock_block_commit,
@@ -239,11 +240,17 @@ bool sys_var::update(THD *thd, set_var *var)
       then value_ptr() for strings won't be safe in SHOW VARIABLES anymore,
       to make it safe we'll need value_ptr_unlock().
     */
-    AutoWLock lock1(&PLock_global_system_variables);
-    AutoWLock lock2(guard);
-    value_origin= SQL;
-    return global_update(thd, var) ||
-      (on_update && on_update(this, thd, OPT_GLOBAL));
+    bool ret;
+    {
+      AutoWLock lock1(&PLock_global_system_variables);
+      AutoWLock lock2(guard);
+      value_origin= SQL;
+      ret= global_update(thd, var) ||
+        (on_update && on_update(this, thd, OPT_GLOBAL));
+    }
+    if (!ret && mysql_audit_debug_enabled())
+      mysql_audit_debug_variable(thd, MARIADB_AUDIT_DEBUG_GLOBAL, name);
+    return ret;
   }
   else
   {
@@ -265,6 +272,8 @@ bool sys_var::update(THD *thd, set_var *var)
       */
       thd->session_tracker.state_change.mark_as_changed(thd);
     }
+    if (!ret && mysql_audit_debug_enabled())
+      mysql_audit_debug_variable(thd, MARIADB_AUDIT_DEBUG_SESSION, name);
 
     return ret;
   }
@@ -1148,6 +1157,15 @@ int set_var_collation_client::update(THD *thd)
 
   thd->protocol_text.init(thd);
   thd->protocol_binary.init(thd);
+  if (mysql_audit_debug_enabled())
+  {
+    mysql_audit_debug_variable(thd, MARIADB_AUDIT_DEBUG_SESSION,
+                               Sys_character_set_client_ptr->name);
+    mysql_audit_debug_variable(thd, MARIADB_AUDIT_DEBUG_SESSION,
+                               Sys_character_set_results_ptr->name);
+    mysql_audit_debug_variable(thd, MARIADB_AUDIT_DEBUG_SESSION,
+                               Sys_character_set_connection_ptr->name);
+  }
   return 0;
 }
 

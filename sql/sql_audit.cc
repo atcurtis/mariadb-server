@@ -575,6 +575,90 @@ void mysql_audit_debug_raise(THD *thd, uint error_code, const char *sqlstate,
 }
 
 
+/** VARIABLE, for a user or a system variable */
+
+void mysql_audit_debug_variable(THD *thd,
+                                enum mariadb_audit_debug_variable kind,
+                                const LEX_CSTRING &name)
+{
+  if (mariadb_event_debug *event= debug_begin(thd,
+                                              MARIADB_AUDIT_DEBUG_VARIABLE))
+  {
+    event->variable_kind= kind;
+    event->variable= name;
+    debug_end(thd);
+  }
+}
+
+
+/**
+  VARIABLE, for one of a routine
+
+  @param thd    Thread handle
+  @param ctx    Where it is
+  @param name   The variable
+  @param key    The key, if it is in an element of an array, or NULL
+  @param field  The field, if it is one, or NULL
+*/
+
+void mysql_audit_debug_local(THD *thd, const sp_rcontext *ctx,
+                             const LEX_CSTRING &name, const LEX_CSTRING *key,
+                             const LEX_CSTRING *field)
+{
+  /* A routine which is not in the list yet is only given its arguments */
+  const Sp_debug_frame *frame= thd->debug_frame;
+  while (frame && frame->ctx != ctx &&
+         !(frame->sp->m_parent && frame->sp->m_parent->m_rcontext == ctx))
+    frame= frame->caller;
+  if (!frame)
+    return;
+
+  mariadb_event_debug *event= debug_begin(thd, MARIADB_AUDIT_DEBUG_VARIABLE);
+  if (!event)
+    return;
+  event->variable_kind= MARIADB_AUDIT_DEBUG_LOCAL;
+  event->variable= name;
+  if (key || field)
+  {
+    size_t size= name.length + (key ? key->length + 4 : 0) +
+                 (field ? field->length + 1 : 0) + 1;
+    if (char *buf= (char *) alloc_root(&thd->debug_event_root, size))
+    {
+      event->variable.str= buf;
+      event->variable.length= size - 1;
+      memcpy(buf, name.str, name.length);
+      buf+= name.length;
+      if (key)
+      {
+        *buf++= '(';
+        *buf++= '\'';
+        memcpy(buf, key->str, key->length);
+        buf+= key->length;
+        *buf++= '\'';
+        *buf++= ')';
+      }
+      if (field)
+      {
+        *buf++= '.';
+        memcpy(buf, field->str, field->length);
+        buf+= field->length;
+      }
+      *buf= 0;
+    }
+  }
+  debug_end(thd);
+}
+
+
+/** RESET */
+
+void mysql_audit_debug_reset(THD *thd)
+{
+  if (debug_begin(thd, MARIADB_AUDIT_DEBUG_RESET))
+    debug_end(thd);
+}
+
+
 #else /* EMBEDDED_LIBRARY */
 
 

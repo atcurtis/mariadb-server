@@ -179,6 +179,15 @@ struct mysql_event_table
   which the routine handles, before the handler begins. An error which nothing
   handles occurs in each of the routines it goes through.
 
+  VARIABLE occurs when a variable has been given a value, which may be the one
+  it had: a variable, a field ("r.a") or an element ("a('k')") of a routine or
+  its package, a user variable, or a system variable. It has the name only, and
+  that also of a routine whose source the user may not see. Arguments which are
+  passed to a routine are not told of: they are there at ENTER.
+
+  RESET occurs when a client has reset its connection. The session variables,
+  those of plugins too, have their defaults again.
+
   The event is only valid during the call. A session has one event at a time:
   what a plugin does during an event raises no other.
 */

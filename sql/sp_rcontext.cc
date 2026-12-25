@@ -26,6 +26,7 @@
 #include "sql_base.h"                       // open_tables_only_view_structure
 #include "sql_acl.h"                        // SELECT_ACL
 #include "sql_parse.h"                      // check_table_access
+#include "sql_audit.h"
 
 
 Sp_rcontext_handler_local sp_rcontext_handler_local;
@@ -694,8 +695,12 @@ int sp_rcontext::set_variable(THD *thd, uint idx, Item **value)
   DBUG_ASSERT(value);
 
   auto handler= get_variable(idx)->type_handler()->to_composite();
-  DBUG_RETURN(thd->sp_eval_expr(m_var_table->field[idx], value) ||
-              (handler && handler->finalize_for_set(get_variable(idx))));
+  int res= thd->sp_eval_expr(m_var_table->field[idx], value) ||
+           (handler && handler->finalize_for_set(get_variable(idx)));
+  if (!res && mysql_audit_debug_enabled())
+    mysql_audit_debug_local(thd, this, m_var_table->field[idx]->field_name,
+                            NULL, NULL);
+  DBUG_RETURN(res);
 }
 
 
@@ -705,7 +710,11 @@ int sp_rcontext::set_variable_row_field(THD *thd, uint var_idx, uint field_idx,
   DBUG_ENTER("sp_rcontext::set_variable_row_field");
   DBUG_ASSERT(value);
   Virtual_tmp_table *vtable= virtual_tmp_table_for_row(var_idx);
-  DBUG_RETURN(thd->sp_eval_expr(vtable->field[field_idx], value));
+  int res= thd->sp_eval_expr(vtable->field[field_idx], value);
+  if (!res && mysql_audit_debug_enabled())
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            NULL, &vtable->field[field_idx]->field_name);
+  DBUG_RETURN(res);
 }
 
 
@@ -719,7 +728,11 @@ int sp_rcontext::set_variable_row_field_by_name(THD *thd, uint var_idx,
   if (find_row_field_by_name_or_error(&field_idx, var_idx, field_name))
     DBUG_RETURN(true);
   Virtual_tmp_table *vtable= virtual_tmp_table_for_row(var_idx);
-  DBUG_RETURN(thd->sp_eval_expr(vtable->field[field_idx], value));
+  int res= thd->sp_eval_expr(vtable->field[field_idx], value);
+  if (!res && mysql_audit_debug_enabled())
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            NULL, &vtable->field[field_idx]->field_name);
+  DBUG_RETURN(res);
 }
 
 
@@ -729,7 +742,11 @@ int sp_rcontext::set_variable_row(THD *thd, uint var_idx, List<Item> &items)
   DBUG_ASSERT(get_variable(var_idx)->cols() == items.elements);
   Virtual_tmp_table *vtable= virtual_tmp_table_for_row(var_idx);
   Sp_eval_expr_state state(thd);
-  DBUG_RETURN(vtable->sp_set_all_fields_from_item_list(thd, items));
+  int res= vtable->sp_set_all_fields_from_item_list(thd, items);
+  if (!res && mysql_audit_debug_enabled())
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            NULL, NULL);
+  DBUG_RETURN(res);
 }
 
 
@@ -751,8 +768,12 @@ int sp_rcontext::set_variable_composite_by_name(THD *thd, uint var_idx,
   DBUG_ASSERT(get_variable(var_idx)->type() == Item::FIELD_ITEM);
   DBUG_ASSERT(get_variable(var_idx)->cmp_type() == ROW_RESULT);
 
-  DBUG_RETURN(set_variable_composite_by_name(thd, get_variable(var_idx),
-                                             name, value));
+  int res= set_variable_composite_by_name(thd, get_variable(var_idx),
+                                          name, value);
+  if (!res && mysql_audit_debug_enabled())
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            &name, NULL);
+  DBUG_RETURN(res);
 }
 
 
@@ -800,8 +821,12 @@ sp_rcontext::set_variable_composite_field_by_key(THD *thd,
   elem= handler->prepare_for_set(elem);
   DBUG_ASSERT(elem);
 
-  DBUG_RETURN(set_variable_composite_by_name(thd, elem, field_name, value) ||
-              handler->finalize_for_set(elem));
+  int res= set_variable_composite_by_name(thd, elem, field_name, value) ||
+           handler->finalize_for_set(elem);
+  if (!res && mysql_audit_debug_enabled())
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            &elem_name, &field_name);
+  DBUG_RETURN(res);
 }
 
 

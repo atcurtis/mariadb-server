@@ -75,24 +75,34 @@ END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
 # events:
 ENTER PROCEDURE test.p1 depth=0
 STATEMENT PROCEDURE test.p1 line=3 depth=0
+VARIABLE PROCEDURE test.p1 line=3 depth=0 local a
 STATEMENT PROCEDURE test.p1 line=4 depth=0
+VARIABLE PROCEDURE test.p1 line=4 depth=0 local b
+VARIABLE PROCEDURE test.p1 line=4 depth=0 local c
 STATEMENT PROCEDURE test.p1 line=8 depth=0
+VARIABLE PROCEDURE test.p1 line=8 depth=0 local a
 STATEMENT PROCEDURE test.p1 line=11 depth=0
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local a
 STATEMENT PROCEDURE test.p1 line=12 depth=0
 STATEMENT PROCEDURE test.p1 line=14 depth=0
 STATEMENT PROCEDURE test.p1 line=15 depth=0
+VARIABLE PROCEDURE test.p1 line=15 depth=0 local b
 STATEMENT PROCEDURE test.p1 line=11 depth=0
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local a
 STATEMENT PROCEDURE test.p1 line=12 depth=0
 STATEMENT PROCEDURE test.p1 line=14 depth=0
 STATEMENT PROCEDURE test.p1 line=11 depth=0
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local a
 STATEMENT PROCEDURE test.p1 line=12 depth=0
 STATEMENT PROCEDURE test.p1 line=17 depth=0
 STATEMENT PROCEDURE test.p1 line=19 depth=0
 STATEMENT PROCEDURE test.p1 line=22 depth=0
 STATEMENT PROCEDURE test.p1 line=25 depth=0
+VARIABLE PROCEDURE test.p1 line=25 depth=0 local a
 STATEMENT PROCEDURE test.p1 line=22 depth=0
 STATEMENT PROCEDURE test.p1 line=28 depth=0
 STATEMENT PROCEDURE test.p1 line=31 depth=0
+VARIABLE PROCEDURE test.p1 line=31 depth=0 local b
 LEAVE PROCEDURE test.p1 depth=0
 # end
 # A package. Expected: 2, 14; 4, 6; 10. The lines are those of SHOW CREATE PACKAGE BODY
@@ -136,15 +146,19 @@ END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
 # events:
 ENTER PACKAGE BODY test.pkg depth=0
 STATEMENT PACKAGE BODY test.pkg line=2 depth=0
+VARIABLE PACKAGE BODY test.pkg line=2 depth=0 local v
 STATEMENT PACKAGE BODY test.pkg line=14 depth=0
+VARIABLE PACKAGE BODY test.pkg line=14 depth=0 local v
 LEAVE PACKAGE BODY test.pkg depth=0
 ENTER PROCEDURE test.pkg.one depth=0
 STATEMENT PROCEDURE test.pkg.one line=4 depth=0
+VARIABLE PROCEDURE test.pkg.one line=4 depth=0 local x
 STATEMENT PROCEDURE test.pkg.one line=6 depth=0
 ENTER FUNCTION test.pkg.two depth=1
 STATEMENT FUNCTION test.pkg.two line=10 depth=1
 RETURN FUNCTION test.pkg.two line=10 depth=1
 LEAVE FUNCTION test.pkg.two depth=1
+VARIABLE PROCEDURE test.pkg.one line=6 depth=0 local x
 LEAVE PROCEDURE test.pkg.one depth=0
 # end
 DROP PACKAGE pkg;

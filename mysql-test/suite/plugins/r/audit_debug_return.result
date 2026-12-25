@@ -157,6 +157,7 @@ ENTER PROCEDURE test.p1 depth=0
   frame 0 PROCEDURE p1 line=0 visible=1 own=1
 STATEMENT PROCEDURE test.p1 line=2 depth=0
   frame 0 PROCEDURE p1 line=2 visible=1 own=1
+VARIABLE PROCEDURE test.p1 line=2 depth=0 user r
 LEAVE PROCEDURE test.p1 depth=0
 # end
 # One which returns has no value

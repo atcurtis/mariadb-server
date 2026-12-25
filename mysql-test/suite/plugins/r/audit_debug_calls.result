@@ -28,8 +28,10 @@ ENTER FUNCTION test.f1 depth=2
 STATEMENT FUNCTION test.f1 line=2 depth=2
 RETURN FUNCTION test.f1 line=2 depth=2
 LEAVE FUNCTION test.f1 depth=2
+VARIABLE PROCEDURE test.p2 line=3 depth=1 user r
 LEAVE PROCEDURE test.p2 depth=1
 STATEMENT PROCEDURE test.p1 line=4 depth=0
+VARIABLE PROCEDURE test.p1 line=4 depth=0 user r
 LEAVE PROCEDURE test.p1 depth=0
 # end
 # Recursion. Depths 0, 1, 2
@@ -99,6 +101,7 @@ ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=2 depth=0
 ENTER FUNCTION test.e1 language=Deep_Thought depth=1
 LEAVE FUNCTION test.e1 language=Deep_Thought depth=1
+VARIABLE PROCEDURE test.p4 line=2 depth=0 user r
 LEAVE PROCEDURE test.p4 depth=0
 # end
 # An empty routine
@@ -137,18 +140,22 @@ g1(a)
 # events:
 ENTER FUNCTION test.g1 depth=0
 STATEMENT FUNCTION test.g1 line=3 depth=0
+VARIABLE FUNCTION test.g1 line=3 depth=0 local s
 STATEMENT FUNCTION test.g1 line=6 depth=0
 STATEMENT FUNCTION test.g1 line=7 depth=0
+VARIABLE FUNCTION test.g1 line=7 depth=0 local s
 STATEMENT FUNCTION test.g1 line=6 depth=0
 LEAVE FUNCTION test.g1 depth=0
 ENTER FUNCTION test.g1 depth=0
 STATEMENT FUNCTION test.g1 line=6 depth=0
 STATEMENT FUNCTION test.g1 line=7 depth=0
+VARIABLE FUNCTION test.g1 line=7 depth=0 local s
 STATEMENT FUNCTION test.g1 line=6 depth=0
 LEAVE FUNCTION test.g1 depth=0
 ENTER FUNCTION test.g1 depth=0
 STATEMENT FUNCTION test.g1 line=6 depth=0
 STATEMENT FUNCTION test.g1 line=7 depth=0
+VARIABLE FUNCTION test.g1 line=7 depth=0 local s
 STATEMENT FUNCTION test.g1 line=6 depth=0
 LEAVE FUNCTION test.g1 depth=0
 ENTER FUNCTION test.g1 depth=0

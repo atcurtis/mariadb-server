@@ -17,6 +17,7 @@ ERROR 42S02: Table 'test.no_such_table' doesn't exist
 # events:
 ENTER PROCEDURE test.p1 depth=0
 STATEMENT PROCEDURE test.p1 line=3 depth=0
+VARIABLE PROCEDURE test.p1 line=3 depth=0 user r
 STATEMENT PROCEDURE test.p1 line=4 depth=0
 RAISE PROCEDURE test.p1 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
 CONDITION PROCEDURE test.p1 handled=0 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
@@ -36,7 +37,9 @@ STATEMENT PROCEDURE test.p2 line=4 depth=0
 RAISE PROCEDURE test.p2 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
 CONDITION PROCEDURE test.p2 handled=1 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
 STATEMENT PROCEDURE test.p2 line=3 depth=0
+VARIABLE PROCEDURE test.p2 line=3 depth=0 user r
 STATEMENT PROCEDURE test.p2 line=5 depth=0
+VARIABLE PROCEDURE test.p2 line=5 depth=0 user r
 LEAVE PROCEDURE test.p2 depth=0
 # end
 # An EXIT handler: handled, then line 3
@@ -53,6 +56,7 @@ STATEMENT PROCEDURE test.p3 line=4 depth=0
 RAISE PROCEDURE test.p3 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
 CONDITION PROCEDURE test.p3 handled=1 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
 STATEMENT PROCEDURE test.p3 line=3 depth=0
+VARIABLE PROCEDURE test.p3 line=3 depth=0 user r
 LEAVE PROCEDURE test.p3 depth=0
 # end
 # A handler for something else does not handle it
@@ -130,6 +134,7 @@ STATEMENT PROCEDURE test.p8 line=4 depth=0
 RAISE PROCEDURE test.p8 line=4 depth=0 warning 1265 01000 Data truncated for column 'a' at row 1
 CONDITION PROCEDURE test.p8 handled=1 line=4 depth=0 warning 1265 01000 Data truncated for column 'a' at row 1
 STATEMENT PROCEDURE test.p8 line=3 depth=0
+VARIABLE PROCEDURE test.p8 line=3 depth=0 user r
 LEAVE PROCEDURE test.p8 depth=0
 # end
 SET sql_mode= DEFAULT//
@@ -143,10 +148,12 @@ END//
 # CALL p9()
 # events:
 ENTER PROCEDURE test.p9 depth=0
+VARIABLE PROCEDURE test.p9 line=0 depth=0 local v
 STATEMENT PROCEDURE test.p9 line=5 depth=0
 RAISE PROCEDURE test.p9 line=5 depth=0 warning 1329 02000 No data - zero rows fetched, selected, or processed
 CONDITION PROCEDURE test.p9 handled=1 line=5 depth=0 warning 1329 02000 No data - zero rows fetched, selected, or processed
 STATEMENT PROCEDURE test.p9 line=4 depth=0
+VARIABLE PROCEDURE test.p9 line=4 depth=0 user r
 LEAVE PROCEDURE test.p9 depth=0
 # end
 # Through two routines: a condition in each
@@ -162,6 +169,7 @@ ERROR 23000: Duplicate entry '1' for key 'PRIMARY'
 # events:
 ENTER PROCEDURE test.p11 depth=0
 STATEMENT PROCEDURE test.p11 line=3 depth=0
+VARIABLE PROCEDURE test.p11 line=3 depth=0 user r
 STATEMENT PROCEDURE test.p11 line=4 depth=0
 ENTER PROCEDURE test.p10 depth=1
 STATEMENT PROCEDURE test.p10 line=2 depth=1
@@ -188,6 +196,7 @@ CONDITION PROCEDURE test.p10 handled=0 line=2 depth=1 error 1062 23000 Duplicate
 LEAVE PROCEDURE test.p10 depth=1
 CONDITION PROCEDURE test.p12 handled=1 line=4 depth=0 error 1062 23000 Duplicate entry '1' for key 'PRIMARY'
 STATEMENT PROCEDURE test.p12 line=3 depth=0
+VARIABLE PROCEDURE test.p12 line=3 depth=0 user r
 LEAVE PROCEDURE test.p12 depth=0
 # end
 # Outside any routine

@@ -28,6 +28,7 @@
 #include <mysql/plugin_audit.h>
 
 #define LOG_NAME "audit_debug_test.log"
+#define OWN_PREFIX "audit_debug_test_"
 
 static FILE *trace_file;
 static std::mutex LOCK_trace;
@@ -292,6 +293,24 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
       if (event->routine_type)
         print_routine(event);
       print_condition(event);
+      break;
+    case MARIADB_AUDIT_DEBUG_VARIABLE:
+    {
+      static const char *kinds[]= { "local", "user", "session", "global" };
+      /* Its own are how a test asks for the trace, and not worth a line */
+      if (event->variable.length > sizeof(OWN_PREFIX) - 1 &&
+          !strncmp(event->variable.str, OWN_PREFIX, sizeof(OWN_PREFIX) - 1))
+        break;
+      fprintf(trace_file, "VARIABLE");
+      if (event->routine_type)
+        print_routine(event);
+      fprintf(trace_file, " line=%u depth=%u %s %.*s\n", event->line,
+              event->depth, kinds[event->variable_kind],
+              (int) event->variable.length, event->variable.str);
+      break;
+    }
+    case MARIADB_AUDIT_DEBUG_RESET:
+      fprintf(trace_file, "RESET\n");
       break;
     case MARIADB_AUDIT_DEBUG_STATEMENT:
       fprintf(trace_file, "STATEMENT");

@@ -32,6 +32,7 @@ STATEMENT PROCEDURE test.p1 line=3 depth=0
       b varchar(10) NULL
     a int(11) '1'
     b decimal(10,3) NULL
+VARIABLE PROCEDURE test.p1 line=3 depth=0 local v
 STATEMENT PROCEDURE test.p1 line=4 depth=0
   frame 0 PROCEDURE p1 line=4 visible=1 own=1
     v varchar(20) 'crème'
@@ -43,6 +44,8 @@ STATEMENT PROCEDURE test.p1 line=4 depth=0
       b varchar(10) NULL
     a int(11) '1'
     b decimal(10,3) NULL
+VARIABLE PROCEDURE test.p1 line=4 depth=0 local d
+VARIABLE PROCEDURE test.p1 line=4 depth=0 local n
 STATEMENT PROCEDURE test.p1 line=6 depth=0
   frame 0 PROCEDURE p1 line=6 visible=1 own=1
     v varchar(20) 'crème'
@@ -54,6 +57,7 @@ STATEMENT PROCEDURE test.p1 line=6 depth=0
       b varchar(10) NULL
     a int(11) '1'
     b decimal(10,3) NULL
+VARIABLE PROCEDURE test.p1 line=6 depth=0 local t
 STATEMENT PROCEDURE test.p1 line=7 depth=0
   frame 0 PROCEDURE p1 line=7 visible=1 own=1
     v varchar(20) 'crème'
@@ -65,6 +69,7 @@ STATEMENT PROCEDURE test.p1 line=7 depth=0
       b varchar(10) NULL
     a int(11) '1'
     b decimal(10,3) NULL
+VARIABLE PROCEDURE test.p1 line=7 depth=0 local r
 STATEMENT PROCEDURE test.p1 line=8 depth=0
   frame 0 PROCEDURE p1 line=8 visible=1 own=1
     v varchar(20) 'crème'
@@ -76,7 +81,9 @@ STATEMENT PROCEDURE test.p1 line=8 depth=0
       b varchar(10) 'one'
     a int(11) '1'
     b decimal(10,3) NULL
+VARIABLE PROCEDURE test.p1 line=8 depth=0 local b
 LEAVE PROCEDURE test.p1 depth=0
+VARIABLE line=0 depth=0 user b
 # end
 # x of the inner block, then that of the outer; y only in its block.
 # Frame 1 is the caller
@@ -103,6 +110,7 @@ ENTER PROCEDURE test.p3 depth=0
 STATEMENT PROCEDURE test.p3 line=3 depth=0
   frame 0 PROCEDURE p3 line=3 visible=1 own=1
     c int(11) NULL
+VARIABLE PROCEDURE test.p3 line=3 depth=0 local c
 STATEMENT PROCEDURE test.p3 line=4 depth=0
   frame 0 PROCEDURE p3 line=4 visible=1 own=1
     c int(11) '9'
@@ -118,6 +126,7 @@ STATEMENT PROCEDURE test.p2 line=3 depth=1
     z int(11) '10'
   frame 1 PROCEDURE p3 line=4 visible=1 own=1
     c int(11) '9'
+VARIABLE PROCEDURE test.p2 line=3 depth=1 local x
 STATEMENT PROCEDURE test.p2 line=5 depth=1
   frame 0 PROCEDURE p2 line=5 visible=1 own=1
     x varchar(5) NULL
@@ -126,6 +135,7 @@ STATEMENT PROCEDURE test.p2 line=5 depth=1
     z int(11) '10'
   frame 1 PROCEDURE p3 line=4 visible=1 own=1
     c int(11) '9'
+VARIABLE PROCEDURE test.p2 line=5 depth=1 local x
 STATEMENT PROCEDURE test.p2 line=6 depth=1
   frame 0 PROCEDURE p2 line=6 visible=1 own=1
     x varchar(5) 'in'
@@ -134,6 +144,7 @@ STATEMENT PROCEDURE test.p2 line=6 depth=1
     z int(11) '10'
   frame 1 PROCEDURE p3 line=4 visible=1 own=1
     c int(11) '9'
+VARIABLE PROCEDURE test.p2 line=6 depth=1 local y
 STATEMENT PROCEDURE test.p2 line=7 depth=1
   frame 0 PROCEDURE p2 line=7 visible=1 own=1
     x varchar(5) 'in'
@@ -142,12 +153,14 @@ STATEMENT PROCEDURE test.p2 line=7 depth=1
     z int(11) '10'
   frame 1 PROCEDURE p3 line=4 visible=1 own=1
     c int(11) '9'
+VARIABLE PROCEDURE test.p2 line=7 depth=1 local y
 STATEMENT PROCEDURE test.p2 line=9 depth=1
   frame 0 PROCEDURE p2 line=9 visible=1 own=1
     x int(11) '1'
     z int(11) '10'
   frame 1 PROCEDURE p3 line=4 visible=1 own=1
     c int(11) '9'
+VARIABLE PROCEDURE test.p2 line=9 depth=1 local x
 LEAVE PROCEDURE test.p2 depth=1
 LEAVE PROCEDURE test.p3 depth=0
 # end
@@ -170,9 +183,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set x=42: done
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -186,9 +203,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set r.a=43: done
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -202,9 +223,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set v=é: done
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -218,9 +243,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set t=other: done
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -234,9 +263,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set x=NULL: done
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -251,9 +284,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set x=abc: failed
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -267,9 +304,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set v=toolong: failed
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -283,9 +324,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set r=1: failed
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -299,9 +344,13 @@ Level	Code	Message
 # events:
 ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+VARIABLE PROCEDURE test.p4 line=3 depth=0 local x
 STATEMENT PROCEDURE test.p4 line=4 depth=0
+VARIABLE PROCEDURE test.p4 line=4 depth=0 local v
 STATEMENT PROCEDURE test.p4 line=5 depth=0
+VARIABLE PROCEDURE test.p4 line=5 depth=0 local t
 STATEMENT PROCEDURE test.p4 line=6 depth=0
+VARIABLE PROCEDURE test.p4 line=6 depth=0 local r
 STATEMENT PROCEDURE test.p4 line=7 depth=0
   set x=1: failed
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -321,14 +370,20 @@ c
 # events:
 ENTER PROCEDURE test.p5 depth=0
 STATEMENT PROCEDURE test.p5 line=3 depth=0
+VARIABLE PROCEDURE test.p5 line=3 depth=0 local c
 STATEMENT PROCEDURE test.p5 line=4 depth=0
 ENTER PROCEDURE test.p2 depth=1
 STATEMENT PROCEDURE test.p2 line=3 depth=1
+VARIABLE PROCEDURE test.p2 line=3 depth=1 local x
 STATEMENT PROCEDURE test.p2 line=5 depth=1
+VARIABLE PROCEDURE test.p2 line=5 depth=1 local x
 STATEMENT PROCEDURE test.p2 line=6 depth=1
+VARIABLE PROCEDURE test.p2 line=6 depth=1 local y
 STATEMENT PROCEDURE test.p2 line=7 depth=1
+VARIABLE PROCEDURE test.p2 line=7 depth=1 local y
 STATEMENT PROCEDURE test.p2 line=9 depth=1
   set c=10: done
+VARIABLE PROCEDURE test.p2 line=9 depth=1 local x
 LEAVE PROCEDURE test.p2 depth=1
 STATEMENT PROCEDURE test.p5 line=5 depth=0
 LEAVE PROCEDURE test.p5 depth=0
@@ -368,21 +423,26 @@ first	second	1	x
 ENTER PROCEDURE test.o1 depth=0
   lines: 9 10 11 12
   frame 0 PROCEDURE o1 line=0 visible=1 own=1
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local n
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local r
 STATEMENT PROCEDURE test.o1 line=9 depth=0
   frame 0 PROCEDURE o1 line=9 visible=1 own=1
     n associative_array NULL
     r associative_array NULL
+VARIABLE PROCEDURE test.o1 line=9 depth=0 local n('one')
 STATEMENT PROCEDURE test.o1 line=10 depth=0
   frame 0 PROCEDURE o1 line=10 visible=1 own=1
     n associative_array (1)
       one varchar(20) 'first'
     r associative_array NULL
+VARIABLE PROCEDURE test.o1 line=10 depth=0 local n('two')
 STATEMENT PROCEDURE test.o1 line=11 depth=0
   frame 0 PROCEDURE o1 line=11 visible=1 own=1
     n associative_array (2)
       one varchar(20) 'first'
       two varchar(20) 'second'
     r associative_array NULL
+VARIABLE PROCEDURE test.o1 line=11 depth=0 local r('5')
 STATEMENT PROCEDURE test.o1 line=12 depth=0
   frame 0 PROCEDURE o1 line=12 visible=1 own=1
     n associative_array (2)
@@ -402,6 +462,7 @@ ENTER PACKAGE BODY test.pkg depth=0
 STATEMENT PACKAGE BODY test.pkg line=2 depth=0
   frame 0 PACKAGE BODY pkg line=2 visible=1 own=1
     v int(11) NULL
+VARIABLE PACKAGE BODY test.pkg line=2 depth=0 local v
 LEAVE PACKAGE BODY test.pkg depth=0
 ENTER PROCEDURE test.pkg.one depth=0
   lines: 4 6
@@ -411,10 +472,12 @@ STATEMENT PROCEDURE test.pkg.one line=4 depth=0
   frame 0 PROCEDURE pkg.one line=4 visible=1 own=1
     x int(11) NULL
     v int(11) '7'
+VARIABLE PROCEDURE test.pkg.one line=4 depth=0 local x
 STATEMENT PROCEDURE test.pkg.one line=6 depth=0
   frame 0 PROCEDURE pkg.one line=6 visible=1 own=1
     x int(11) '1'
     v int(11) '7'
+VARIABLE PROCEDURE test.pkg.one line=6 depth=0 local x
 LEAVE PROCEDURE test.pkg.one depth=0
 # end
 SET audit_debug_test_variables= OFF//
@@ -424,9 +487,14 @@ n('one')	n('two')	r(5).a	r(5).b
 first	changed	1	x
 # events:
 ENTER PROCEDURE test.o1 depth=0
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local n
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local r
 STATEMENT PROCEDURE test.o1 line=9 depth=0
+VARIABLE PROCEDURE test.o1 line=9 depth=0 local n('one')
 STATEMENT PROCEDURE test.o1 line=10 depth=0
+VARIABLE PROCEDURE test.o1 line=10 depth=0 local n('two')
 STATEMENT PROCEDURE test.o1 line=11 depth=0
+VARIABLE PROCEDURE test.o1 line=11 depth=0 local r('5')
 STATEMENT PROCEDURE test.o1 line=12 depth=0
   set n.two=changed: done
 LEAVE PROCEDURE test.o1 depth=0
@@ -437,9 +505,14 @@ n('one')	n('two')	r(5).a	r(5).b
 first	second	1	y
 # events:
 ENTER PROCEDURE test.o1 depth=0
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local n
+VARIABLE PROCEDURE test.o1 line=0 depth=0 local r
 STATEMENT PROCEDURE test.o1 line=9 depth=0
+VARIABLE PROCEDURE test.o1 line=9 depth=0 local n('one')
 STATEMENT PROCEDURE test.o1 line=10 depth=0
+VARIABLE PROCEDURE test.o1 line=10 depth=0 local n('two')
 STATEMENT PROCEDURE test.o1 line=11 depth=0
+VARIABLE PROCEDURE test.o1 line=11 depth=0 local r('5')
 STATEMENT PROCEDURE test.o1 line=12 depth=0
   set r.5.b=y: done
 LEAVE PROCEDURE test.o1 depth=0
