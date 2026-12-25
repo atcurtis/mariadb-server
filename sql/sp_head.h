@@ -210,6 +210,7 @@ public:
 
   sp_package *m_parent;
   const Sp_handler *m_handler;
+  const LEX_CSTRING *m_trigger_table;   ///< whose trigger is executed
   uint m_flags;                 // Boolean attributes of a stored routine
   bool is_table_function() const { return m_flags & IS_TABLE_FUNCTION; }
 

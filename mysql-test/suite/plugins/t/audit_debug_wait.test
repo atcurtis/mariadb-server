@@ -1,0 +1,25 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # A session which waits for an audit plugin
+--echo #
+--source suite/plugins/include/audit_debug_wait.inc
+
+--echo # Shutdown
+connect (con2,localhost,root,,test);
+SET audit_debug_test_pause= 5;
+--send CALL p1()
+connection default;
+--source include/wait_condition.inc
+--source include/restart_mysqld.inc
+connection con2;
+--error ER_SERVER_SHUTDOWN,ER_CONNECTION_KILLED,2006,2013,2026
+--reap
+disconnect con2;
+connection default;
+
+DROP PROCEDURE p1;
+UNINSTALL SONAME 'audit_debug_test';

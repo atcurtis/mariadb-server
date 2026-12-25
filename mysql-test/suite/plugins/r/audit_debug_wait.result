@@ -1,0 +1,57 @@
+#
+# A session which waits for an audit plugin
+#
+INSTALL SONAME 'audit_debug_test';
+CREATE PROCEDURE p1()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET @r= 'handled';
+SET @r= 1;
+SET @r= 2;
+SET @r= 3;
+END//
+connect  con1,localhost,root,,test;
+SET audit_debug_test_pause= 5;
+# Resume
+CALL p1();
+connection default;
+SET GLOBAL audit_debug_test_resume= 1;
+connection con1;
+SELECT @r;
+@r
+3
+# KILL QUERY
+CALL p1();
+connection default;
+connection con1;
+ERROR 70100: Query execution was interrupted
+# Line 5 was not executed, nor the handler
+SELECT @r;
+@r
+1
+# max_statement_time
+SET max_statement_time= 0.5;
+CALL p1();
+ERROR 70100: Query was interrupted: execution time limit 0.5 sec exceeded
+SET max_statement_time= 0;
+SELECT @r;
+@r
+1
+# KILL CONNECTION
+CALL p1();
+connection default;
+connection con1;
+Got one of the listed errors
+connection default;
+disconnect con1;
+# Shutdown
+connect  con2,localhost,root,,test;
+SET audit_debug_test_pause= 5;
+CALL p1();
+connection default;
+# restart
+connection con2;
+Got one of the listed errors
+disconnect con2;
+connection default;
+DROP PROCEDURE p1;
+UNINSTALL SONAME 'audit_debug_test';

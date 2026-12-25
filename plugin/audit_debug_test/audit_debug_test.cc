@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <mutex>
+#include <set>
 #include <mysql/plugin.h>
 #include <mysql/plugin_audit.h>
 
@@ -30,6 +31,9 @@
 
 static FILE *trace_file;
 static std::mutex LOCK_trace;
+/* The sessions which wait, under LOCK_trace */
+static std::set<unsigned long> paused;
+static const struct mariadb_audit_debug_services *services;
 
 /* Turning the trace on empties the log */
 static void trace_update(MYSQL_THD, struct st_mysql_sys_var *, void *var,
@@ -47,9 +51,45 @@ static MYSQL_THDVAR_BOOL(trace, PLUGIN_VAR_OPCMDARG,
                          "Write the debug events of this session to "
                          LOG_NAME, NULL, trace_update, FALSE);
 
+static MYSQL_THDVAR_BOOL(variables, PLUGIN_VAR_OPCMDARG,
+                         "Write the variables of the routine and its callers "
+                         "too, and the lines of each routine it enters",
+                         NULL, NULL, FALSE);
+
+static MYSQL_THDVAR_STR(set, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
+                        "line:frame:name=value, for each time that a "
+                        "statement at that line begins. The name can have "
+                        "parts, as r.a, and NULL is a value",
+                        NULL, NULL, NULL);
+
+static MYSQL_THDVAR_UINT(pause, PLUGIN_VAR_RQCMDARG,
+                         "A line to wait at", NULL, NULL, 0, 0, UINT_MAX, 1);
+
+static my_bool resume;
+
+/* Whatever it is set to, those which wait go on */
+static void resume_update(MYSQL_THD, struct st_mysql_sys_var *, void *,
+                          const void *)
+{
+  std::set<unsigned long> ids;
+  LOCK_trace.lock();
+  ids.swap(paused);
+  LOCK_trace.unlock();
+  for (unsigned long id : ids)
+    services->wake(id);
+}
+
+static MYSQL_SYSVAR_BOOL(resume, resume, PLUGIN_VAR_OPCMDARG,
+                         "Let the sessions which wait go on",
+                         NULL, resume_update, FALSE);
+
 static struct st_mysql_sys_var *system_variables[]=
 {
   MYSQL_SYSVAR(trace),
+  MYSQL_SYSVAR(variables),
+  MYSQL_SYSVAR(set),
+  MYSQL_SYSVAR(pause),
+  MYSQL_SYSVAR(resume),
   NULL
 };
 
@@ -76,16 +116,129 @@ static void print_condition(const struct mariadb_event_debug *event)
 }
 
 
+#define MAX_PATH 4
+
+static void print_variable(MYSQL_THD thd, unsigned int frame,
+                           unsigned int *path, unsigned int length)
+{
+  struct mariadb_audit_debug_value value;
+  fprintf(trace_file, "  %*s", (int) length * 2, "");
+  if (services->variable(thd, frame, path, length, &value))
+  {
+    fprintf(trace_file, "failed\n");
+    return;
+  }
+  fprintf(trace_file, "%.*s %.*s", (int) value.name.length, value.name.str,
+          (int) value.type.length, value.type.str);
+  if (value.is_null)
+    fprintf(trace_file, " NULL\n");
+  else if (value.children)
+    fprintf(trace_file, " (%u)\n", value.children);
+  else
+    fprintf(trace_file, " '%.*s'\n",
+            (int) value.value.length, value.value.str);
+  for (unsigned int i= 0; i < value.children && length < MAX_PATH; i++)
+  {
+    path[length]= i;
+    print_variable(thd, frame, path, length + 1);
+  }
+}
+
+
+static void print_frames(MYSQL_THD thd)
+{
+  struct mariadb_audit_debug_frame frame;
+  unsigned int path[MAX_PATH];
+  for (unsigned int i= 0; !services->frame(thd, i, &frame); i++)
+  {
+    fprintf(trace_file, "  frame %u %s %.*s line=%u visible=%d own=%d\n", i,
+            frame.routine_type, (int) frame.routine.length, frame.routine.str,
+            frame.line, frame.source_visible, frame.own_rights);
+    for (path[0]= 0; path[0] < frame.variables; path[0]++)
+      print_variable(thd, i, path, 1);
+  }
+}
+
+
+static void print_lines(MYSQL_THD thd)
+{
+  unsigned int lines[100];
+  unsigned int n= services->lines(thd, 0, lines, 100);
+  fprintf(trace_file, "  lines:");
+  for (unsigned int i= 0; i < n && i < 100; i++)
+    fprintf(trace_file, " %u", lines[i]);
+  fprintf(trace_file, "\n");
+}
+
+
+/* Do what audit_debug_test_set says */
+static void set_variable(MYSQL_THD thd, unsigned int at, const char *what)
+{
+  unsigned int line, frame, path[MAX_PATH], length= 0;
+  int start= 0;
+  struct mariadb_audit_debug_value value;
+  if (sscanf(what, "%u:%u:%n", &line, &frame, &start) < 2 || !start ||
+      line != at)
+    return;
+  const char *name= what + start, *to= strchr(name, '=');
+  if (!to)
+    return;
+  bool failed= false;
+  while (!failed && name < to && length < MAX_PATH)
+  {
+    size_t len= strcspn(name, ".=");
+    for (path[length]= 0;
+         !(failed= services->variable(thd, frame, path, length + 1, &value));
+         path[length]++)
+      if (value.name.length == len && !memcmp(value.name.str, name, len))
+        break;
+    name+= len + 1;
+    length++;
+  }
+  to++;
+  if (!failed)
+    failed= services->set_variable(thd, frame, path, length, to, strlen(to),
+                                   !strcmp(to, "NULL"));
+  fprintf(trace_file, "  set %s: %s\n", what + start,
+          failed ? "failed" : "done");
+}
+
+
+/* Let the session wait until audit_debug_test_resume or a KILL */
+static void wait_here(MYSQL_THD thd, unsigned long thread_id)
+{
+  int res= MARIADB_AUDIT_DEBUG_WOKEN;
+  LOCK_trace.lock();
+  paused.insert(thread_id);
+  while (paused.count(thread_id) && res != MARIADB_AUDIT_DEBUG_KILLED)
+  {
+    LOCK_trace.unlock();
+    res= services->wait(thd, 1000);
+    LOCK_trace.lock();
+  }
+  paused.erase(thread_id);
+  if (trace_file && THDVAR(thd, trace))
+  {
+    fprintf(trace_file, "  waited: %s\n",
+            res == MARIADB_AUDIT_DEBUG_KILLED ? "killed" : "resumed");
+    fflush(trace_file);
+  }
+  LOCK_trace.unlock();
+}
+
+
 static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
 {
-  if (event_class != MARIADB_AUDIT_DEBUG_CLASS || !THDVAR(thd, trace))
+  if (event_class != MARIADB_AUDIT_DEBUG_CLASS)
     return;
 
   const struct mariadb_event_debug *event=
     static_cast<const struct mariadb_event_debug *>(data);
 
   LOCK_trace.lock();
-  if (trace_file)
+  if (event->may_block)
+    services= event->services;
+  if (trace_file && THDVAR(thd, trace))
   {
     switch (event->event_subclass)
     {
@@ -93,6 +246,11 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
       fprintf(trace_file, "ENTER");
       print_routine(event);
       fprintf(trace_file, " depth=%u\n", event->depth);
+      if (THDVAR(thd, variables))
+      {
+        print_lines(thd);
+        print_frames(thd);
+      }
       break;
     case MARIADB_AUDIT_DEBUG_LEAVE:
       fprintf(trace_file, "LEAVE");
@@ -115,11 +273,19 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
       fprintf(trace_file, "STATEMENT");
       print_routine(event);
       fprintf(trace_file, " line=%u depth=%u\n", event->line, event->depth);
+      if (THDVAR(thd, set))
+        set_variable(thd, event->line, THDVAR(thd, set));
+      if (THDVAR(thd, variables))
+        print_frames(thd);
       break;
     }
     fflush(trace_file);
   }
   LOCK_trace.unlock();
+
+  if (event->event_subclass == MARIADB_AUDIT_DEBUG_STATEMENT &&
+      THDVAR(thd, pause) && event->line == THDVAR(thd, pause))
+    wait_here(thd, event->thread_id);
 }
 
 

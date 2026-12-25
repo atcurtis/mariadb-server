@@ -785,7 +785,46 @@ enum mariadb_audit_debug_variable
   MARIADB_AUDIT_DEBUG_SESSION,
   MARIADB_AUDIT_DEBUG_GLOBAL
 };
-struct mariadb_audit_debug_services;
+struct mariadb_audit_debug_frame
+{
+  const char *routine_type;
+  MYSQL_CONST_LEX_STRING database;
+  MYSQL_CONST_LEX_STRING routine;
+  MYSQL_CONST_LEX_STRING language;
+  unsigned int line;
+  int source_visible;
+  int own_rights;
+  unsigned int variables;
+};
+struct mariadb_audit_debug_value
+{
+  MYSQL_CONST_LEX_STRING name;
+  MYSQL_CONST_LEX_STRING type;
+  MYSQL_CONST_LEX_STRING value;
+  int is_null;
+  unsigned int children;
+};
+enum mariadb_audit_debug_wait
+{
+  MARIADB_AUDIT_DEBUG_WOKEN,
+  MARIADB_AUDIT_DEBUG_TIMEOUT,
+  MARIADB_AUDIT_DEBUG_KILLED
+};
+struct mariadb_audit_debug_services
+{
+  int (*frame)(THD* thd, unsigned int frame,
+               struct mariadb_audit_debug_frame *to);
+  int (*variable)(THD* thd, unsigned int frame,
+                  const unsigned int *path, unsigned int path_length,
+                  struct mariadb_audit_debug_value *to);
+  int (*set_variable)(THD* thd, unsigned int frame,
+                      const unsigned int *path, unsigned int path_length,
+                      const char *value, size_t length, int is_null);
+  unsigned int (*lines)(THD* thd, unsigned int frame,
+                        unsigned int *to, unsigned int size);
+  int (*wait)(THD* thd, unsigned int milliseconds);
+  int (*wake)(unsigned long thread_id);
+};
 struct mariadb_event_debug
 {
   unsigned int event_subclass;

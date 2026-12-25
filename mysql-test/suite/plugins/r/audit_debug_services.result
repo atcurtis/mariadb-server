@@ -1,0 +1,459 @@
+#
+# What an audit plugin can see of a routine, and change in it
+#
+INSTALL SONAME 'audit_debug_test';
+SET NAMES utf8mb4;
+SET audit_debug_test_variables= ON;
+# Types, and before anything is set
+CREATE PROCEDURE p1(a INT, OUT b DECIMAL(10,3))
+BEGIN
+DECLARE v VARCHAR(20) CHARACTER SET latin1 DEFAULT 'crème';
+DECLARE d DATETIME DEFAULT '2026-12-24 01:02:03';
+DECLARE n INT;
+DECLARE t LONGTEXT DEFAULT REPEAT('x', 10);
+DECLARE r ROW (a INT, b VARCHAR(10)) DEFAULT ROW(1, 'one');
+SET b= a / 8;
+END//
+# CALL p1(1, @b)
+# events:
+ENTER PROCEDURE test.p1 depth=0
+  lines: 3 4 6 7 8
+  frame 0 PROCEDURE p1 line=0 visible=1 own=1
+    a int(11) '1'
+    b decimal(10,3) NULL
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+  frame 0 PROCEDURE p1 line=3 visible=1 own=1
+    v varchar(20) NULL
+    d datetime NULL
+    n int(11) NULL
+    t longtext NULL
+    r row NULL
+      a int(11) NULL
+      b varchar(10) NULL
+    a int(11) '1'
+    b decimal(10,3) NULL
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+  frame 0 PROCEDURE p1 line=4 visible=1 own=1
+    v varchar(20) 'crème'
+    d datetime NULL
+    n int(11) NULL
+    t longtext NULL
+    r row NULL
+      a int(11) NULL
+      b varchar(10) NULL
+    a int(11) '1'
+    b decimal(10,3) NULL
+STATEMENT PROCEDURE test.p1 line=6 depth=0
+  frame 0 PROCEDURE p1 line=6 visible=1 own=1
+    v varchar(20) 'crème'
+    d datetime '2026-12-24 01:02:03'
+    n int(11) NULL
+    t longtext NULL
+    r row NULL
+      a int(11) NULL
+      b varchar(10) NULL
+    a int(11) '1'
+    b decimal(10,3) NULL
+STATEMENT PROCEDURE test.p1 line=7 depth=0
+  frame 0 PROCEDURE p1 line=7 visible=1 own=1
+    v varchar(20) 'crème'
+    d datetime '2026-12-24 01:02:03'
+    n int(11) NULL
+    t longtext 'xxxxxxxxxx'
+    r row NULL
+      a int(11) NULL
+      b varchar(10) NULL
+    a int(11) '1'
+    b decimal(10,3) NULL
+STATEMENT PROCEDURE test.p1 line=8 depth=0
+  frame 0 PROCEDURE p1 line=8 visible=1 own=1
+    v varchar(20) 'crème'
+    d datetime '2026-12-24 01:02:03'
+    n int(11) NULL
+    t longtext 'xxxxxxxxxx'
+    r row (2)
+      a int(11) '1'
+      b varchar(10) 'one'
+    a int(11) '1'
+    b decimal(10,3) NULL
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# x of the inner block, then that of the outer; y only in its block.
+# Frame 1 is the caller
+CREATE PROCEDURE p2(z INT)
+BEGIN
+DECLARE x INT DEFAULT 1;
+BEGIN
+DECLARE x VARCHAR(5) DEFAULT 'in';
+DECLARE y INT DEFAULT 2;
+SET y= 3;
+END;
+SET x= 4;
+END//
+CREATE PROCEDURE p3()
+BEGIN
+DECLARE c INT DEFAULT 9;
+CALL p2(c + 1);
+END//
+# CALL p3()
+# events:
+ENTER PROCEDURE test.p3 depth=0
+  lines: 3 4
+  frame 0 PROCEDURE p3 line=0 visible=1 own=1
+STATEMENT PROCEDURE test.p3 line=3 depth=0
+  frame 0 PROCEDURE p3 line=3 visible=1 own=1
+    c int(11) NULL
+STATEMENT PROCEDURE test.p3 line=4 depth=0
+  frame 0 PROCEDURE p3 line=4 visible=1 own=1
+    c int(11) '9'
+ENTER PROCEDURE test.p2 depth=1
+  lines: 3 5 6 7 9
+  frame 0 PROCEDURE p2 line=0 visible=1 own=1
+    z int(11) '10'
+  frame 1 PROCEDURE p3 line=4 visible=1 own=1
+    c int(11) '9'
+STATEMENT PROCEDURE test.p2 line=3 depth=1
+  frame 0 PROCEDURE p2 line=3 visible=1 own=1
+    x int(11) NULL
+    z int(11) '10'
+  frame 1 PROCEDURE p3 line=4 visible=1 own=1
+    c int(11) '9'
+STATEMENT PROCEDURE test.p2 line=5 depth=1
+  frame 0 PROCEDURE p2 line=5 visible=1 own=1
+    x varchar(5) NULL
+    y int(11) NULL
+    x int(11) '1'
+    z int(11) '10'
+  frame 1 PROCEDURE p3 line=4 visible=1 own=1
+    c int(11) '9'
+STATEMENT PROCEDURE test.p2 line=6 depth=1
+  frame 0 PROCEDURE p2 line=6 visible=1 own=1
+    x varchar(5) 'in'
+    y int(11) NULL
+    x int(11) '1'
+    z int(11) '10'
+  frame 1 PROCEDURE p3 line=4 visible=1 own=1
+    c int(11) '9'
+STATEMENT PROCEDURE test.p2 line=7 depth=1
+  frame 0 PROCEDURE p2 line=7 visible=1 own=1
+    x varchar(5) 'in'
+    y int(11) '2'
+    x int(11) '1'
+    z int(11) '10'
+  frame 1 PROCEDURE p3 line=4 visible=1 own=1
+    c int(11) '9'
+STATEMENT PROCEDURE test.p2 line=9 depth=1
+  frame 0 PROCEDURE p2 line=9 visible=1 own=1
+    x int(11) '1'
+    z int(11) '10'
+  frame 1 PROCEDURE p3 line=4 visible=1 own=1
+    c int(11) '9'
+LEAVE PROCEDURE test.p2 depth=1
+LEAVE PROCEDURE test.p3 depth=0
+# end
+SET audit_debug_test_variables= OFF//
+# Changing them. The next statement sees it
+CREATE PROCEDURE p4()
+BEGIN
+DECLARE x INT DEFAULT 1;
+DECLARE v VARCHAR(5) DEFAULT 'abc';
+DECLARE t TEXT DEFAULT 'text';
+DECLARE r ROW (a INT, b VARCHAR(10)) DEFAULT ROW(1, 'one');
+SELECT x, v, t, r.a, r.b;
+SHOW WARNINGS;
+END//
+SET audit_debug_test_set= '7:0:x=42'//
+# CALL p4()
+x	v	t	r.a	r.b
+42	abc	text	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set x=42: done
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+SET audit_debug_test_set= '7:0:r.a=43'//
+# CALL p4()
+x	v	t	r.a	r.b
+1	abc	text	43	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set r.a=43: done
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+SET audit_debug_test_set= '7:0:v=é'//
+# CALL p4()
+x	v	t	r.a	r.b
+1	é	text	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set v=é: done
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+SET audit_debug_test_set= '7:0:t=other'//
+# CALL p4()
+x	v	t	r.a	r.b
+1	abc	other	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set t=other: done
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+SET audit_debug_test_set= '7:0:x=NULL'//
+# CALL p4()
+x	v	t	r.a	r.b
+NULL	abc	text	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set x=NULL: done
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+# These fail, change nothing, and give no warning
+SET audit_debug_test_set= '7:0:x=abc'//
+# CALL p4()
+x	v	t	r.a	r.b
+1	abc	text	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set x=abc: failed
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+SET audit_debug_test_set= '7:0:v=toolong'//
+# CALL p4()
+x	v	t	r.a	r.b
+1	abc	text	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set v=toolong: failed
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+SET audit_debug_test_set= '7:0:r=1'//
+# CALL p4()
+x	v	t	r.a	r.b
+1	abc	text	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set r=1: failed
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+SET audit_debug_test_set= '7:1:x=1'//
+# CALL p4()
+x	v	t	r.a	r.b
+1	abc	text	1	one
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=3 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+STATEMENT PROCEDURE test.p4 line=5 depth=0
+STATEMENT PROCEDURE test.p4 line=6 depth=0
+STATEMENT PROCEDURE test.p4 line=7 depth=0
+  set x=1: failed
+STATEMENT PROCEDURE test.p4 line=8 depth=0
+LEAVE PROCEDURE test.p4 depth=0
+# end
+# A variable of the caller
+CREATE PROCEDURE p5()
+BEGIN
+DECLARE c INT DEFAULT 9;
+CALL p2(0);
+SELECT c;
+END//
+SET audit_debug_test_set= '9:1:c=10'//
+# CALL p5()
+c
+10
+# events:
+ENTER PROCEDURE test.p5 depth=0
+STATEMENT PROCEDURE test.p5 line=3 depth=0
+STATEMENT PROCEDURE test.p5 line=4 depth=0
+ENTER PROCEDURE test.p2 depth=1
+STATEMENT PROCEDURE test.p2 line=3 depth=1
+STATEMENT PROCEDURE test.p2 line=5 depth=1
+STATEMENT PROCEDURE test.p2 line=6 depth=1
+STATEMENT PROCEDURE test.p2 line=7 depth=1
+STATEMENT PROCEDURE test.p2 line=9 depth=1
+  set c=10: done
+LEAVE PROCEDURE test.p2 depth=1
+STATEMENT PROCEDURE test.p5 line=5 depth=0
+LEAVE PROCEDURE test.p5 depth=0
+# end
+SET audit_debug_test_set= NULL//
+# Arrays, and the variables of a package
+SET sql_mode= ORACLE//
+CREATE PROCEDURE o1()
+AS
+TYPE names IS TABLE OF VARCHAR(20) INDEX BY VARCHAR(10);
+TYPE rec IS RECORD (a INT, b VARCHAR(10));
+TYPE recs IS TABLE OF rec INDEX BY INT;
+n names;
+r recs;
+BEGIN
+n('one') := 'first';
+n('two') := 'second';
+r(5) := rec(1, 'x');
+SELECT n('one'), n('two'), r(5).a, r(5).b;
+END//
+CREATE PACKAGE pkg AS
+PROCEDURE one;
+END//
+CREATE PACKAGE BODY pkg AS
+v INT := 7;
+PROCEDURE one AS
+x INT := 1;
+BEGIN
+x := 2;
+END;
+END//
+SET audit_debug_test_variables= ON//
+# CALL o1()
+n('one')	n('two')	r(5).a	r(5).b
+first	second	1	x
+# events:
+ENTER PROCEDURE test.o1 depth=0
+  lines: 9 10 11 12
+  frame 0 PROCEDURE o1 line=0 visible=1 own=1
+STATEMENT PROCEDURE test.o1 line=9 depth=0
+  frame 0 PROCEDURE o1 line=9 visible=1 own=1
+    n associative_array NULL
+    r associative_array NULL
+STATEMENT PROCEDURE test.o1 line=10 depth=0
+  frame 0 PROCEDURE o1 line=10 visible=1 own=1
+    n associative_array (1)
+      one varchar(20) 'first'
+    r associative_array NULL
+STATEMENT PROCEDURE test.o1 line=11 depth=0
+  frame 0 PROCEDURE o1 line=11 visible=1 own=1
+    n associative_array (2)
+      one varchar(20) 'first'
+      two varchar(20) 'second'
+    r associative_array NULL
+STATEMENT PROCEDURE test.o1 line=12 depth=0
+  frame 0 PROCEDURE o1 line=12 visible=1 own=1
+    n associative_array (2)
+      one varchar(20) 'first'
+      two varchar(20) 'second'
+    r associative_array (1)
+      5 row (2)
+        a int(11) '1'
+        b varchar(10) 'x'
+LEAVE PROCEDURE test.o1 depth=0
+# end
+# CALL pkg.one
+# events:
+ENTER PACKAGE BODY test.pkg depth=0
+  lines: 2
+  frame 0 PACKAGE BODY pkg line=0 visible=1 own=1
+STATEMENT PACKAGE BODY test.pkg line=2 depth=0
+  frame 0 PACKAGE BODY pkg line=2 visible=1 own=1
+    v int(11) NULL
+LEAVE PACKAGE BODY test.pkg depth=0
+ENTER PROCEDURE test.pkg.one depth=0
+  lines: 4 6
+  frame 0 PROCEDURE pkg.one line=0 visible=1 own=1
+    v int(11) '7'
+STATEMENT PROCEDURE test.pkg.one line=4 depth=0
+  frame 0 PROCEDURE pkg.one line=4 visible=1 own=1
+    x int(11) NULL
+    v int(11) '7'
+STATEMENT PROCEDURE test.pkg.one line=6 depth=0
+  frame 0 PROCEDURE pkg.one line=6 visible=1 own=1
+    x int(11) '1'
+    v int(11) '7'
+LEAVE PROCEDURE test.pkg.one depth=0
+# end
+SET audit_debug_test_variables= OFF//
+SET audit_debug_test_set= '12:0:n.two=changed'//
+# CALL o1()
+n('one')	n('two')	r(5).a	r(5).b
+first	changed	1	x
+# events:
+ENTER PROCEDURE test.o1 depth=0
+STATEMENT PROCEDURE test.o1 line=9 depth=0
+STATEMENT PROCEDURE test.o1 line=10 depth=0
+STATEMENT PROCEDURE test.o1 line=11 depth=0
+STATEMENT PROCEDURE test.o1 line=12 depth=0
+  set n.two=changed: done
+LEAVE PROCEDURE test.o1 depth=0
+# end
+SET audit_debug_test_set= '12:0:r.5.b=y'//
+# CALL o1()
+n('one')	n('two')	r(5).a	r(5).b
+first	second	1	y
+# events:
+ENTER PROCEDURE test.o1 depth=0
+STATEMENT PROCEDURE test.o1 line=9 depth=0
+STATEMENT PROCEDURE test.o1 line=10 depth=0
+STATEMENT PROCEDURE test.o1 line=11 depth=0
+STATEMENT PROCEDURE test.o1 line=12 depth=0
+  set r.5.b=y: done
+LEAVE PROCEDURE test.o1 depth=0
+# end
+DROP PACKAGE pkg;
+DROP PROCEDURE o1;
+SET sql_mode= DEFAULT;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+SET audit_debug_test_set= NULL;
+SET NAMES DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown

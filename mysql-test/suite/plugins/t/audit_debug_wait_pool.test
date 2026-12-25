@@ -1,0 +1,14 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--source include/have_pool_of_threads.inc
+
+--echo #
+--echo # A session which waits for an audit plugin, in the thread pool
+--echo #
+--source suite/plugins/include/audit_debug_wait.inc
+
+DROP PROCEDURE p1;
+UNINSTALL SONAME 'audit_debug_test';

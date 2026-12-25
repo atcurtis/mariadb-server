@@ -205,7 +205,77 @@ enum mariadb_audit_debug_variable
   MARIADB_AUDIT_DEBUG_GLOBAL
 };
 
-struct mariadb_audit_debug_services;
+struct mariadb_audit_debug_frame
+{
+  const char *routine_type;
+  MYSQL_CONST_LEX_STRING database;
+  MYSQL_CONST_LEX_STRING routine;
+  MYSQL_CONST_LEX_STRING language;
+  unsigned int line;
+  /* The user of the session may see its source, as with SHOW CREATE */
+  int source_visible;
+  /* It is executed with that user's own rights, and so are its callers */
+  int own_rights;
+  /* Those which can be seen at its line. 0 if the source is not visible */
+  unsigned int variables;
+};
+
+struct mariadb_audit_debug_value
+{
+  MYSQL_CONST_LEX_STRING name;            /* these are all utf8mb4 */
+  MYSQL_CONST_LEX_STRING type;
+  MYSQL_CONST_LEX_STRING value;           /* empty for a ROW or an array */
+  int is_null;
+  unsigned int children;                  /* fields or elements it has */
+};
+
+enum mariadb_audit_debug_wait
+{
+  MARIADB_AUDIT_DEBUG_WOKEN,
+  MARIADB_AUDIT_DEBUG_TIMEOUT,
+  MARIADB_AUDIT_DEBUG_KILLED
+};
+
+/*
+  What a plugin can do during an event which has may_block, in the thread
+  which it is called in. Only wake() is for other threads, at any time.
+
+  Frame 0 is the routine which the event is about, 1 its caller, and so on. A
+  path is the number of a variable, then the number of a field or an element
+  in it, and so on; variables are in order from the innermost block. Functions
+  which return an int return 0 for success, unless it says something else.
+*/
+struct mariadb_audit_debug_services
+{
+  int (*frame)(MYSQL_THD thd, unsigned int frame,
+               struct mariadb_audit_debug_frame *to);
+  /* What it gives is valid until the next call, or the end of the event */
+  int (*variable)(MYSQL_THD thd, unsigned int frame,
+                  const unsigned int *path, unsigned int path_length,
+                  struct mariadb_audit_debug_value *to);
+  /*
+    The value is a text in utf8mb4. If it does not fit, the variable keeps the
+    one it has. Only for a frame with source_visible and own_rights.
+  */
+  int (*set_variable)(MYSQL_THD thd, unsigned int frame,
+                      const unsigned int *path, unsigned int path_length,
+                      const char *value, size_t length, int is_null);
+  /*
+    The lines where a statement starts, ascending. Returns how many there are,
+    which can be more than size.
+  */
+  unsigned int (*lines)(MYSQL_THD thd, unsigned int frame,
+                        unsigned int *to, unsigned int size);
+  /*
+    Let the session wait. Returns a mariadb_audit_debug_wait. It can be woken
+    by a wake() which came before it. When it is KILLED the plugin must let
+    the session go on, which ends the statement. The plugin must not hold a
+    lock which it needs to call wake().
+  */
+  int (*wait)(MYSQL_THD thd, unsigned int milliseconds);
+  /* Returns 1 if there is no such session */
+  int (*wake)(unsigned long thread_id);
+};
 
 /* What does not apply to an event is NULL or 0 */
 struct mariadb_event_debug

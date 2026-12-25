@@ -10067,6 +10067,7 @@ PSI_stage_info stage_updating_main_table= { 0, "Updating main table", 0};
 PSI_stage_info stage_updating_reference_tables= { 0, "Updating reference tables", 0};
 PSI_stage_info stage_upgrading_lock= { 0, "Upgrading lock", 0};
 PSI_stage_info stage_user_lock= { 0, "User lock", 0};
+PSI_stage_info stage_paused_by_audit_plugin= { 0, "Paused by an audit plugin", 0};
 PSI_stage_info stage_user_sleep= { 0, "User sleep", 0};
 PSI_stage_info stage_verifying_table= { 0, "Verifying table", 0};
 PSI_stage_info stage_waiting_for_delay_list= { 0, "Waiting for delay_list", 0};
@@ -10313,6 +10314,7 @@ PSI_stage_info *all_server_stages[]=
   & stage_updating_reference_tables,
   & stage_upgrading_lock,
   & stage_user_lock,
+  & stage_paused_by_audit_plugin,
   & stage_user_sleep,
   & stage_verifying_table,
   & stage_waiting_for_delay_list,

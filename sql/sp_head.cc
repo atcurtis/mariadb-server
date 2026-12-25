@@ -563,7 +563,7 @@ sp_head::sp_head(MEM_ROOT *mem_root_arg, sp_package *parent,
    executed_counter(0),
 #endif
    m_parent(parent),
-   m_handler(sph),
+   m_handler(sph), m_trigger_table(NULL),
    m_flags(0),
    m_tmp_query(NULL),
    m_sql_mode(sql_mode),
@@ -1864,6 +1864,7 @@ sp_head::execute_trigger(THD *thd,
   Query_arena backup_arena;
   DBUG_ENTER("sp_head::execute_trigger");
   DBUG_PRINT("info", ("trigger %s", m_name.str));
+  m_trigger_table= table_name;
 
 #ifndef NO_EMBEDDED_ACCESS_CHECKS
   Security_context *save_ctx= NULL;

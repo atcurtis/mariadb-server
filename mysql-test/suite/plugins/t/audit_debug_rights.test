@@ -1,0 +1,84 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # A plugin gets no more than the user of the session could
+--echo #
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+CREATE USER foo@localhost;
+GRANT EXECUTE, INSERT ON test.* TO foo@localhost;
+
+--delimiter //
+CREATE PROCEDURE inv(b INT) SQL SECURITY INVOKER
+BEGIN
+  SET b= b + 1;
+  SELECT b;
+END//
+CREATE PROCEDURE def(a INT) SQL SECURITY DEFINER
+BEGIN
+  SET a= a + 1;
+  CALL inv(a);
+  EXECUTE IMMEDIATE 'BEGIN NOT ATOMIC DECLARE s INT DEFAULT 5; SET s= 6; END';
+  SELECT a;
+END//
+CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW
+BEGIN
+  DECLARE q INT DEFAULT 1;
+  SET NEW.a= q;
+END//
+--delimiter ;
+
+connect (foo,localhost,foo,,test);
+SET audit_debug_test_variables= ON;
+--delimiter //
+--echo # Not visible, nor can it be changed
+SET audit_debug_test_set= '3:0:a=100'//
+let $statement= CALL def(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= INSERT INTO t1 VALUES (1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+connection default//
+GRANT SHOW CREATE ROUTINE ON test.* TO foo@localhost//
+GRANT TRIGGER ON test.t1 TO foo@localhost//
+connection foo//
+--echo # Visible, but what runs with another's rights can't be changed
+let $statement= CALL def(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= INSERT INTO t1 VALUES (1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # An INVOKER one can be changed, unless a DEFINER one calls it
+SET audit_debug_test_set= '3:0:b=100'//
+let $statement= CALL inv(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= CALL def(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Privileges on the default database are not for a routine of another
+connection default//
+CREATE DATABASE other//
+CREATE PROCEDURE other.p1()
+BEGIN
+  DECLARE secret INT DEFAULT 5;
+END//
+GRANT EXECUTE ON other.* TO foo@localhost//
+connection foo//
+USE test//
+SET audit_debug_test_set= NULL//
+let $statement= CALL other.p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+SHOW CREATE PROCEDURE other.p1//
+--delimiter ;
+
+disconnect foo;
+connection default;
+DROP USER foo@localhost;
+DROP DATABASE other;
+DROP PROCEDURE inv;
+DROP PROCEDURE def;
+DROP TABLE t1;
+UNINSTALL SONAME 'audit_debug_test';

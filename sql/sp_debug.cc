@@ -1,0 +1,536 @@
+/* Copyright (c) 2007-2026 Antony T Curtis
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; version 2 of the License.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, write to the Free Software
+   Foundation, Inc., 31 Milk Street, # 960789, Boston, MA 02196 USA */
+
+#include "mariadb.h"
+#include "sql_priv.h"
+#include "sql_class.h"
+#include "sql_audit.h"
+#include "sql_parse.h"
+#include "sql_acl.h"
+#include "sql_show.h"
+#include "sql_select.h"
+#include "sp_head.h"
+#include "sp_instr.h"
+#include "sp_rcontext.h"
+#include "sp_pcontext.h"
+#include "sql_type_composite.h"
+#include "field_composite.h"
+#include "sp_debug.h"
+
+/*
+  All the sessions which wait share one condition: they are few, and one which
+  is woken for nothing looks at its plugin's state again.
+*/
+static mysql_mutex_t LOCK_audit_debug;
+static mysql_cond_t COND_audit_debug;
+
+#ifdef HAVE_PSI_INTERFACE
+static PSI_mutex_key key_LOCK_audit_debug;
+static PSI_cond_key key_COND_audit_debug;
+
+static PSI_mutex_info debug_mutexes[]=
+{
+  { &key_LOCK_audit_debug, "LOCK_audit_debug", PSI_FLAG_GLOBAL}
+};
+
+static PSI_cond_info debug_conds[]=
+{
+  { &key_COND_audit_debug, "COND_audit_debug", PSI_FLAG_GLOBAL}
+};
+#endif
+
+
+void sp_debug_initialize()
+{
+#ifdef HAVE_PSI_INTERFACE
+  if (PSI_server)
+  {
+    mysql_mutex_register("sql", debug_mutexes, array_elements(debug_mutexes));
+    mysql_cond_register("sql", debug_conds, array_elements(debug_conds));
+  }
+#endif
+  mysql_mutex_init(key_LOCK_audit_debug, &LOCK_audit_debug,
+                   MY_MUTEX_INIT_FAST);
+  mysql_cond_init(key_COND_audit_debug, &COND_audit_debug, NULL);
+}
+
+
+void sp_debug_finalize()
+{
+  mysql_cond_destroy(&COND_audit_debug);
+  mysql_mutex_destroy(&LOCK_audit_debug);
+}
+
+
+static const Sp_debug_frame *find_frame(THD *thd, uint number)
+{
+  const Sp_debug_frame *frame= thd->debug_frame;
+  while (frame && number--)
+    frame= frame->caller;
+  return frame;
+}
+
+
+/**
+  May the user of the session see the source of a routine, and so what its
+  variables have?
+
+  That is as for SHOW CREATE. A block without a name has no privileges to ask
+  for: it is the user's own unless a routine of someone else executes it.
+*/
+
+static bool is_source_visible(THD *thd, const Sp_debug_frame *frame)
+{
+#ifndef NO_EMBEDDED_ACCESS_CHECKS
+  sp_head *sp= frame->sp;
+  if (!sp->m_name.length)
+    return frame->own_rights;
+
+  bool visible;
+  Security_context *save_ctx= thd->security_ctx;
+  Security_context *main_ctx= &thd->main_security_ctx;
+  /*
+    It has the privileges on the session's database, and the checks take them
+    for those on the current one, which is the routine's.
+  */
+  const privilege_t save_db_access= main_ctx->db_access;
+  if (thd->db.str)
+    main_ctx->db_access= acl_get_all3(main_ctx, thd->db.str, FALSE);
+  thd->security_ctx= main_ctx;
+  if (sp->m_handler->type() == SP_TYPE_TRIGGER)
+  {
+    TABLE_LIST table;
+    table.init_one_table(&sp->m_db, sp->m_trigger_table, NULL, TL_IGNORE);
+    visible= sp->m_trigger_table &&
+             !check_table_access(thd, TRIGGER_ACL, &table, FALSE, 1, TRUE);
+  }
+  else
+  {
+    /* The routines of a package are part of its source */
+    if (sp->m_parent)
+      sp= sp->m_parent;
+    if (check_show_routine_access(thd, sp, &visible))
+      visible= false;
+  }
+  thd->security_ctx= save_ctx;
+  main_ctx->db_access= save_db_access;
+  return visible;
+#else
+  return true;
+#endif
+}
+
+
+/**
+  The variables which a routine sees where it is, those of the innermost block
+  first, and then those of its package
+*/
+
+class Debug_variables
+{
+  const sp_pcontext *m_pctx;
+  sp_rcontext *m_rctx;
+  const sp_pcontext *m_package_pctx;
+  sp_rcontext *m_package_rctx;
+
+  static uint count(const sp_pcontext *ctx)
+  {
+    uint res= 0;
+    for (; ctx; ctx= ctx->parent_context())
+      res+= ctx->context_var_count();
+    return res;
+  }
+  static const sp_variable *find(const sp_pcontext *ctx, uint *number)
+  {
+    for (; ctx; ctx= ctx->parent_context())
+    {
+      if (*number < ctx->context_var_count())
+        return ctx->get_context_variable(*number);
+      *number-= ctx->context_var_count();
+    }
+    return NULL;
+  }
+public:
+  Debug_variables(const Sp_debug_frame *frame)
+   :m_pctx(frame->instr ? frame->instr->m_ctx :
+                          frame->sp->get_parse_context()),
+    m_rctx(frame->ctx), m_package_pctx(NULL), m_package_rctx(NULL)
+  {
+    if (sp_package *package= frame->sp->m_parent)
+    {
+      if ((m_package_rctx= package->m_rcontext))
+        m_package_pctx= package->get_parse_context()->child_context(0);
+    }
+  }
+  uint count() const { return count(m_pctx) + count(m_package_pctx); }
+  Item_field *find(uint number, LEX_CSTRING *name) const
+  {
+    sp_rcontext *rctx= m_rctx;
+    const sp_variable *var= find(m_pctx, &number);
+    if (!var)
+    {
+      rctx= m_package_rctx;
+      if (!(var= find(m_package_pctx, &number)))
+        return NULL;
+    }
+    *name= var->name;
+    return rctx->get_variable(var->offset);
+  }
+};
+
+
+/** A variable, or a field or an element in one */
+
+struct Debug_value
+{
+  LEX_CSTRING name;
+  String key;                           ///< has the name of an element
+  Field *field;
+  /* If it is an array, or in one: the type of that, which its field lacks */
+  const Type_handler_composite *array;
+  /* The element it is, or is in, which has to be put back when changed */
+  Item_field *element;
+
+  static Field_composite *to_array(Field *field)
+  {
+    return dynamic_cast<Field_composite *>(field);
+  }
+  static bool is_scalar(Field *field)
+  {
+    return !to_array(field) && field->type_handler()->is_scalar_type();
+  }
+  static uint children(Field *field)
+  {
+    if (Field_composite *arr= to_array(field))
+      return arr->rows();
+    Virtual_tmp_table *row= field->virtual_tmp_table();
+    return row ? row->s->fields : 0;
+  }
+  bool find(THD *thd, const Sp_debug_frame *frame, const uint *path,
+            uint path_length);
+};
+
+
+bool Debug_value::find(THD *thd, const Sp_debug_frame *frame,
+                       const uint *path, uint path_length)
+{
+  array= NULL;
+  element= NULL;
+  if (!path_length)
+    return true;
+  Item_field *item= Debug_variables(frame).find(path[0], &name);
+  if (!item)
+    return true;
+  field= item->field;
+  if (to_array(field))
+    array= item->type_handler()->to_composite();
+
+  for (uint i= 1; i < path_length; i++)
+  {
+    if (path[i] >= children(field))
+      return true;
+    Field_composite *arr= to_array(field);
+    if (!arr)
+    {
+      field= field->virtual_tmp_table()->field[path[i]];
+      name= field->field_name;
+      continue;
+    }
+    /* One in another has a copy of its own, which nothing would put back */
+    if (element || arr->get_key(&key, true))
+      return true;
+    for (uint n= path[i]; n; n--)
+    {
+      String next;
+      if (arr->get_next_key(&key, &next))
+        return true;
+      if (key.copy(next))
+        return true;
+    }
+    Item_field *elem= arr->element_by_key(thd, &key);
+    if (!elem)
+      return true;
+    element= elem;
+    field= elem->field;
+    name= key.to_lex_cstring();
+  }
+  return false;
+}
+
+
+/** Copy a text for the plugin, as utf8mb4 */
+
+static bool copy_text(THD *thd, MYSQL_CONST_LEX_STRING *to,
+                      const char *str, size_t length, CHARSET_INFO *cs)
+{
+  uint errors;
+  size_t size= length * my_charset_utf8mb4_bin.mbmaxlen + 1;
+  char *buf= (char *) alloc_root(&thd->debug_event_root, size);
+  if (!buf)
+    return true;
+  if (cs == &my_charset_bin)
+    cs= &my_charset_utf8mb4_bin;
+  to->length= my_convert(buf, (uint32) size - 1, &my_charset_utf8mb4_bin,
+                         str, (uint32) length, cs, &errors);
+  buf[to->length]= 0;
+  to->str= buf;
+  return false;
+}
+
+
+/** What goes wrong is told to the plugin and not to the routine */
+
+class Debug_error_handler: public Internal_error_handler
+{
+public:
+  bool failed= false;
+  bool handle_condition(THD *, uint, const char *,
+                        Sql_condition::enum_warning_level *level,
+                        const char *, Sql_condition **) override
+  {
+    if (*level != Sql_condition::WARN_LEVEL_NOTE)
+      failed= true;
+    return true;
+  }
+};
+
+
+static int debug_frame(MYSQL_THD thd, unsigned int number,
+                       struct mariadb_audit_debug_frame *to)
+{
+  const Sp_debug_frame *frame= find_frame(thd, number);
+  if (!frame)
+    return 1;
+  const sp_head *sp= frame->sp;
+  to->routine_type= sp->m_handler->type_str();
+  to->database= sp->m_db;
+  to->routine= sp->m_name;
+  to->language= sp->chistics().is_external() ? sp->chistics().language :
+                                               "SQL"_LEX_CSTRING;
+  to->line= frame->line;
+  to->own_rights= frame->own_rights;
+  to->source_visible= is_source_visible(thd, frame);
+  to->variables= to->source_visible ? Debug_variables(frame).count() : 0;
+  return 0;
+}
+
+
+static int debug_variable(MYSQL_THD thd, unsigned int number,
+                          const unsigned int *path, unsigned int path_length,
+                          struct mariadb_audit_debug_value *to)
+{
+  Debug_value value;
+  Debug_error_handler errors;
+  StringBuffer<MAX_FIELD_WIDTH> type(system_charset_info), buf;
+  const Sp_debug_frame *frame= find_frame(thd, number);
+  int res= 1;
+
+  free_root(&thd->debug_event_root, MYF(0));
+  if (!frame || !is_source_visible(thd, frame))
+    return 1;
+
+  thd->push_internal_handler(&errors);
+  if (!value.find(thd, frame, path, path_length))
+  {
+    Field *field= value.field;
+    if (Debug_value::to_array(field) && value.array)
+      type.copy(value.array->name().ptr(), value.array->name().length(),
+                system_charset_info);
+    else
+      field->sql_type(type);
+    to->children= Debug_value::children(field);
+    to->is_null= field->is_null();
+    to->value.str= NULL;
+    to->value.length= 0;
+    res= copy_text(thd, &to->name, value.name.str, value.name.length,
+                   value.element && value.name.str == value.key.ptr() ?
+                   value.key.charset() : system_charset_info) ||
+         copy_text(thd, &to->type, type.ptr(), type.length(), type.charset());
+    if (!res && !to->is_null && Debug_value::is_scalar(field))
+    {
+      String *str= field->val_str(&buf);
+      res= !str || copy_text(thd, &to->value, str->ptr(), str->length(),
+                             str->charset());
+    }
+  }
+  thd->pop_internal_handler();
+  return res;
+}
+
+
+/** Store a text in a field, which keeps what it has if that fails */
+
+static bool store_text(THD *thd, Field *field, const char *str, size_t length,
+                       bool is_null)
+{
+  if (is_null)
+  {
+    if (!field->real_maybe_null())
+      return true;
+    field->set_null();
+    return false;
+  }
+
+  Debug_error_handler errors;
+  const bool old_null= field->is_null();
+  StringBuffer<MAX_FIELD_WIDTH> old_text;
+  uchar *old_bytes= NULL;
+  const bool is_blob= field->flags & BLOB_FLAG;
+  if (is_blob)
+  {
+    if (!old_null)
+    {
+      String tmp, *res= field->val_str(&tmp);
+      if (!res || old_text.copy(*res))
+        return true;
+    }
+  }
+  else if (!(old_bytes= (uchar *) my_malloc(PSI_NOT_INSTRUMENTED,
+                                            field->pack_length(), MYF(0))))
+    return true;
+  else
+    memcpy(old_bytes, field->ptr, field->pack_length());
+
+  const enum_check_fields old_count= thd->count_cuted_fields;
+  const ha_rows old_cuted= thd->cuted_fields;
+  const bool old_abort= thd->abort_on_warning;
+  thd->count_cuted_fields= CHECK_FIELD_WARN;
+  thd->abort_on_warning= false;
+  thd->push_internal_handler(&errors);
+  field->set_notnull();
+  bool failed= field->store(str, length, &my_charset_utf8mb4_bin) != 0 ||
+               errors.failed;
+  if (failed)
+  {
+    if (!is_blob)
+      memcpy(field->ptr, old_bytes, field->pack_length());
+    else if (!old_null)
+      field->store(old_text.ptr(), old_text.length(), old_text.charset());
+    if (old_null)
+      field->set_null();
+  }
+  thd->pop_internal_handler();
+  thd->abort_on_warning= old_abort;
+  thd->cuted_fields= old_cuted;
+  thd->count_cuted_fields= old_count;
+  my_free(old_bytes);
+  return failed;
+}
+
+
+static int debug_set_variable(MYSQL_THD thd, unsigned int number,
+                              const unsigned int *path,
+                              unsigned int path_length,
+                              const char *str, size_t length, int is_null)
+{
+  Debug_value value;
+  Debug_error_handler errors;
+  const Sp_debug_frame *frame= find_frame(thd, number);
+
+  if (!frame || !frame->own_rights || !is_source_visible(thd, frame))
+    return 1;
+
+  thd->push_internal_handler(&errors);
+  bool res= value.find(thd, frame, path, path_length) ||
+            !Debug_value::is_scalar(value.field) ||
+            store_text(thd, value.field, str, length, is_null) ||
+            (value.element && value.array->finalize_for_set(value.element));
+  thd->pop_internal_handler();
+  return res;
+}
+
+
+static int cmp_line(const void *a, const void *b)
+{
+  uint x= *static_cast<const uint *>(a), y= *static_cast<const uint *>(b);
+  return x < y ? -1 : x > y;
+}
+
+
+static unsigned int debug_lines(MYSQL_THD thd, unsigned int number,
+                                unsigned int *to, unsigned int size)
+{
+  const Sp_debug_frame *frame= find_frame(thd, number);
+  if (!frame || !is_source_visible(thd, frame))
+    return 0;
+
+  const uint instructions= frame->sp->instructions();
+  uint *lines= (uint *) my_malloc(PSI_NOT_INSTRUMENTED,
+                                  (instructions + 1) * sizeof(uint), MYF(0));
+  if (!lines)
+    return 0;
+  uint n= 0, res= 0;
+  for (uint i= 0; i < instructions; i++)
+  {
+    if (uint line= frame->sp->get_instr(i)->m_stmt_lineno)
+      lines[n++]= line;
+  }
+  qsort(lines, n, sizeof(uint), cmp_line);
+  for (uint i= 0; i < n; i++)
+  {
+    if (i && lines[i] == lines[i - 1])
+      continue;
+    if (res < size)
+      to[res]= lines[i];
+    res++;
+  }
+  my_free(lines);
+  return res;
+}
+
+
+static int debug_wait(MYSQL_THD thd, unsigned int milliseconds)
+{
+  PSI_stage_info old_stage;
+  struct timespec until;
+  int res;
+
+  set_timespec_nsec(until, milliseconds * 1000000ULL);
+  thd_wait_begin(thd, THD_WAIT_USER_LOCK);
+  mysql_mutex_lock(&LOCK_audit_debug);
+  THD_ENTER_COND(thd, &COND_audit_debug, &LOCK_audit_debug,
+                 &stage_paused_by_audit_plugin, &old_stage);
+  int error= 0;
+  while (!thd->killed && !thd->debug_woken && !error)
+    error= mysql_cond_timedwait(&COND_audit_debug, &LOCK_audit_debug, &until);
+  res= thd->killed ? MARIADB_AUDIT_DEBUG_KILLED :
+       thd->debug_woken ? MARIADB_AUDIT_DEBUG_WOKEN :
+                          MARIADB_AUDIT_DEBUG_TIMEOUT;
+  thd->debug_woken= false;
+  THD_EXIT_COND(thd, &old_stage);
+  thd_wait_end(thd);
+  return res;
+}
+
+
+static int debug_wake(unsigned long thread_id)
+{
+  THD *thd= find_thread_by_id(thread_id);
+  if (!thd)
+    return 1;
+  mysql_mutex_lock(&LOCK_audit_debug);
+  thd->debug_woken= true;
+  mysql_cond_broadcast(&COND_audit_debug);
+  mysql_mutex_unlock(&LOCK_audit_debug);
+  mysql_mutex_unlock(&thd->LOCK_thd_kill);
+  return 0;
+}
+
+
+const struct mariadb_audit_debug_services sp_debug_services=
+{
+  debug_frame, debug_variable, debug_set_variable, debug_lines, debug_wait,
+  debug_wake
+};

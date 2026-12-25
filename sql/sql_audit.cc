@@ -19,6 +19,7 @@
 #include "sql_audit.h"
 #include "sp_head.h"
 #include "sp_rcontext.h"
+#include "sp_debug.h"
 
 extern int initialize_audit_plugin(void *plugin);
 extern int finalize_audit_plugin(void *plugin);
@@ -190,6 +191,8 @@ void mysql_audit_init_thd(THD *thd)
   bzero(&thd->audit_class_plugins, sizeof(thd->audit_class_plugins));
   bzero(thd->audit_class_mask, sizeof(thd->audit_class_mask));
   thd->debug_event_busy= false;
+  thd->debug_woken= false;
+  init_sql_alloc(PSI_NOT_INSTRUMENTED, &thd->debug_event_root, 1024, 0, MYF(0));
 }
 
 
@@ -243,6 +246,7 @@ void mysql_audit_initialize()
 
   mysql_mutex_init(key_LOCK_audit_mask, &LOCK_audit_mask, MY_MUTEX_INIT_FAST);
   bzero(mysql_global_audit_mask, sizeof(mysql_global_audit_mask));
+  sp_debug_initialize();
 }
 
 
@@ -252,6 +256,7 @@ void mysql_audit_initialize()
 
 void mysql_audit_finalize()
 {
+  sp_debug_finalize();
   mysql_mutex_destroy(&LOCK_audit_mask);
 }
 
@@ -477,9 +482,19 @@ static mariadb_event_debug *debug_begin(THD *thd, uint subclass)
 }
 
 
+/** The session is where it can wait: between two instructions */
+
+static void debug_set_may_block(mariadb_event_debug *event)
+{
+  event->may_block= 1;
+  event->services= &sp_debug_services;
+}
+
+
 static void debug_end(THD *thd)
 {
   mysql_audit_notify(thd, MARIADB_AUDIT_DEBUG_CLASS, &thd->debug_event);
+  free_root(&thd->debug_event_root, MYF(0));
   thd->debug_event_busy= false;
 }
 
@@ -504,8 +519,11 @@ static void debug_set_condition(mariadb_event_debug *event, uint error_code,
 
 void mysql_audit_debug(THD *thd, uint subclass)
 {
-  if (debug_begin(thd, subclass))
+  if (mariadb_event_debug *event= debug_begin(thd, subclass))
+  {
+    debug_set_may_block(event);
     debug_end(thd);
+  }
 }
 
 
@@ -530,6 +548,7 @@ void mysql_audit_debug_condition(THD *thd, const sp_instr *instr)
   if (mariadb_event_debug *event= debug_begin(thd,
                                               MARIADB_AUDIT_DEBUG_CONDITION))
   {
+    debug_set_may_block(event);
     event->handled= handled;
     if (thd->is_error())
       debug_set_condition(event, da->sql_errno(), da->get_sqlstate(),

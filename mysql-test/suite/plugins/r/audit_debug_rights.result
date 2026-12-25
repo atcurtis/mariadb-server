@@ -1,0 +1,262 @@
+#
+# A plugin gets no more than the user of the session could
+#
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+CREATE USER foo@localhost;
+GRANT EXECUTE, INSERT ON test.* TO foo@localhost;
+CREATE PROCEDURE inv(b INT) SQL SECURITY INVOKER
+BEGIN
+SET b= b + 1;
+SELECT b;
+END//
+CREATE PROCEDURE def(a INT) SQL SECURITY DEFINER
+BEGIN
+SET a= a + 1;
+CALL inv(a);
+EXECUTE IMMEDIATE 'BEGIN NOT ATOMIC DECLARE s INT DEFAULT 5; SET s= 6; END';
+SELECT a;
+END//
+CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW
+BEGIN
+DECLARE q INT DEFAULT 1;
+SET NEW.a= q;
+END//
+connect  foo,localhost,foo,,test;
+SET audit_debug_test_variables= ON;
+# Not visible, nor can it be changed
+SET audit_debug_test_set= '3:0:a=100'//
+# CALL def(1)
+b
+3
+a
+2
+# events:
+ENTER PROCEDURE test.def depth=0
+  lines:
+  frame 0 PROCEDURE def line=0 visible=0 own=0
+STATEMENT PROCEDURE test.def line=3 depth=0
+  set a=100: failed
+  frame 0 PROCEDURE def line=3 visible=0 own=0
+STATEMENT PROCEDURE test.def line=4 depth=0
+  frame 0 PROCEDURE def line=4 visible=0 own=0
+ENTER PROCEDURE test.inv depth=1
+  lines:
+  frame 0 PROCEDURE inv line=0 visible=0 own=0
+  frame 1 PROCEDURE def line=4 visible=0 own=0
+STATEMENT PROCEDURE test.inv line=4 depth=1
+  frame 0 PROCEDURE inv line=4 visible=0 own=0
+  frame 1 PROCEDURE def line=4 visible=0 own=0
+STATEMENT PROCEDURE test.inv line=5 depth=1
+  frame 0 PROCEDURE inv line=5 visible=0 own=0
+  frame 1 PROCEDURE def line=4 visible=0 own=0
+LEAVE PROCEDURE test.inv depth=1
+STATEMENT PROCEDURE test.def line=5 depth=0
+  frame 0 PROCEDURE def line=5 visible=0 own=0
+ENTER PROCEDURE depth=1
+  lines:
+  frame 0 PROCEDURE  line=0 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=0 own=0
+STATEMENT PROCEDURE line=1 depth=1
+  frame 0 PROCEDURE  line=1 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=0 own=0
+STATEMENT PROCEDURE line=1 depth=1
+  frame 0 PROCEDURE  line=1 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=0 own=0
+LEAVE PROCEDURE depth=1
+STATEMENT PROCEDURE test.def line=6 depth=0
+  frame 0 PROCEDURE def line=6 visible=0 own=0
+LEAVE PROCEDURE test.def depth=0
+# end
+# INSERT INTO t1 VALUES (1)
+# events:
+ENTER TRIGGER test.t1_bi depth=0
+  lines:
+  frame 0 TRIGGER t1_bi line=0 visible=0 own=0
+STATEMENT TRIGGER test.t1_bi line=3 depth=0
+  set a=100: failed
+  frame 0 TRIGGER t1_bi line=3 visible=0 own=0
+STATEMENT TRIGGER test.t1_bi line=4 depth=0
+  frame 0 TRIGGER t1_bi line=4 visible=0 own=0
+LEAVE TRIGGER test.t1_bi depth=0
+# end
+connection default;
+GRANT SHOW CREATE ROUTINE ON test.* TO foo@localhost//
+GRANT TRIGGER ON test.t1 TO foo@localhost//
+connection foo;
+# Visible, but what runs with another's rights can't be changed
+# CALL def(1)
+b
+3
+a
+2
+# events:
+ENTER PROCEDURE test.def depth=0
+  lines: 3 4 5 6
+  frame 0 PROCEDURE def line=0 visible=1 own=0
+    a int(11) '1'
+STATEMENT PROCEDURE test.def line=3 depth=0
+  set a=100: failed
+  frame 0 PROCEDURE def line=3 visible=1 own=0
+    a int(11) '1'
+STATEMENT PROCEDURE test.def line=4 depth=0
+  frame 0 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+ENTER PROCEDURE test.inv depth=1
+  lines: 4 5
+  frame 0 PROCEDURE inv line=0 visible=1 own=0
+    b int(11) '2'
+  frame 1 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE test.inv line=4 depth=1
+  frame 0 PROCEDURE inv line=4 visible=1 own=0
+    b int(11) '2'
+  frame 1 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE test.inv line=5 depth=1
+  frame 0 PROCEDURE inv line=5 visible=1 own=0
+    b int(11) '3'
+  frame 1 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+LEAVE PROCEDURE test.inv depth=1
+STATEMENT PROCEDURE test.def line=5 depth=0
+  frame 0 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+ENTER PROCEDURE depth=1
+  lines:
+  frame 0 PROCEDURE  line=0 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE line=1 depth=1
+  frame 0 PROCEDURE  line=1 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE line=1 depth=1
+  frame 0 PROCEDURE  line=1 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+LEAVE PROCEDURE depth=1
+STATEMENT PROCEDURE test.def line=6 depth=0
+  frame 0 PROCEDURE def line=6 visible=1 own=0
+    a int(11) '2'
+LEAVE PROCEDURE test.def depth=0
+# end
+# INSERT INTO t1 VALUES (1)
+# events:
+ENTER TRIGGER test.t1_bi depth=0
+  lines: 3 4
+  frame 0 TRIGGER t1_bi line=0 visible=1 own=0
+STATEMENT TRIGGER test.t1_bi line=3 depth=0
+  set a=100: failed
+  frame 0 TRIGGER t1_bi line=3 visible=1 own=0
+    q int(11) NULL
+STATEMENT TRIGGER test.t1_bi line=4 depth=0
+  frame 0 TRIGGER t1_bi line=4 visible=1 own=0
+    q int(11) '1'
+LEAVE TRIGGER test.t1_bi depth=0
+# end
+# An INVOKER one can be changed, unless a DEFINER one calls it
+SET audit_debug_test_set= '3:0:b=100'//
+# CALL inv(1)
+b
+2
+# events:
+ENTER PROCEDURE test.inv depth=0
+  lines: 4 5
+  frame 0 PROCEDURE inv line=0 visible=1 own=1
+    b int(11) '1'
+STATEMENT PROCEDURE test.inv line=4 depth=0
+  frame 0 PROCEDURE inv line=4 visible=1 own=1
+    b int(11) '1'
+STATEMENT PROCEDURE test.inv line=5 depth=0
+  frame 0 PROCEDURE inv line=5 visible=1 own=1
+    b int(11) '2'
+LEAVE PROCEDURE test.inv depth=0
+# end
+# CALL def(1)
+b
+3
+a
+2
+# events:
+ENTER PROCEDURE test.def depth=0
+  lines: 3 4 5 6
+  frame 0 PROCEDURE def line=0 visible=1 own=0
+    a int(11) '1'
+STATEMENT PROCEDURE test.def line=3 depth=0
+  set b=100: failed
+  frame 0 PROCEDURE def line=3 visible=1 own=0
+    a int(11) '1'
+STATEMENT PROCEDURE test.def line=4 depth=0
+  frame 0 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+ENTER PROCEDURE test.inv depth=1
+  lines: 4 5
+  frame 0 PROCEDURE inv line=0 visible=1 own=0
+    b int(11) '2'
+  frame 1 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE test.inv line=4 depth=1
+  frame 0 PROCEDURE inv line=4 visible=1 own=0
+    b int(11) '2'
+  frame 1 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE test.inv line=5 depth=1
+  frame 0 PROCEDURE inv line=5 visible=1 own=0
+    b int(11) '3'
+  frame 1 PROCEDURE def line=4 visible=1 own=0
+    a int(11) '2'
+LEAVE PROCEDURE test.inv depth=1
+STATEMENT PROCEDURE test.def line=5 depth=0
+  frame 0 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+ENTER PROCEDURE depth=1
+  lines:
+  frame 0 PROCEDURE  line=0 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE line=1 depth=1
+  frame 0 PROCEDURE  line=1 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+STATEMENT PROCEDURE line=1 depth=1
+  frame 0 PROCEDURE  line=1 visible=0 own=0
+  frame 1 PROCEDURE def line=5 visible=1 own=0
+    a int(11) '2'
+LEAVE PROCEDURE depth=1
+STATEMENT PROCEDURE test.def line=6 depth=0
+  frame 0 PROCEDURE def line=6 visible=1 own=0
+    a int(11) '2'
+LEAVE PROCEDURE test.def depth=0
+# end
+# Privileges on the default database are not for a routine of another
+connection default;
+CREATE DATABASE other//
+CREATE PROCEDURE other.p1()
+BEGIN
+DECLARE secret INT DEFAULT 5;
+END//
+GRANT EXECUTE ON other.* TO foo@localhost//
+connection foo;
+USE test//
+SET audit_debug_test_set= NULL//
+# CALL other.p1()
+# events:
+ENTER PROCEDURE other.p1 depth=0
+  lines:
+  frame 0 PROCEDURE p1 line=0 visible=0 own=0
+STATEMENT PROCEDURE other.p1 line=3 depth=0
+  frame 0 PROCEDURE p1 line=3 visible=0 own=0
+LEAVE PROCEDURE other.p1 depth=0
+# end
+SHOW CREATE PROCEDURE other.p1//
+Procedure	sql_mode	Create Procedure	character_set_client	collation_connection	Database Collation
+p1	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	NULL	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+disconnect foo;
+connection default;
+DROP USER foo@localhost;
+DROP DATABASE other;
+DROP PROCEDURE inv;
+DROP PROCEDURE def;
+DROP TABLE t1;
+UNINSTALL SONAME 'audit_debug_test';
