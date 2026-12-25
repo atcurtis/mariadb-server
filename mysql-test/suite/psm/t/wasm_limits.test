@@ -48,6 +48,25 @@ let SEARCH_PATTERN= Wasm: .*\[Fault\] forged;
 let SEARCH_PATTERN= \n2026-01-01 \[Fault\] forged;
 --source include/search_pattern_in_file.inc
 
+--echo # A call has at most 1000 lines there, and the next one starts again
+let CHAT_LOG= $MYSQLTEST_VARDIR/log/mysqld.1.err;
+CREATE PROCEDURE chat(n INT) NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'chat';
+CALL chat(5000);
+--perl
+open(my $log, '<', $ENV{CHAT_LOG}) or die;
+my @l= <$log>;
+# Two are of say()
+print grep(/Wasm: second %s line$/, @l) - 2, " lines, ",
+      scalar(grep(/Wasm: .*more output of this call is dropped/, @l)), " note\n";
+EOF
+CALL chat(3);
+--perl
+open(my $log, '<', $ENV{CHAT_LOG}) or die;
+my @l= <$log>;
+print grep(/Wasm: second %s line$/, @l) - 2, " lines, ",
+      scalar(grep(/Wasm: .*more output of this call is dropped/, @l)), " note\n";
+EOF
+
 --echo # Its exit ends the instance, not the process
 SELECT cnt();
 SELECT cnt();
@@ -75,11 +94,18 @@ CREATE FUNCTION big() RETURNS INT NO SQL
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 SELECT big();
 --echo # Nor can many memories, or a table, take more
-let $n= 17;
+let $n= 5;
 let $memories= ;
 while ($n)
 {
   let $memories= $memories (memory 1);
+  dec $n;
+}
+let $n= 17;
+let $tables= ;
+while ($n)
+{
+  let $tables= $tables (table 1 funcref);
   dec $n;
 }
 --disable_query_log
@@ -88,10 +114,15 @@ eval CREATE LIBRARY memories LANGUAGE Wasm AS '(component
   (core instance (instantiate 0)) (alias core export 0 "f" (core func))
   (func (export "f") (result s32) (canon lift (core func 0))))';
 CREATE LIBRARY elements LANGUAGE Wasm AS '(component
-  (core module (table 2000000 funcref)
+  (core module (table 100001 funcref)
     (func (export "f") (result i32) (i32.const 5)))
   (core instance (instantiate 0)) (alias core export 0 "f" (core func))
   (func (export "f") (result s32) (canon lift (core func 0))))';
+eval CREATE LIBRARY tables LANGUAGE Wasm AS '(component
+  (core module $tables (func (export "f") (result i32) (i32.const 5)))
+  (core instance (instantiate 0)) (alias core export 0 "f" (core func))
+  (func (export "f") (result s32) (canon lift (core func 0))))';
+CREATE FUNCTION many_tables() RETURNS INT NO SQL LANGUAGE Wasm USING (tables) EXTERNAL NAME 'f';
 CREATE FUNCTION memories() RETURNS INT NO SQL LANGUAGE Wasm USING (memories) EXTERNAL NAME 'f';
 CREATE FUNCTION elements() RETURNS INT NO SQL LANGUAGE Wasm USING (elements) EXTERNAL NAME 'f';
 --enable_query_log
@@ -99,6 +130,8 @@ CREATE FUNCTION elements() RETURNS INT NO SQL LANGUAGE Wasm USING (elements) EXT
 SELECT memories();
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 SELECT elements();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT many_tables();
 SET wasm_memory_limit= 0;
 SELECT big();
 --disconnect con1

@@ -73,6 +73,9 @@ CREATE LIBRARY sys LANGUAGE Wasm AS $$(component
     (func (export "say") (result i32)
       (call $wr (call $gs) (i32.const 0) (i32.const 37) (i32.const 512))
       (i32.load8_u (i32.const 512)))
+    (func (export "chat") (param i32) (loop $l
+      (call $wr (call $gs) (i32.const 18) (i32.const 15) (i32.const 512))
+      (br_if $l (local.tee 0 (i32.sub (local.get 0) (i32.const 1))))))
     (func (export "quit") (param i32) (call $exit (local.get 0)))
     (func (export "count") (result i32)
       (global.set $count (i32.add (global.get $count) (i32.const 1)))
@@ -88,6 +91,8 @@ CREATE LIBRARY sys LANGUAGE Wasm AS $$(component
   (func (export "rnd") (result bool) (canon lift (core func $i "rnd")))
   (func (export "given") (result s32) (canon lift (core func $i "given")))
   (func (export "say") (result s32) (canon lift (core func $i "say")))
+  (func (export "chat") (param "times" s32)
+    (canon lift (core func $i "chat")))
   (func (export "quit") (param "bad" bool)
     (canon lift (core func $i "quit")))
   (func (export "count") (result s32) (canon lift (core func $i "count")))

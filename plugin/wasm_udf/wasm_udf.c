@@ -35,17 +35,25 @@ wasm_engine_t *wasm_engine;
 /* The components of code after AS a session keeps */
 #define WASM_KEEP_CODE 8
 /*
-  wasm_memory_limit is for each memory and Wasmtime has no limit for all
-  of them, nor for tables in bytes: a component gets this many
+  wasm_memory_limit is for each memory, and Wasmtime has no limit for all of
+  them nor for tables in bytes. A component gets this many: more than what
+  compilers make, and the tables together are 13 MB.
 */
-#define WASM_MAX_MEMORIES 16
-#define WASM_MAX_TABLE 1000000
+#define WASM_MAX_MEMORIES 4
+#define WASM_MAX_TABLES 16
+#define WASM_MAX_TABLE 100000
+/*
+  The lines of one call to the error log, for each of stdout and stderr: the
+  fence process keeps them in memory until the call returns
+*/
+#define WASM_MAX_LINES 1000
 
 /* What a component wrote to its stdout or stderr, up to the end of a line */
 struct wasm_output
 {
   char line[WASM_LOG_LINE];
   size_t length;
+  uint lines;                   /* of this call */
 };
 
 /* A component with its data, which one or more routines call */
@@ -93,8 +101,8 @@ struct wasm_routine
 static MYSQL_THDVAR_OPAQUE(session, struct wasm_session);
 
 static MYSQL_THDVAR_ULONGLONG(memory_limit, PLUGIN_VAR_RQCMDARG,
-  "The most memory, in bytes, a WebAssembly memory of a component may have, "
-  "0 for no limit. It is for instances made after it is set",
+  "The most bytes each WebAssembly memory of a component may have, 0 for "
+  "no limit. It is for instances made after it is set",
   NULL, NULL, 64ULL << 20, 0, ULONGLONG_MAX, 1);
 
 static struct st_mysql_sys_var *wasm_variables[]=
@@ -200,9 +208,27 @@ static wasmtime_component_linker_t *the_linker(void)
 
 static void log_line(struct wasm_output *output)
 {
-  if (output->length)
-    wasm_log(output->line, output->length);
+  static const char dropped[]= "more output of this call is dropped";
+  if (output->length && output->lines <= WASM_MAX_LINES)
+  {
+    if (output->lines++ < WASM_MAX_LINES)
+      wasm_log(output->line, output->length);
+    else
+      wasm_log(dropped, sizeof(dropped) - 1);
+  }
   output->length= 0;
+}
+
+
+/*
+  At the end of a call: a last line without an end is of this call, whatever
+  comes next
+*/
+static void end_output(struct wasm_instance *instance)
+{
+  log_line(&instance->out);
+  log_line(&instance->err);
+  instance->out.lines= instance->err.lines= 0;
 }
 
 
@@ -272,7 +298,8 @@ static struct wasm_instance *open_instance(MYSQL_THD thd,
   limit= THDVAR(thd, memory_limit);
   wasmtime_store_limiter(instance->store,
                          limit && limit <= LONGLONG_MAX ? (int64_t) limit : -1,
-                         WASM_MAX_TABLE, -1, -1, WASM_MAX_MEMORIES);
+                         WASM_MAX_TABLE, -1, WASM_MAX_TABLES,
+                         WASM_MAX_MEMORIES);
   /* No directories, variables, arguments or network: only what it writes */
   wasi= wasi_config_new();
   wasi_config_set_stdout_custom(wasi, write_output, &instance->out, NULL);
@@ -284,6 +311,7 @@ static struct wasm_instance *open_instance(MYSQL_THD thd,
                                                         &instance->instance),
                   "start"))
   {
+    end_output(instance);
     drop_instance(instance);
     return NULL;
   }
@@ -650,9 +678,7 @@ static int call(struct wasm_routine *routine, MYSQL_PSM_CONTEXT context,
                                       (size_t) routine->signature.arg_count,
                                       result,
                                       routine->signature.returns ? 1 : 0);
-  /* A last line without an end is of this call, whatever comes next */
-  log_line(&instance->out);
-  log_line(&instance->err);
+  end_output(instance);
   if (!error)
     return 0;
   /* It refuses every other call from now on */

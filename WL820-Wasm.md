@@ -197,10 +197,13 @@ only if its author knows it is. What it writes to its standard output and
 error goes to the server's error log, a line for each line, as `Wasm: ...`.
 A panic's message is there.
 
-`wasm_memory_limit`, a session variable, is the most bytes a component's
-memory may have, 64 MB by default and 0 for no limit. It counts when an
-instance is made, so a change is for the next one. Apart from that an
-instance has at most 16 memories, and 1,000,000 elements in a table.
+`wasm_memory_limit`, a session variable, is the most bytes a memory of a
+component may have, 64 MB by default and 0 for no limit. It counts when an
+instance is made, so a change is for the next one. It is for each memory: a
+component compiled from one program has one, and an instance can have 4. It
+can have 16 tables, of 100,000 elements each. Each instance of a session,
+one for each library and each routine with code after `AS`, has these
+limits for itself.
 
 There is no limit of time but the server's: `max_statement_time` and `KILL`
 answer at once, and the fence process is ended.
@@ -232,4 +235,6 @@ that way.
 - After a `KILL`, a loop in a component goes on in its process until
   `psm_fence_kill_timeout` ends it, 5 seconds by default, with a warning in
   the error log.
-- A component can write as much as it likes to the error log.
+- What a call writes to its standard output and error is in the error log
+  when the call returns: at most 1000 lines of each, and none if the call was
+  ended by `KILL` or `max_statement_time`.

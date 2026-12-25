@@ -26,6 +26,12 @@ ERROR HY000: Wasm: trap: wasm trap: wasm `unreachable` instruction executed
 FOUND 1 /Wasm: .*unreachable/ in mysqld.1.err
 FOUND 1 /Wasm: .*\[Fault\] forged/ in mysqld.1.err
 NOT FOUND /\n2026-01-01 \[Fault\] forged/ in mysqld.1.err
+# A call has at most 1000 lines there, and the next one starts again
+CREATE PROCEDURE chat(n INT) NO SQL LANGUAGE Wasm USING (sys) EXTERNAL NAME 'chat';
+CALL chat(5000);
+1000 lines, 1 note
+CALL chat(3);
+1003 lines, 1 note
 # Its exit ends the instance, not the process
 SELECT cnt();
 cnt()
@@ -67,9 +73,11 @@ SELECT big();
 ERROR HY000: Wasm: start: memory minimum size of 32 pages exceeds memory limits
 # Nor can many memories, or a table, take more
 SELECT memories();
-ERROR HY000: Wasm: start: resource limit exceeded: memory count too high at 17
+ERROR HY000: Wasm: start: resource limit exceeded: memory count too high at 5
 SELECT elements();
-ERROR HY000: Wasm: start: table minimum size of 2000000 elements exceeds table limits
+ERROR HY000: Wasm: start: table minimum size of 100001 elements exceeds table limits
+SELECT many_tables();
+ERROR HY000: Wasm: start: resource limit exceeded: table count too high at 17
 SET wasm_memory_limit= 0;
 SELECT big();
 big()
