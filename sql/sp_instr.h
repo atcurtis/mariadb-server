@@ -143,6 +143,11 @@ public:
   uint m_ip;			///< My index
   sp_pcontext *m_ctx;		///< My parse context
   uint m_lineno;
+  /**
+    The line where the statement starts whose first instruction this is, or 0
+    if it is not the first one
+  */
+  uint m_stmt_lineno;
 
   /// Should give each a name or type code for debugging purposes?
   sp_instr(uint ip, sp_pcontext *ctx)
@@ -150,7 +155,8 @@ public:
       marked(0),
       m_ip(ip),
       m_ctx(ctx),
-      m_lineno(0)
+      m_lineno(0),
+      m_stmt_lineno(0)
 #ifdef PROTECT_STATEMENT_MEMROOT
       , m_has_been_run(NON_RUN)
 #endif

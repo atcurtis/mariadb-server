@@ -187,6 +187,7 @@ void mysql_audit_init_thd(THD *thd)
 {
   bzero(&thd->audit_class_plugins, sizeof(thd->audit_class_plugins));
   bzero(thd->audit_class_mask, sizeof(thd->audit_class_mask));
+  thd->debug_event_busy= false;
 }
 
 
@@ -436,6 +437,38 @@ void mysql_audit_notify(THD *thd, uint event_class, const void *event)
     for (; plugins < plugins_last; plugins++)
       plugins_dispatch(thd, *plugins, &event_generic);
   }
+}
+
+
+/**
+  Start an event of the debug class
+
+  @param[in] thd
+  @param[in] subclass  MARIADB_AUDIT_DEBUG_xxx
+
+  @return the event, to be filled in and passed on with
+          mysql_audit_debug_end(), or NULL if it comes from what a plugin does
+          during another one
+*/
+
+mariadb_event_debug *mysql_audit_debug_begin(THD *thd, uint subclass)
+{
+  if (thd->debug_event_busy)
+    return NULL;
+  thd->debug_event_busy= true;
+  mariadb_event_debug *event= &thd->debug_event;
+  bzero(event, sizeof(*event));
+  event->event_subclass= subclass;
+  event->thread_id= (unsigned long) thd->thread_id;
+  event->query_id= thd->query_id;
+  return event;
+}
+
+
+void mysql_audit_debug_end(THD *thd)
+{
+  mysql_audit_notify(thd, MARIADB_AUDIT_DEBUG_CLASS, &thd->debug_event);
+  thd->debug_event_busy= false;
 }
 
 

@@ -1,0 +1,295 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # Where each statement of a routine starts, as the audit debug class
+--echo # tells it. The lines are those of SHOW CREATE.
+--echo #
+
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1), (2);
+CREATE TABLE t2 (a INT);
+
+DELIMITER //;
+
+--echo # Expected: 4, 6, 9, 12
+CREATE PROCEDURE p1(
+   a INT)
+BEGIN
+  DECLARE x INT
+    DEFAULT 1;
+  SET x =
+    x +
+    1;
+  IF x
+     > 1
+  THEN
+    SELECT
+      x
+    FROM
+      (SELECT 1) t;
+  END IF;
+END//
+SHOW CREATE PROCEDURE p1//
+let $statement= CALL p1(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Expected: 3, 6
+CREATE PROCEDURE p2(a INT)
+BEGIN
+  SET a = 1;
+  --
+  --
+  SIGNAL
+    SQLSTATE '45000'
+    SET message_text='x';
+  SELECT 1;
+END//
+let $error= ER_SIGNAL_EXCEPTION//
+let $statement= CALL p2(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Expected: 3, 5, 8
+CREATE PROCEDURE p3(a INT)
+BEGIN
+  IF a = 1 THEN
+    SET a = 2;
+  ELSEIF
+    (SELECT 1)
+  THEN
+    SET a = 3;
+  END IF;
+END//
+let $statement= CALL p3(5)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Expected: 3, 7, 8 twice, and 3
+CREATE PROCEDURE p4(a INT)
+BEGIN
+  WHILE
+    a < (SELECT MAX(z)
+         FROM (SELECT 3 AS z) t)
+  DO
+    SET a = a + 1;
+    DO 1;
+  END WHILE;
+END//
+let $statement= CALL p4(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Expected: 4 only: a DECLARE without DEFAULT has no checkpoint
+CREATE PROCEDURE p5()
+BEGIN
+  DECLARE x INT;
+  DECLARE y, z INT DEFAULT 2;
+END//
+let $statement= CALL p5()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Simple CASE. Expected: 3, 5, 7, 9
+CREATE PROCEDURE p6(a INT)
+BEGIN
+  CASE
+    a
+  WHEN 1
+    THEN SET a= 10;
+  WHEN 2
+    THEN
+      SET a= 20;
+  ELSE SET a= 30;
+  END CASE;
+END//
+let $statement= CALL p6(2)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Searched CASE. Expected: 4, 6, 8
+CREATE PROCEDURE p7(a INT)
+BEGIN
+  CASE
+  WHEN a = 1
+    THEN SET a= 10;
+  WHEN a = 3
+    THEN SET a= 20;
+  ELSE SET a= 30;
+  END CASE;
+END//
+let $statement= CALL p7(2)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # REPEAT. Expected: 4, 5, 4, 5
+CREATE PROCEDURE p8(a INT)
+BEGIN
+  REPEAT
+    SET a= a + 1;
+  UNTIL
+    a > 2
+  END REPEAT;
+END//
+let $statement= CALL p8(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A cursor. Expected: 5, 6, 8, 9, 10. No checkpoint for its DECLARE
+CREATE PROCEDURE p9()
+BEGIN
+  DECLARE x INT;
+  DECLARE c CURSOR FOR SELECT a FROM t1;
+  OPEN c;
+  FETCH c
+    INTO x;
+  SELECT x;
+  CLOSE c;
+  SET x= 1;
+END//
+let $statement= CALL p9()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # LEAVE and ITERATE as the target of another jump.
+--echo # Expected: 3, 4; 5, 6, 7; 5, 6, 8, 8; 5, 6, 8, 10; 13
+CREATE PROCEDURE p10(a INT)
+BEGIN
+  DECLARE n INT DEFAULT 0;
+  SET a= a;
+  l: LOOP SET n= n + 1;
+    IF n < 2 THEN
+      SET a= 1;
+    ELSE IF n < 3 THEN ITERATE l;
+    ELSE
+      LEAVE l;
+    END IF; END IF;
+  END LOOP;
+  SET a= 2;
+END//
+let $statement= CALL p10(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A handler whose body is one statement. Expected: 5, 4, 6
+CREATE PROCEDURE p11()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+    SET @caught= 1;
+  SIGNAL SQLSTATE '45000';
+  SET @after= 1;
+END//
+let $statement= CALL p11()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A routine which is one statement. Expected: 2
+CREATE PROCEDURE p12()
+SET @one= 1//
+let $statement= CALL p12()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # An empty block: nothing for it nor for the jump back.
+--echo # Expected: 4, 5, 4, 4
+CREATE PROCEDURE p13(a INT)
+BEGIN
+  l: LOOP
+    IF a > 1 THEN LEAVE l; END IF;
+    SET a= a + 1;
+    BEGIN
+    END;
+  END LOOP;
+END//
+let $statement= CALL p13(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # FOR. Expected: 3, 6, 6
+CREATE PROCEDURE p14()
+BEGIN
+  FOR i IN
+    1..2
+  DO
+    SET @i= i;
+  END FOR;
+END//
+let $statement= CALL p14()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Comments, empty lines, WITH. Expected: 5, 8, 11
+CREATE PROCEDURE p15()
+BEGIN
+  /* a comment
+     of two lines */
+  SET
+    @a= 1;
+  -- another
+  WITH
+    q AS (SELECT 1 AS a)
+  SELECT * FROM q; # and
+  /* one */ SET @b= 2;
+END//
+let $statement= CALL p15()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A string of several lines. Expected: 3, 6
+CREATE PROCEDURE p16()
+BEGIN
+  SET @s= 'one
+two
+three';
+  SET @s= 1;
+END//
+let $statement= CALL p16()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A function: 3, 4, and one which is a RETURN: 2
+CREATE FUNCTION f1(a INT)
+RETURNS INT
+BEGIN
+  SET a= a + 1;
+  RETURN
+    a;
+END//
+let $statement= SELECT f1(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+CREATE FUNCTION f2() RETURNS INT
+RETURN 2//
+let $statement= SELECT f2()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A trigger
+CREATE TRIGGER t2_bi BEFORE INSERT ON t2 FOR EACH ROW
+BEGIN
+  SET @t= 1;
+  SET NEW.a=
+    5;
+END//
+--replace_column 7 #
+SHOW CREATE TRIGGER t2_bi//
+let $statement= INSERT INTO t2 VALUES (1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Blocks outside any routine
+let $statement= BEGIN NOT ATOMIC
+  DECLARE x INT DEFAULT 1;
+  SET x= 2;
+END//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= IF 1 THEN
+  DO 1;
+END IF//
+--source suite/plugins/include/audit_debug_trace.inc
+
+DELIMITER ;//
+
+--echo # Without a trace nothing is written, and the old line stays in notes
+CALL p1(1);
+--error ER_SIGNAL_EXCEPTION
+CALL p2(1);
+SHOW WARNINGS;
+
+let $n= 16;
+--disable_query_log
+while ($n)
+{
+  eval DROP PROCEDURE p$n;
+  dec $n;
+}
+--enable_query_log
+DROP FUNCTION f1;
+DROP FUNCTION f2;
+DROP TABLE t1, t2;
+UNINSTALL SONAME 'audit_debug_test';

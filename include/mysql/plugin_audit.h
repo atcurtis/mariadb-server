@@ -29,7 +29,7 @@ extern "C" {
 
 #define MYSQL_AUDIT_CLASS_MASK_SIZE 1
 
-#define MYSQL_AUDIT_INTERFACE_VERSION 0x0303
+#define MYSQL_AUDIT_INTERFACE_VERSION 0x0304
 
 
 /*************************************************************************
@@ -152,6 +152,78 @@ struct mysql_event_table
   int read_only;
   /* Added in version 0x302 */
   unsigned long long query_id;
+};
+
+/*
+  AUDIT CLASS : DEBUG
+
+  What a session does inside stored routines, for debuggers, profilers and the
+  like.
+
+  STATEMENT occurs before a statement of a routine is executed. The condition
+  of an IF, ELSEIF, WHEN, WHILE or UNTIL, and a DECLARE with a DEFAULT, are
+  statements here. line is the line where it starts, in the text that SHOW
+  CREATE gives.
+
+  The event is only valid during the call. A session has one event at a time:
+  what a plugin does during an event raises no other.
+*/
+
+#define MARIADB_AUDIT_DEBUG_CLASS 16
+#define MARIADB_AUDIT_DEBUG_CLASSMASK (1UL << MARIADB_AUDIT_DEBUG_CLASS)
+#define MARIADB_AUDIT_DEBUG_ENTER     0
+#define MARIADB_AUDIT_DEBUG_LEAVE     1
+#define MARIADB_AUDIT_DEBUG_STATEMENT 2
+#define MARIADB_AUDIT_DEBUG_CONDITION 3
+#define MARIADB_AUDIT_DEBUG_RAISE     4
+#define MARIADB_AUDIT_DEBUG_VARIABLE  5
+#define MARIADB_AUDIT_DEBUG_LOG       6
+#define MARIADB_AUDIT_DEBUG_RESET     7
+
+enum mariadb_audit_debug_level
+{
+  MARIADB_AUDIT_DEBUG_NOTE,
+  MARIADB_AUDIT_DEBUG_WARNING,
+  MARIADB_AUDIT_DEBUG_ERROR
+};
+
+enum mariadb_audit_debug_variable
+{
+  MARIADB_AUDIT_DEBUG_LOCAL,
+  MARIADB_AUDIT_DEBUG_USER,
+  MARIADB_AUDIT_DEBUG_SESSION,
+  MARIADB_AUDIT_DEBUG_GLOBAL
+};
+
+struct mariadb_audit_debug_services;
+
+/* What does not apply to an event is NULL or 0 */
+struct mariadb_event_debug
+{
+  unsigned int event_subclass;
+  /* The plugin may let the session wait. Otherwise it must return at once */
+  int may_block;
+  /* NULL if may_block is 0 */
+  const struct mariadb_audit_debug_services *services;
+  unsigned long thread_id;
+  unsigned long long query_id;
+  /* The routine */
+  const char *routine_type;               /* "PROCEDURE", "TRIGGER", ... */
+  MYSQL_CONST_LEX_STRING database;
+  MYSQL_CONST_LEX_STRING routine;         /* empty for an anonymous block */
+  MYSQL_CONST_LEX_STRING language;        /* "SQL", or its LANGUAGE */
+  unsigned int line;
+  unsigned int depth;                     /* 0 if no routine called it */
+  /* CONDITION, RAISE */
+  unsigned int error_code;
+  const char *sqlstate;
+  int handled;                            /* the routine has a handler for it */
+  /* CONDITION, RAISE, LOG */
+  int level;                              /* enum mariadb_audit_debug_level */
+  MYSQL_CONST_LEX_STRING message;
+  /* VARIABLE */
+  int variable_kind;                      /* enum mariadb_audit_debug_variable */
+  MYSQL_CONST_LEX_STRING variable;
 };
 
 /*************************************************************************

@@ -4637,6 +4637,12 @@ public:
   */
   unsigned long audit_class_mask[MYSQL_AUDIT_CLASS_MASK_SIZE];
   int audit_plugin_version;
+  /**
+    The debug event, here because there is one after the other and nothing
+    should be allocated for it. While debug_event_busy, a plugin looks at it.
+  */
+  mariadb_event_debug debug_event;
+  bool debug_event_busy;
 #endif
 
 #if defined(ENABLED_DEBUG_SYNC)

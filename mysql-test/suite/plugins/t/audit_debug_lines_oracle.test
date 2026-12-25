@@ -1,0 +1,84 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # Where each statement starts, sql_mode=ORACLE
+--echo #
+
+INSTALL SONAME 'audit_debug_test';
+SET sql_mode= ORACLE;
+
+DELIMITER //;
+
+--echo # Expected: 3, 4 (c has no value); 8; 11, 12, 14, 15; 11, 12, 14; 11, 12;
+--echo # 17, 19, 22, 25, 22; 28, the GOTO; 31
+CREATE PROCEDURE p1(p INT)
+AS
+  a INT := 1;
+  b
+    INT := 2;
+  c INT;
+BEGIN
+  a :=
+    p;
+  LOOP
+    a := a + 1;
+    EXIT
+      WHEN a > 3;
+    CONTINUE WHEN a = 3;
+    b := a;
+  END LOOP;
+  IF a = 1 THEN
+    NULL;
+  ELSIF
+    a = 4
+  THEN
+    WHILE
+      a < 5
+    LOOP
+      a := a + 1;
+    END LOOP;
+  END IF;
+  GOTO done;
+  a := 100;
+  <<done>>
+  b := 3;
+END//
+SHOW CREATE PROCEDURE p1//
+let $statement= CALL p1(1)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A package. Expected: 2, 14; 4, 6; 10. The lines are those of SHOW CREATE PACKAGE BODY
+CREATE PACKAGE pkg AS
+  PROCEDURE one;
+  FUNCTION two(a INT) RETURN INT;
+END//
+CREATE PACKAGE BODY pkg AS
+  v INT := 7;
+
+  PROCEDURE one AS
+    x INT := 1;
+  BEGIN
+    x := two(x);
+  END;
+
+  FUNCTION two(a INT) RETURN INT AS
+  BEGIN
+    RETURN
+      a + v;
+  END;
+BEGIN
+  v := 8;
+END//
+SHOW CREATE PACKAGE BODY pkg//
+let $statement= CALL pkg.one//
+--source suite/plugins/include/audit_debug_trace.inc
+
+DELIMITER ;//
+
+DROP PACKAGE pkg;
+DROP PROCEDURE p1;
+SET sql_mode= DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';

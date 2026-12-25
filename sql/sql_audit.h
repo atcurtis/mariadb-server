@@ -51,12 +51,21 @@ static inline bool mysql_audit_table_enabled()
   return mysql_global_audit_mask[0] & MYSQL_AUDIT_TABLE_CLASSMASK;
 }
 
+static inline bool mysql_audit_debug_enabled()
+{
+  return mysql_global_audit_mask[0] & MARIADB_AUDIT_DEBUG_CLASSMASK;
+}
+
+extern mariadb_event_debug *mysql_audit_debug_begin(THD *thd, uint subclass);
+extern void mysql_audit_debug_end(THD *thd);
+
 #else
 static inline void mysql_audit_notify(THD *thd, uint event_class,
                                       const void *event) {}
 #define mysql_audit_general_enabled() 0
 #define mysql_audit_connection_enabled() 0
 #define mysql_audit_table_enabled() 0
+#define mysql_audit_debug_enabled() 0
 #endif
 extern my_bool mysql_audit_release_required(THD *thd);
 extern void mysql_audit_release(THD *thd);

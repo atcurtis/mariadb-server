@@ -840,6 +840,8 @@ void
 Lex_input_stream::reset(char *buffer, size_t length)
 {
   yylineno= 1;
+  m_lineno_pos= buffer;
+  m_lineno= 1;
   lookahead_token= -1;
   m_found_external= false;
   lookahead_yylval= NULL;
@@ -1934,6 +1936,17 @@ static const char *skip_space_and_word(CHARSET_INFO *cs, const char *ptr,
     return NULL;
   ptr+= word.length;
   return ptr < end && cs->ident_map[(uchar) *ptr] ? NULL : ptr;
+}
+
+
+uint Lex_input_stream::get_lineno(const char *pos)
+{
+  DBUG_ASSERT(pos >= m_buf && pos <= m_end_of_query);
+  for (; m_lineno_pos < pos; m_lineno_pos++)
+    m_lineno+= *m_lineno_pos == '\n';
+  while (m_lineno_pos > pos)
+    m_lineno-= *--m_lineno_pos == '\n';
+  return m_lineno;
 }
 
 
@@ -7297,6 +7310,8 @@ bool LEX::sp_variable_declarations_set_default(THD *thd, int nvars,
 
     bool last= i + 1 == (uint) nvars;
     spvar->default_value= dflt_value_item;
+    if (has_default_clause && i == 0)
+      sphead->start_declared_statement();
     /* The last instruction is responsible for freeing LEX. */
     sp_instr_set *is= new (thd->mem_root)
                       sp_instr_set(sphead->instructions(),

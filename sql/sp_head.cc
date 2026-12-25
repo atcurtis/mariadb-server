@@ -596,7 +596,7 @@ sp_head::sp_head(MEM_ROOT *mem_root_arg, sp_package *parent,
    m_thd(NULL),
    m_pcont(new (&main_mem_root) sp_pcontext()),
    m_pcont_list(NULL),
-   m_cont_level(0)
+   m_cont_level(0), m_stmt_pos(NULL), m_declaration_pos(NULL)
 {
   mem_root= &main_mem_root;
 
@@ -1122,6 +1122,31 @@ void Sp_handler_procedure::recursion_level_error(THD *thd,
 }
 
 
+#ifndef EMBEDDED_LIBRARY
+/**
+  Tell audit plugins of the debug class what the routine does
+
+  @param thd    Thread handle
+  @param type   MARIADB_AUDIT_DEBUG_xxx
+  @param instr  The instruction it is at
+*/
+
+void sp_head::debug_event(THD *thd, uint type, const sp_instr *instr)
+{
+  if (mariadb_event_debug *event= mysql_audit_debug_begin(thd, type))
+  {
+    event->routine_type= m_handler->type_str();
+    event->database= m_db;
+    event->routine= m_name;
+    event->language= m_chistics.is_external() ? m_chistics.language :
+                                                "SQL"_LEX_CSTRING;
+    event->line= instr->m_stmt_lineno;
+    mysql_audit_debug_end(thd);
+  }
+}
+#endif
+
+
 /**
   Execute the routine. The main instruction jump loop is there.
   Assume the parameters already set.
@@ -1332,6 +1357,13 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
 #endif
       thd->spcont->quit_func= TRUE;
       break;
+    }
+
+    if (i->m_stmt_lineno && mysql_audit_debug_enabled())
+    {
+      debug_event(thd, MARIADB_AUDIT_DEBUG_STATEMENT, i);
+      if (thd->killed)
+        break;
     }
 
     /* Reset number of warnings for this query. */
@@ -3511,6 +3543,11 @@ int sp_head::add_instr_core(sp_instr *instr)
   */
   instr->mem_root= &main_mem_root;
   instr->m_lineno= m_thd->m_parser_state->m_lip.yylineno;
+  if (m_stmt_pos)
+  {
+    instr->m_stmt_lineno= m_thd->m_parser_state->m_lip.get_lineno(m_stmt_pos);
+    m_stmt_pos= NULL;
+  }
 
   /*
     Check if SP is a trigger and there are Item_trigger_field objects
@@ -3621,6 +3658,7 @@ bool sp_head::replace_instr_to_nop(THD *thd, uint ip)
                                                         instr->m_ip + 1);
   if (!nop)
     return true;
+  nop->m_stmt_lineno= instr->m_stmt_lineno;
   delete instr;
   set_dynamic(&m_instr, (uchar *) &nop, ip);
   return false;

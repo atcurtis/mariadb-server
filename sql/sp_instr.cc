@@ -1767,7 +1767,8 @@ uint
 sp_instr_jump::opt_mark(sp_head *sp, List<sp_instr> *leads)
 {
   m_dest= opt_shortcut_jump(sp, this);
-  if (m_dest != m_ip+1)   /* Jumping to following instruction? */
+  if (m_dest != m_ip+1 ||  /* Jumping to following instruction? */
+      m_stmt_lineno)       /* A LEAVE or so, where one can stop */
     marked= 1;
   m_optdest= sp->get_instr(m_dest);
   return m_dest;
@@ -1778,6 +1779,10 @@ sp_instr_jump::opt_shortcut_jump(sp_head *sp, sp_instr *start)
 {
   uint dest= m_dest;
   sp_instr *i;
+
+  /* Nobody jumps past a statement */
+  if (m_stmt_lineno && start != this)
+    return m_ip;
 
   while ((i= sp->get_instr(dest)))
   {

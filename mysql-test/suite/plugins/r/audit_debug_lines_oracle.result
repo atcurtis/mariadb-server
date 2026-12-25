@@ -1,0 +1,146 @@
+#
+# Where each statement starts, sql_mode=ORACLE
+#
+INSTALL SONAME 'audit_debug_test';
+SET sql_mode= ORACLE;
+# Expected: 3, 4 (c has no value); 8; 11, 12, 14, 15; 11, 12, 14; 11, 12;
+# 17, 19, 22, 25, 22; 28, the GOTO; 31
+CREATE PROCEDURE p1(p INT)
+AS
+a INT := 1;
+b
+INT := 2;
+c INT;
+BEGIN
+a :=
+p;
+LOOP
+a := a + 1;
+EXIT
+WHEN a > 3;
+CONTINUE WHEN a = 3;
+b := a;
+END LOOP;
+IF a = 1 THEN
+NULL;
+ELSIF
+a = 4
+THEN
+WHILE
+a < 5
+LOOP
+a := a + 1;
+END LOOP;
+END IF;
+GOTO done;
+a := 100;
+<<done>>
+b := 3;
+END//
+SHOW CREATE PROCEDURE p1//
+Procedure	sql_mode	Create Procedure	character_set_client	collation_connection	Database Collation
+p1	PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ORACLE,NO_KEY_OPTIONS,NO_TABLE_OPTIONS,NO_FIELD_OPTIONS,NO_AUTO_CREATE_USER,SIMULTANEOUS_ASSIGNMENT	CREATE DEFINER="root"@"localhost" PROCEDURE "p1"(p INT)
+AS
+a INT := 1;
+b
+INT := 2;
+c INT;
+BEGIN
+a :=
+p;
+LOOP
+a := a + 1;
+EXIT
+WHEN a > 3;
+CONTINUE WHEN a = 3;
+b := a;
+END LOOP;
+IF a = 1 THEN
+NULL;
+ELSIF
+a = 4
+THEN
+WHILE
+a < 5
+LOOP
+a := a + 1;
+END LOOP;
+END IF;
+GOTO done;
+a := 100;
+<<done>>
+b := 3;
+END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# CALL p1(1)
+# events:
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+STATEMENT PROCEDURE test.p1 line=8 depth=0
+STATEMENT PROCEDURE test.p1 line=11 depth=0
+STATEMENT PROCEDURE test.p1 line=12 depth=0
+STATEMENT PROCEDURE test.p1 line=14 depth=0
+STATEMENT PROCEDURE test.p1 line=15 depth=0
+STATEMENT PROCEDURE test.p1 line=11 depth=0
+STATEMENT PROCEDURE test.p1 line=12 depth=0
+STATEMENT PROCEDURE test.p1 line=14 depth=0
+STATEMENT PROCEDURE test.p1 line=11 depth=0
+STATEMENT PROCEDURE test.p1 line=12 depth=0
+STATEMENT PROCEDURE test.p1 line=17 depth=0
+STATEMENT PROCEDURE test.p1 line=19 depth=0
+STATEMENT PROCEDURE test.p1 line=22 depth=0
+STATEMENT PROCEDURE test.p1 line=25 depth=0
+STATEMENT PROCEDURE test.p1 line=22 depth=0
+STATEMENT PROCEDURE test.p1 line=28 depth=0
+STATEMENT PROCEDURE test.p1 line=31 depth=0
+# end
+# A package. Expected: 2, 14; 4, 6; 10. The lines are those of SHOW CREATE PACKAGE BODY
+CREATE PACKAGE pkg AS
+PROCEDURE one;
+FUNCTION two(a INT) RETURN INT;
+END//
+CREATE PACKAGE BODY pkg AS
+v INT := 7;
+PROCEDURE one AS
+x INT := 1;
+BEGIN
+x := two(x);
+END;
+FUNCTION two(a INT) RETURN INT AS
+BEGIN
+RETURN
+a + v;
+END;
+BEGIN
+v := 8;
+END//
+SHOW CREATE PACKAGE BODY pkg//
+Package body	sql_mode	Create Package Body	character_set_client	collation_connection	Database Collation
+pkg	PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ORACLE,NO_KEY_OPTIONS,NO_TABLE_OPTIONS,NO_FIELD_OPTIONS,NO_AUTO_CREATE_USER,SIMULTANEOUS_ASSIGNMENT	CREATE DEFINER="root"@"localhost" PACKAGE BODY "pkg" AS
+v INT := 7;
+PROCEDURE one AS
+x INT := 1;
+BEGIN
+x := two(x);
+END;
+FUNCTION two(a INT) RETURN INT AS
+BEGIN
+RETURN
+a + v;
+END;
+BEGIN
+v := 8;
+END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# CALL pkg.one
+# events:
+STATEMENT PACKAGE BODY test.pkg line=2 depth=0
+STATEMENT PACKAGE BODY test.pkg line=14 depth=0
+STATEMENT PROCEDURE test.pkg.one line=4 depth=0
+STATEMENT PROCEDURE test.pkg.one line=6 depth=0
+STATEMENT FUNCTION test.pkg.two line=10 depth=0
+# end
+DROP PACKAGE pkg;
+DROP PROCEDURE p1;
+SET sql_mode= DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown

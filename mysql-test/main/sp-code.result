@@ -183,7 +183,7 @@ Pos	Instruction
 28	set v_i@3 v_i@3 - 1
 29	jump 15
 30	stmt 0 "select v_scounter as 'Solutions'"
-31	jump 45
+31	jump 46
 32	set v_dig@4 v_dig@4 + 1
 33	stmt 4 "update sudoku_work set dig = v_dig wh..."
 34	set v_tcounter@6 v_tcounter@6 + 1
@@ -197,7 +197,8 @@ Pos	Instruction
 42	jump_if_not 45(14) p_all@1 and v_i@3 > 0
 43	set v_i@3 v_i@3 - 1
 44	jump 14
-45	stmt 9 "drop temporary table sudoku_work, sud..."
+45	jump 46
+46	stmt 9 "drop temporary table sudoku_work, sud..."
 drop procedure sudoku_solve;
 DROP PROCEDURE IF EXISTS proc_19194_simple;
 DROP PROCEDURE IF EXISTS proc_19194_searched;

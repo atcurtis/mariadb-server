@@ -772,6 +772,41 @@ struct mysql_event_table
   int read_only;
   unsigned long long query_id;
 };
+enum mariadb_audit_debug_level
+{
+  MARIADB_AUDIT_DEBUG_NOTE,
+  MARIADB_AUDIT_DEBUG_WARNING,
+  MARIADB_AUDIT_DEBUG_ERROR
+};
+enum mariadb_audit_debug_variable
+{
+  MARIADB_AUDIT_DEBUG_LOCAL,
+  MARIADB_AUDIT_DEBUG_USER,
+  MARIADB_AUDIT_DEBUG_SESSION,
+  MARIADB_AUDIT_DEBUG_GLOBAL
+};
+struct mariadb_audit_debug_services;
+struct mariadb_event_debug
+{
+  unsigned int event_subclass;
+  int may_block;
+  const struct mariadb_audit_debug_services *services;
+  unsigned long thread_id;
+  unsigned long long query_id;
+  const char *routine_type;
+  MYSQL_CONST_LEX_STRING database;
+  MYSQL_CONST_LEX_STRING routine;
+  MYSQL_CONST_LEX_STRING language;
+  unsigned int line;
+  unsigned int depth;
+  unsigned int error_code;
+  const char *sqlstate;
+  int handled;
+  int level;
+  MYSQL_CONST_LEX_STRING message;
+  int variable_kind;
+  MYSQL_CONST_LEX_STRING variable;
+};
 struct st_mysql_audit
 {
   int interface_version;

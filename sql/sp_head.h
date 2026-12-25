@@ -435,6 +435,14 @@ public:
   bool
   add_instr_jump(THD *thd, sp_pcontext *spcont);
 
+  /// A statement starts here: the next instruction is its first one
+  void start_statement(const char *pos) { m_stmt_pos= pos; }
+  /// It has ended, perhaps without an instruction
+  void end_statement() { m_stmt_pos= NULL; }
+  /// Variables are declared, which is a statement if they get a value
+  void start_declaration(const char *pos) { m_declaration_pos= pos; }
+  void start_declared_statement() { m_stmt_pos= m_declaration_pos; }
+
   bool
   add_instr_jump(THD *thd, sp_pcontext *spcont, uint dest);
 
@@ -892,6 +900,12 @@ private:
 
   int add_instr_core(sp_instr *instr);
 
+#ifndef EMBEDDED_LIBRARY
+  void debug_event(THD *thd, uint type, const sp_instr *instr);
+#else
+  void debug_event(THD *, uint, const sp_instr *) { }
+#endif
+
 public:
   bool spvar_fill_row(THD *thd, sp_variable *spvar, Row_definition_list *def);
   bool spvar_fill_type_reference(THD *thd, sp_variable *spvar,
@@ -1088,6 +1102,11 @@ protected:
   */
   List<sp_instr_opt_meta> m_cont_backpatch;
   uint m_cont_level;            // The current cont. backpatch level
+
+  /// Where a statement starts which has no instruction yet, or NULL
+  const char *m_stmt_pos;
+  /// Where the variable declaration starts which is being parsed
+  const char *m_declaration_pos;
 
   /**
     Multi-set representing optimized list of tables to be locked by this

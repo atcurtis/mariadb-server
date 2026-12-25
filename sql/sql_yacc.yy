@@ -1932,6 +1932,8 @@ rule:
         json_table_column_type json_opt_on_empty_or_error
         json_on_error_response json_on_empty_response
 
+%type <kwd> RETURN_ALLMODES_SYM
+
 %type <NONE> call sp_proc_stmts sp_proc_stmts1 sp_proc_stmt
 %type <NONE> sp_if_then_statements sp_case_then_statements
 %type <NONE> sp_proc_stmt_statement sp_proc_stmt_return
@@ -4294,6 +4296,11 @@ sp_decl_idents:
           {
             /* NOTE: field definition is filled in sp_decl section. */
 
+            if (thd->variables.sql_mode & MODE_ORACLE) // There is no DECLARE
+              Lex->sphead->start_declaration(yychar == YYEMPTY ?
+                                             YYLIP->get_tok_start() :
+                                             YYLIP->get_tok_start_prev());
+
             LEX *lex= Lex;
             sp_pcontext *spc= lex->spcont;
 
@@ -4321,6 +4328,7 @@ sp_proc_stmt_if:
           {
             if (unlikely(Lex->maybe_start_compound_statement(thd)))
               MYSQL_YYABORT;
+            Lex->sphead->start_statement($1.pos());
             Lex->sphead->new_cont_backpatch(NULL);
           }
           sp_if END IF_SYM
@@ -4339,12 +4347,14 @@ sp_proc_stmt_statement:
               statement here as if it is start of parsing a new statement.
             */
             lex->sphead->m_tmp_query= lip->get_tok_start();
+            lex->sphead->start_statement(lip->get_tok_start());
           }
           sp_statement
           {
             if (Lex->sp_proc_stmt_statement_finalize(thd, yychar == YYEMPTY) ||
                 Lex->sphead->restore_lex(thd))
               MYSQL_YYABORT;
+            Lex->sphead->end_statement();
           }
         ;
 
@@ -4358,6 +4368,7 @@ sp_proc_stmt_return:
           RETURN_ALLMODES_SYM expr_lex
           {
             sp_head *sp= $2->sphead;
+            sp->start_statement($1.pos());
             if (unlikely(sp->m_handler->add_instr_freturn(thd, sp, $2->spcont,
                                                           $2->get_item(), $2)))
               MYSQL_YYABORT;
@@ -4367,6 +4378,7 @@ sp_proc_stmt_return:
           {
             LEX *lex= Lex;
             sp_head *sp= lex->sphead;
+            sp->start_statement($1.pos());
             if (unlikely(sp->m_handler->add_instr_preturn(thd, sp,
                                                                lex->spcont)))
               MYSQL_YYABORT;
@@ -4376,17 +4388,20 @@ sp_proc_stmt_return:
 sp_proc_stmt_exit_oracle:
           EXIT_ORACLE_SYM
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_exit_statement(thd, nullptr, empty_clex_str)))
               MYSQL_YYABORT;
           }
         | EXIT_ORACLE_SYM label_ident
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_exit_statement(thd, &$2, nullptr,
                                                 empty_clex_str)))
               MYSQL_YYABORT;
           }
         | EXIT_ORACLE_SYM WHEN_SYM expr_lex
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely($3->sp_exit_statement(thd, $3->get_item(),
                                                $3->get_expr_str())))
               MYSQL_YYABORT;
@@ -4394,6 +4409,7 @@ sp_proc_stmt_exit_oracle:
           { /* See the comment 'COMMENT_FOR_DESCTRUCTOR' near %destructor */ }
         | EXIT_ORACLE_SYM label_ident WHEN_SYM expr_lex
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely($4->sp_exit_statement(thd, &$2, $4->get_item(),
                                                $4->get_expr_str())))
               MYSQL_YYABORT;
@@ -4404,22 +4420,26 @@ sp_proc_stmt_exit_oracle:
 sp_proc_stmt_continue_oracle:
           CONTINUE_ORACLE_SYM
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_continue_statement(thd)))
               MYSQL_YYABORT;
           }
         | CONTINUE_ORACLE_SYM label_ident
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_continue_statement(thd, &$2)))
               MYSQL_YYABORT;
           }
         | CONTINUE_ORACLE_SYM WHEN_SYM expr_lex
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely($3->sp_continue_when_statement(thd)))
               MYSQL_YYABORT;
           }
           { /* See the comment 'COMMENT_FOR_DESCTRUCTOR' near %destructor */ }
         | CONTINUE_ORACLE_SYM label_ident WHEN_SYM expr_lex
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely($4->sp_continue_when_statement(thd, &$2)))
               MYSQL_YYABORT;
           }
@@ -4430,6 +4450,7 @@ sp_proc_stmt_continue_oracle:
 sp_proc_stmt_leave:
           LEAVE_SYM label_ident
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_leave_statement(thd, &$2)))
               MYSQL_YYABORT;
           }
@@ -4438,6 +4459,7 @@ sp_proc_stmt_leave:
 sp_proc_stmt_iterate:
           ITERATE_SYM label_ident
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_iterate_statement(thd, &$2)))
               MYSQL_YYABORT;
           }
@@ -4446,6 +4468,7 @@ sp_proc_stmt_iterate:
 sp_proc_stmt_goto_oracle:
           GOTO_ORACLE_SYM label_ident
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_goto_statement(thd, &$2)))
               MYSQL_YYABORT;
           }
@@ -4582,22 +4605,26 @@ sp_proc_stmt_with_cursor:
 sp_proc_stmt_open:
           OPEN_SYM ident opt_parenthesized_cursor_actual_parameters
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_open_cursor(thd, &$2, $3, nullptr)))
               MYSQL_YYABORT;
           }
         | OPEN_SYM ident USING cursor_actual_parameters
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(Lex->sp_open_cursor(thd, &$2, nullptr, $4)))
               MYSQL_YYABORT;
           }
         | OPEN_SYM ident FOR_SYM sp_cursor_stmt_for_open
           {
+            Lex->sphead->start_statement($1.pos());
             if (Lex->sp_open_cursor_for_stmt(thd, &$2, $4, nullptr))
               MYSQL_YYABORT;
           }
         | OPEN_SYM ident FOR_SYM sp_cursor_stmt_for_open
           USING cursor_actual_parameters
           {
+            Lex->sphead->start_statement($1.pos());
             if (Lex->sp_open_cursor_for_stmt(thd, &$2, $4, $6))
               MYSQL_YYABORT;
           }
@@ -4606,16 +4633,19 @@ sp_proc_stmt_open:
 sp_proc_stmt_fetch_head:
           FETCH_SYM ident INTO
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(!($$= Lex->sp_add_instr_fetch_cursor(thd, &$2))))
               MYSQL_YYABORT;
           }
         | FETCH_SYM FROM ident INTO
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(!($$= Lex->sp_add_instr_fetch_cursor(thd, &$3))))
               MYSQL_YYABORT;
           }
        | FETCH_SYM NEXT_SYM FROM ident INTO
           {
+            Lex->sphead->start_statement($1.pos());
             if (unlikely(!($$= Lex->sp_add_instr_fetch_cursor(thd, &$4))))
               MYSQL_YYABORT;
           }
@@ -4628,6 +4658,7 @@ sp_proc_stmt_fetch:
          }
        | FETCH_SYM GROUP_SYM NEXT_SYM ROW_SYM
          {
+           Lex->sphead->start_statement($1.pos());
            if (unlikely(Lex->sp_add_agg_cfetch()))
              MYSQL_YYABORT;
          }
@@ -4636,6 +4667,7 @@ sp_proc_stmt_fetch:
 sp_proc_stmt_close:
           CLOSE_SYM ident
           {
+            Lex->sphead->start_statement($1.pos());
             if (Lex->sp_close(thd, $2))
               MYSQL_YYABORT;
           }
@@ -4678,8 +4710,8 @@ sp_if:
 
 sp_elseifs:
           /* Empty */
-        | ELSEIF_MARIADB_SYM sp_if
-        | ELSIF_ORACLE_SYM sp_if
+        | ELSEIF_MARIADB_SYM { Lex->sphead->start_statement($1.pos()); } sp_if
+        | ELSIF_ORACLE_SYM { Lex->sphead->start_statement($1.pos()); } sp_if
         | ELSE sp_if_then_statements
         ;
 
@@ -4726,6 +4758,7 @@ case_stmt_specification:
             </pre>
             */
 
+            Lex->sphead->start_statement($1.pos());
             Lex->sphead->new_cont_backpatch(NULL);
 
             /*
@@ -4779,6 +4812,7 @@ simple_when_clause:
           WHEN_SYM expr_lex
           {
             /* Simple case: <caseval> = <whenval> */
+            Lex->sphead->start_statement($1.pos());
             if (unlikely($2->case_stmt_action_when(true)))
               MYSQL_YYABORT;
           }
@@ -4793,6 +4827,7 @@ simple_when_clause:
 searched_when_clause:
           WHEN_SYM expr_lex
           {
+            Lex->sphead->start_statement($1.pos());
             $2->get_item()->base_flags|= item_base_t::IS_COND;
             if (unlikely($2->case_stmt_action_when(false)))
               MYSQL_YYABORT;
@@ -4877,6 +4912,7 @@ loop_body:
 repeat_body:
           sp_proc_stmts1 UNTIL_SYM expr_lex END REPEAT_SYM
           {
+            Lex->sphead->start_statement($2.pos());
             if ($3->sp_repeat_loop_finalize(thd))
               MYSQL_YYABORT;
           }
@@ -4900,6 +4936,7 @@ sp_labeled_control:
           { }
         | sp_control_label WHILE_SYM
           {
+            Lex->sphead->start_statement($2.pos());
             if (unlikely(Lex->sp_push_loop_label(thd, &$1)))
               MYSQL_YYABORT;
           }
@@ -4909,6 +4946,7 @@ sp_labeled_control:
           {
             // See "The FOR LOOP statement" comments in sql_lex.cc
             Lex->sp_block_init(thd); // The outer DECLARE..BEGIN..END block
+            Lex->sphead->start_statement($2.pos());
           }
           sp_for_loop_index_and_bounds
           {
@@ -4950,6 +4988,7 @@ sp_unlabeled_control:
           {
             if (unlikely(Lex->sp_push_loop_empty_label(thd)))
               MYSQL_YYABORT;
+            Lex->sphead->start_statement($1.pos());
           }
           while_body
           {
@@ -4961,6 +5000,7 @@ sp_unlabeled_control:
             if (unlikely(Lex->maybe_start_compound_statement(thd)))
               MYSQL_YYABORT;
             Lex->sp_block_init(thd); // The outer DECLARE..BEGIN..END block
+            Lex->sphead->start_statement($1.pos());
           }
           sp_for_loop_index_and_bounds
           {
@@ -19557,7 +19597,9 @@ sf_return_type:
         ;
 
 package_implementation_item_declaration:
-          DECLARE_MARIADB_SYM sp_decl_variable_list ';' { $$= $2; }
+          DECLARE_MARIADB_SYM
+          { Lex->sphead->start_declaration($1.pos()); }
+          sp_decl_variable_list ';' { $$= $3; }
         ;
 
 //  Inside CREATE PACKAGE BODY, package-wide items (e.g. variables)
@@ -19829,7 +19871,9 @@ sp_decls:
         ;
 
 sp_decl:
-          DECLARE_MARIADB_SYM sp_decl_body { $$= $2; }
+          DECLARE_MARIADB_SYM
+          { Lex->sphead->start_declaration($1.pos()); }
+          sp_decl_body { $$= $3; }
         ;
 
 
