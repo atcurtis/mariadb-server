@@ -31,6 +31,9 @@ Warnings:
 Note	1105	refused
 Warnings:
 Note	1105	refused
+# The number of a session has 64 bits
+Warnings:
+Note	1105	refused
 # A session without one
 Warnings:
 Note	1105	refused

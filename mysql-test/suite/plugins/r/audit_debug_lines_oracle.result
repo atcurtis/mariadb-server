@@ -150,16 +150,16 @@ VARIABLE PACKAGE BODY test.pkg line=2 depth=0 local v
 STATEMENT PACKAGE BODY test.pkg line=14 depth=0
 VARIABLE PACKAGE BODY test.pkg line=14 depth=0 local v
 LEAVE PACKAGE BODY test.pkg depth=0
-ENTER PROCEDURE test.pkg.one depth=0
-STATEMENT PROCEDURE test.pkg.one line=4 depth=0
-VARIABLE PROCEDURE test.pkg.one line=4 depth=0 local x
-STATEMENT PROCEDURE test.pkg.one line=6 depth=0
-ENTER FUNCTION test.pkg.two depth=1
-STATEMENT FUNCTION test.pkg.two line=10 depth=1
-RETURN FUNCTION test.pkg.two line=10 depth=1
-LEAVE FUNCTION test.pkg.two depth=1
-VARIABLE PROCEDURE test.pkg.one line=6 depth=0 local x
-LEAVE PROCEDURE test.pkg.one depth=0
+ENTER PROCEDURE test.pkg.one package=pkg depth=0
+STATEMENT PROCEDURE test.pkg.one package=pkg line=4 depth=0
+VARIABLE PROCEDURE test.pkg.one package=pkg line=4 depth=0 local x
+STATEMENT PROCEDURE test.pkg.one package=pkg line=6 depth=0
+ENTER FUNCTION test.pkg.two package=pkg depth=1
+STATEMENT FUNCTION test.pkg.two package=pkg line=10 depth=1
+RETURN FUNCTION test.pkg.two package=pkg line=10 depth=1
+LEAVE FUNCTION test.pkg.two package=pkg depth=1
+VARIABLE PROCEDURE test.pkg.one package=pkg line=6 depth=0 local x
+LEAVE PROCEDURE test.pkg.one package=pkg depth=0
 # end
 DROP PACKAGE pkg;
 DROP PROCEDURE p1;

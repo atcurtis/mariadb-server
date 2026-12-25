@@ -241,6 +241,7 @@ struct mariadb_audit_debug_frame
   const char *routine_type;
   MYSQL_CONST_LEX_STRING database;
   MYSQL_CONST_LEX_STRING routine;
+  MYSQL_CONST_LEX_STRING package;
   MYSQL_CONST_LEX_STRING language;
   unsigned int line;
   /* The user of the session may see its source, as with SHOW CREATE */
@@ -268,6 +269,8 @@ enum mariadb_audit_debug_wait
   MARIADB_AUDIT_DEBUG_UNINSTALLED
 };
 
+#define MARIADB_AUDIT_DEBUG_SERVICES_VERSION 0x0100
+
 /*
   What a plugin can do during an event which has may_block, in the thread
   which it is called in. Only wake() and check_cookie() are for other threads,
@@ -281,6 +284,13 @@ enum mariadb_audit_debug_wait
 */
 struct mariadb_audit_debug_services
 {
+  /*
+    MARIADB_AUDIT_DEBUG_SERVICES_VERSION of the server. Its low byte is raised
+    when there are more functions, at the end, or more members at the end of
+    the event, and the rest when anything else has changed. A plugin can be
+    used if the rest is what it was built with, and the low byte not lower.
+  */
+  unsigned int version;
   int (*frame)(MYSQL_THD thd, unsigned int frame,
                struct mariadb_audit_debug_frame *to);
   /* What it gives is valid until the next call, or the end of the event */
@@ -308,7 +318,7 @@ struct mariadb_audit_debug_services
   */
   int (*wait)(MYSQL_THD thd, unsigned int milliseconds);
   /* Returns 1 if there is no such session */
-  int (*wake)(unsigned long thread_id);
+  int (*wake)(unsigned long long thread_id);
   /*
     What the function which the event is about returns, at RETURN and at LEAVE.
     It has no name, and is valid as long as that of variable()
@@ -321,7 +331,7 @@ struct mariadb_audit_debug_services
     none, or if there is no such session. For any thread at any time. VARIABLE
     tells when a session sets it again, and RESET when it has none any more.
   */
-  int (*check_cookie)(unsigned long thread_id, const char *cookie,
+  int (*check_cookie)(unsigned long long thread_id, const char *cookie,
                       size_t length);
 };
 
@@ -333,12 +343,17 @@ struct mariadb_event_debug
   int may_block;
   /* NULL if may_block is 0 */
   const struct mariadb_audit_debug_services *services;
-  unsigned long thread_id;
+  unsigned long long thread_id;
   unsigned long long query_id;
   /* The routine */
   const char *routine_type;               /* "PROCEDURE", "TRIGGER", ... */
   MYSQL_CONST_LEX_STRING database;
   MYSQL_CONST_LEX_STRING routine;         /* empty for an anonymous block */
+  /*
+    If it is a routine of a package: the package, whose body has its source.
+    The name of the routine is "package.routine" then
+  */
+  MYSQL_CONST_LEX_STRING package;
   MYSQL_CONST_LEX_STRING language;        /* "SQL", or its LANGUAGE */
   unsigned int line;
   unsigned int depth;                     /* 0 if no routine called it */

@@ -347,6 +347,7 @@ static int debug_frame(MYSQL_THD thd, unsigned int number,
   to->routine_type= sp->m_handler->type_str();
   to->database= sp->m_db;
   to->routine= sp->m_name;
+  to->package= sp->m_parent ? sp->m_parent->m_name : null_clex_str;
   to->language= sp->chistics().is_external() ? sp->chistics().language :
                                                "SQL"_LEX_CSTRING;
   to->line= frame->line;
@@ -595,7 +596,7 @@ static int debug_wait(MYSQL_THD thd, unsigned int milliseconds)
 }
 
 
-static int debug_wake(unsigned long thread_id)
+static int debug_wake(unsigned long long thread_id)
 {
   THD *thd= find_thread_by_id(thread_id);
   if (!thd)
@@ -609,8 +610,8 @@ static int debug_wake(unsigned long thread_id)
 }
 
 
-static int debug_check_cookie(unsigned long thread_id, const char *cookie,
-                              size_t length)
+static int debug_check_cookie(unsigned long long thread_id,
+                              const char *cookie, size_t length)
 {
   THD *thd= find_thread_by_id(thread_id);
   if (!thd)
@@ -631,6 +632,7 @@ static int debug_check_cookie(unsigned long thread_id, const char *cookie,
 
 const struct mariadb_audit_debug_services sp_debug_services=
 {
+  MARIADB_AUDIT_DEBUG_SERVICES_VERSION,
   debug_frame, debug_variable, debug_set_variable, debug_lines, debug_wait,
   debug_wake, debug_return_value, debug_check_cookie
 };

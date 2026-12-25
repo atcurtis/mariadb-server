@@ -53,89 +53,89 @@ STATEMENT PACKAGE BODY test.pkg line=21 depth=0
     w varchar(10) 'w'
 VARIABLE PACKAGE BODY test.pkg line=21 depth=0 local v
 LEAVE PACKAGE BODY test.pkg depth=0
-ENTER PROCEDURE test.pkg.one depth=0
+ENTER PROCEDURE test.pkg.one package=pkg depth=0
   lines: 11 14 16 18
-  frame 0 PROCEDURE pkg.one line=0 visible=1 own=1
+  frame 0 PROCEDURE pkg.one package=pkg line=0 visible=1 own=1
     n int(11) '20'
     v int(11) '8'
     w varchar(10) 'w'
-STATEMENT PROCEDURE test.pkg.one line=11 depth=0
-  frame 0 PROCEDURE pkg.one line=11 visible=1 own=1
+STATEMENT PROCEDURE test.pkg.one package=pkg line=11 depth=0
+  frame 0 PROCEDURE pkg.one package=pkg line=11 visible=1 own=1
     x int(11) NULL
     n int(11) '20'
     v int(11) '8'
     w varchar(10) 'w'
-VARIABLE PROCEDURE test.pkg.one line=11 depth=0 local x
-STATEMENT PROCEDURE test.pkg.one line=14 depth=0
-  frame 0 PROCEDURE pkg.one line=14 visible=1 own=1
+VARIABLE PROCEDURE test.pkg.one package=pkg line=11 depth=0 local x
+STATEMENT PROCEDURE test.pkg.one package=pkg line=14 depth=0
+  frame 0 PROCEDURE pkg.one package=pkg line=14 visible=1 own=1
     y int(11) NULL
     x int(11) '1'
     n int(11) '20'
     v int(11) '8'
     w varchar(10) 'w'
-VARIABLE PROCEDURE test.pkg.one line=14 depth=0 local y
-STATEMENT PROCEDURE test.pkg.one line=16 depth=0
-  frame 0 PROCEDURE pkg.one line=16 visible=1 own=1
+VARIABLE PROCEDURE test.pkg.one package=pkg line=14 depth=0 local y
+STATEMENT PROCEDURE test.pkg.one package=pkg line=16 depth=0
+  frame 0 PROCEDURE pkg.one package=pkg line=16 visible=1 own=1
     y int(11) '2'
     x int(11) '1'
     n int(11) '20'
     v int(11) '8'
     w varchar(10) 'w'
-VARIABLE PROCEDURE test.pkg.one line=16 depth=0 local v
-STATEMENT PROCEDURE test.pkg.one line=18 depth=0
-  frame 0 PROCEDURE pkg.one line=18 visible=1 own=1
+VARIABLE PROCEDURE test.pkg.one package=pkg line=16 depth=0 local v
+STATEMENT PROCEDURE test.pkg.one package=pkg line=18 depth=0
+  frame 0 PROCEDURE pkg.one package=pkg line=18 visible=1 own=1
     x int(11) '1'
     n int(11) '20'
     v int(11) '20'
     w varchar(10) 'w'
-ENTER FUNCTION test.pkg.two depth=1
+ENTER FUNCTION test.pkg.two package=pkg depth=1
   lines: 5 7 8
-  frame 0 FUNCTION pkg.two line=0 visible=1 own=1
+  frame 0 FUNCTION pkg.two package=pkg line=0 visible=1 own=1
     v int(11) '20'
     w varchar(10) 'w'
-  frame 1 PROCEDURE pkg.one line=18 visible=1 own=1
+  frame 1 PROCEDURE pkg.one package=pkg line=18 visible=1 own=1
     x int(11) '1'
     n int(11) '20'
     v int(11) '20'
     w varchar(10) 'w'
-STATEMENT FUNCTION test.pkg.two line=5 depth=1
-  frame 0 FUNCTION pkg.two line=5 visible=1 own=1
+STATEMENT FUNCTION test.pkg.two package=pkg line=5 depth=1
+  frame 0 FUNCTION pkg.two package=pkg line=5 visible=1 own=1
     r varchar(10) NULL
     v int(11) '20'
     w varchar(10) 'w'
-  frame 1 PROCEDURE pkg.one line=18 visible=1 own=1
+  frame 1 PROCEDURE pkg.one package=pkg line=18 visible=1 own=1
     x int(11) '1'
     n int(11) '20'
     v int(11) '20'
     w varchar(10) 'w'
-VARIABLE FUNCTION test.pkg.two line=5 depth=1 local r
-STATEMENT FUNCTION test.pkg.two line=7 depth=1
-  frame 0 FUNCTION pkg.two line=7 visible=1 own=1
+VARIABLE FUNCTION test.pkg.two package=pkg line=5 depth=1 local r
+STATEMENT FUNCTION test.pkg.two package=pkg line=7 depth=1
+  frame 0 FUNCTION pkg.two package=pkg line=7 visible=1 own=1
     r varchar(10) 'local'
     v int(11) '20'
     w varchar(10) 'w'
-  frame 1 PROCEDURE pkg.one line=18 visible=1 own=1
+  frame 1 PROCEDURE pkg.one package=pkg line=18 visible=1 own=1
     x int(11) '1'
     n int(11) '20'
     v int(11) '20'
     w varchar(10) 'w'
-VARIABLE FUNCTION test.pkg.two line=7 depth=1 local v
-STATEMENT FUNCTION test.pkg.two line=8 depth=1
-  frame 0 FUNCTION pkg.two line=8 visible=1 own=1
+VARIABLE FUNCTION test.pkg.two package=pkg line=7 depth=1 local v
+STATEMENT FUNCTION test.pkg.two package=pkg line=8 depth=1
+  frame 0 FUNCTION pkg.two package=pkg line=8 visible=1 own=1
     r varchar(10) 'local'
     v int(11) '21'
     w varchar(10) 'w'
-  frame 1 PROCEDURE pkg.one line=18 visible=1 own=1
+  frame 1 PROCEDURE pkg.one package=pkg line=18 visible=1 own=1
     x int(11) '1'
     n int(11) '20'
     v int(11) '21'
     w varchar(10) 'w'
-RETURN FUNCTION test.pkg.two line=8 depth=1
+RETURN FUNCTION test.pkg.two package=pkg line=8 depth=1
   returns int(11) '21'
-LEAVE FUNCTION test.pkg.two depth=1
+LEAVE FUNCTION test.pkg.two package=pkg depth=1
   returns int(11) '21'
-VARIABLE PROCEDURE test.pkg.one line=18 depth=0 local x
-LEAVE PROCEDURE test.pkg.one depth=0
+VARIABLE PROCEDURE test.pkg.one package=pkg line=18 depth=0 local x
+LEAVE PROCEDURE test.pkg.one package=pkg depth=0
 # end
 # Set the variable of the package, and not the one of the routine
 SET audit_debug_test_variables= OFF//
@@ -144,17 +144,27 @@ SET audit_debug_test_set= '7:0:v=100'//
 pkg.two()
 101
 # events:
-ENTER FUNCTION test.pkg.two depth=0
-STATEMENT FUNCTION test.pkg.two line=5 depth=0
-VARIABLE FUNCTION test.pkg.two line=5 depth=0 local r
-STATEMENT FUNCTION test.pkg.two line=7 depth=0
+ENTER FUNCTION test.pkg.two package=pkg depth=0
+STATEMENT FUNCTION test.pkg.two package=pkg line=5 depth=0
+VARIABLE FUNCTION test.pkg.two package=pkg line=5 depth=0 local r
+STATEMENT FUNCTION test.pkg.two package=pkg line=7 depth=0
   set v=100: done
-VARIABLE FUNCTION test.pkg.two line=7 depth=0 local v
-STATEMENT FUNCTION test.pkg.two line=8 depth=0
-RETURN FUNCTION test.pkg.two line=8 depth=0
-LEAVE FUNCTION test.pkg.two depth=0
+VARIABLE FUNCTION test.pkg.two package=pkg line=7 depth=0 local v
+STATEMENT FUNCTION test.pkg.two package=pkg line=8 depth=0
+RETURN FUNCTION test.pkg.two package=pkg line=8 depth=0
+LEAVE FUNCTION test.pkg.two package=pkg depth=0
 # end
 SET audit_debug_test_set= NULL//
 DROP PACKAGE pkg;
 SET sql_mode= DEFAULT;
+# One which only has such a name is in no package
+CREATE PROCEDURE `pkg.one`() SET @a= 1;
+# CALL `pkg.one`()
+# events:
+ENTER PROCEDURE test.pkg.one depth=0
+STATEMENT PROCEDURE test.pkg.one line=2 depth=0
+VARIABLE PROCEDURE test.pkg.one line=2 depth=0 user a
+LEAVE PROCEDURE test.pkg.one depth=0
+# end
+DROP PROCEDURE `pkg.one`;
 UNINSTALL SONAME 'audit_debug_test';

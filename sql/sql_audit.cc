@@ -505,7 +505,7 @@ static mariadb_event_debug *debug_begin(THD *thd, uint subclass)
   mariadb_event_debug *event= &thd->debug_event;
   bzero(event, sizeof(*event));
   event->event_subclass= subclass;
-  event->thread_id= (unsigned long) thd->thread_id;
+  event->thread_id= thd->thread_id;
   event->query_id= thd->query_id;
   if (const Sp_debug_frame *frame= thd->debug_frame)
   {
@@ -513,6 +513,8 @@ static mariadb_event_debug *debug_begin(THD *thd, uint subclass)
     event->routine_type= sp->m_handler->type_str();
     event->database= sp->m_db;
     event->routine= sp->m_name;
+    if (sp->m_parent)
+      event->package= sp->m_parent->m_name;
     event->language= sp->chistics().is_external() ? sp->chistics().language :
                                                     "SQL"_LEX_CSTRING;
     event->line= frame->line;

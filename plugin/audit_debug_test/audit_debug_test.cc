@@ -34,12 +34,12 @@
 static FILE *trace_file;
 static std::mutex LOCK_trace;
 /* The sessions which wait, under LOCK_trace */
-static std::set<unsigned long> paused;
+static std::set<unsigned long long> paused;
 /*
   What each session had the trace set to at its last event, under LOCK_trace:
   the variable can't be read during RAISE and LOG. To set it is an event too
 */
-static std::map<unsigned long, bool> traced;
+static std::map<unsigned long long, bool> traced;
 static const struct mariadb_audit_debug_services *services;
 
 /* Turning the trace on empties the log */
@@ -105,8 +105,8 @@ static int check_cookie(MYSQL_THD, struct st_mysql_sys_var *, void *save,
   *static_cast<const char **>(save)= NULL;
   if (cookie++)
     my_printf_error(1105, "%s", ME_NOTE,
-                    services->check_cookie(strtoul(text, NULL, 10), cookie,
-                                           text + length - cookie) ?
+                    services->check_cookie(strtoull(text, NULL, 10),
+                                           cookie, text + length - cookie) ?
                     "refused" : "agreed");
   return 0;
 }
@@ -121,11 +121,11 @@ static my_bool resume;
 static void resume_update(MYSQL_THD, struct st_mysql_sys_var *, void *,
                           const void *)
 {
-  std::set<unsigned long> ids;
+  std::set<unsigned long long> ids;
   LOCK_trace.lock();
   ids.swap(paused);
   LOCK_trace.unlock();
-  for (unsigned long id : ids)
+  for (unsigned long long id : ids)
     services->wake(id);
 }
 
@@ -153,6 +153,9 @@ static void print_routine(const struct mariadb_event_debug *event)
     fprintf(trace_file, " %.*s.%.*s",
             (int) event->database.length, event->database.str,
             (int) event->routine.length, event->routine.str);
+  if (event->package.length)
+    fprintf(trace_file, " package=%.*s",
+            (int) event->package.length, event->package.str);
   if (strncmp(event->language.str, "SQL", event->language.length))
     fprintf(trace_file, " language=%.*s",
             (int) event->language.length, event->language.str);
@@ -209,8 +212,12 @@ static void print_frames(MYSQL_THD thd)
   unsigned int path[MAX_PATH];
   for (unsigned int i= 0; !services->frame(thd, i, &frame); i++)
   {
-    fprintf(trace_file, "  frame %u %s %.*s line=%u visible=%d own=%d\n", i,
-            frame.routine_type, (int) frame.routine.length, frame.routine.str,
+    fprintf(trace_file, "  frame %u %s %.*s", i, frame.routine_type,
+            (int) frame.routine.length, frame.routine.str);
+    if (frame.package.length)
+      fprintf(trace_file, " package=%.*s",
+              (int) frame.package.length, frame.package.str);
+    fprintf(trace_file, " line=%u visible=%d own=%d\n",
             frame.line, frame.source_visible, frame.own_rights);
     for (path[0]= 0; path[0] < frame.variables; path[0]++)
       print_variable(thd, i, path, 1);
@@ -278,7 +285,7 @@ static void set_variable(MYSQL_THD thd, unsigned int at, const char *what)
 
 
 /* Let the session wait until audit_debug_test_resume or a KILL */
-static void wait_here(MYSQL_THD thd, unsigned long thread_id)
+static void wait_here(MYSQL_THD thd, unsigned long long thread_id)
 {
   int res= MARIADB_AUDIT_DEBUG_WOKEN;
   LOCK_trace.lock();
@@ -319,7 +326,7 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
   LOCK_trace.lock();
   if (only_note)
   {
-    std::map<unsigned long, bool>::iterator it= traced.find(event->thread_id);
+    std::map<unsigned long long, bool>::iterator it= traced.find(event->thread_id);
     trace= it != traced.end() ? it->second : THDVAR((MYSQL_THD) NULL, trace);
   }
   else
@@ -421,6 +428,10 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
 static int init(void *arg)
 {
   services= static_cast<const struct mariadb_audit_debug_services *>(arg);
+  /* It may have more than this one knows, but not less */
+  if (services->version < MARIADB_AUDIT_DEBUG_SERVICES_VERSION ||
+      services->version >> 8 != MARIADB_AUDIT_DEBUG_SERVICES_VERSION >> 8)
+    return 1;
   if (!(trace_file= fopen(LOG_NAME, "w")))
     return 1;
   return 0;

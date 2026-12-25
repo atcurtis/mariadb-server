@@ -464,21 +464,21 @@ STATEMENT PACKAGE BODY test.pkg line=2 depth=0
     v int(11) NULL
 VARIABLE PACKAGE BODY test.pkg line=2 depth=0 local v
 LEAVE PACKAGE BODY test.pkg depth=0
-ENTER PROCEDURE test.pkg.one depth=0
+ENTER PROCEDURE test.pkg.one package=pkg depth=0
   lines: 4 6
-  frame 0 PROCEDURE pkg.one line=0 visible=1 own=1
+  frame 0 PROCEDURE pkg.one package=pkg line=0 visible=1 own=1
     v int(11) '7'
-STATEMENT PROCEDURE test.pkg.one line=4 depth=0
-  frame 0 PROCEDURE pkg.one line=4 visible=1 own=1
+STATEMENT PROCEDURE test.pkg.one package=pkg line=4 depth=0
+  frame 0 PROCEDURE pkg.one package=pkg line=4 visible=1 own=1
     x int(11) NULL
     v int(11) '7'
-VARIABLE PROCEDURE test.pkg.one line=4 depth=0 local x
-STATEMENT PROCEDURE test.pkg.one line=6 depth=0
-  frame 0 PROCEDURE pkg.one line=6 visible=1 own=1
+VARIABLE PROCEDURE test.pkg.one package=pkg line=4 depth=0 local x
+STATEMENT PROCEDURE test.pkg.one package=pkg line=6 depth=0
+  frame 0 PROCEDURE pkg.one package=pkg line=6 visible=1 own=1
     x int(11) '1'
     v int(11) '7'
-VARIABLE PROCEDURE test.pkg.one line=6 depth=0 local x
-LEAVE PROCEDURE test.pkg.one depth=0
+VARIABLE PROCEDURE test.pkg.one package=pkg line=6 depth=0 local x
+LEAVE PROCEDURE test.pkg.one package=pkg depth=0
 # end
 SET audit_debug_test_variables= OFF//
 SET audit_debug_test_set= '12:0:n.two=changed'//

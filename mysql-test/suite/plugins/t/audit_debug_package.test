@@ -49,6 +49,13 @@ SET audit_debug_test_set= NULL//
 --delimiter ;
 DROP PACKAGE pkg;
 SET sql_mode= DEFAULT;
+--echo # One which only has such a name is in no package
+CREATE PROCEDURE `pkg.one`() SET @a= 1;
+--delimiter //
+let $statement= CALL `pkg.one`()//
+--source suite/plugins/include/audit_debug_trace.inc
+--delimiter ;
+DROP PROCEDURE `pkg.one`;
 # It is busy as long as a connection is still ending
 --disable_warnings
 UNINSTALL SONAME 'audit_debug_test';

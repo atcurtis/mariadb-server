@@ -28,6 +28,9 @@ eval SET audit_debug_test_cookie= '$id:secret two';
 eval SET audit_debug_test_cookie= '$id:secret';
 eval SET audit_debug_test_cookie= '$id:';
 SET audit_debug_test_cookie= '99999999:secret one';
+--echo # The number of a session has 64 bits
+let $far= `SELECT $id + (1 << 32)`;
+eval SET audit_debug_test_cookie= '$far:secret one';
 --echo # A session without one
 let $own= `SELECT CONNECTION_ID()`;
 eval SET audit_debug_test_cookie= '$own:';

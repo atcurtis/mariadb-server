@@ -113,10 +113,10 @@ ENTER PACKAGE BODY test.pkg depth=0
 STATEMENT PACKAGE BODY test.pkg line=2 depth=0
 VARIABLE PACKAGE BODY test.pkg line=2 depth=0 local v
 LEAVE PACKAGE BODY test.pkg depth=0
-ENTER PROCEDURE test.pkg.one depth=0
-STATEMENT PROCEDURE test.pkg.one line=5 depth=0
-VARIABLE PROCEDURE test.pkg.one line=5 depth=0 local v
-LEAVE PROCEDURE test.pkg.one depth=0
+ENTER PROCEDURE test.pkg.one package=pkg depth=0
+STATEMENT PROCEDURE test.pkg.one package=pkg line=5 depth=0
+VARIABLE PROCEDURE test.pkg.one package=pkg line=5 depth=0 local v
+LEAVE PROCEDURE test.pkg.one package=pkg depth=0
 # end
 DROP PACKAGE pkg//
 SET sql_mode= DEFAULT//

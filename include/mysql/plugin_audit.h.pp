@@ -790,6 +790,7 @@ struct mariadb_audit_debug_frame
   const char *routine_type;
   MYSQL_CONST_LEX_STRING database;
   MYSQL_CONST_LEX_STRING routine;
+  MYSQL_CONST_LEX_STRING package;
   MYSQL_CONST_LEX_STRING language;
   unsigned int line;
   int source_visible;
@@ -813,6 +814,7 @@ enum mariadb_audit_debug_wait
 };
 struct mariadb_audit_debug_services
 {
+  unsigned int version;
   int (*frame)(THD* thd, unsigned int frame,
                struct mariadb_audit_debug_frame *to);
   int (*variable)(THD* thd, unsigned int frame,
@@ -824,9 +826,9 @@ struct mariadb_audit_debug_services
   unsigned int (*lines)(THD* thd, unsigned int frame,
                         unsigned int *to, unsigned int size);
   int (*wait)(THD* thd, unsigned int milliseconds);
-  int (*wake)(unsigned long thread_id);
+  int (*wake)(unsigned long long thread_id);
   int (*return_value)(THD* thd, struct mariadb_audit_debug_value *to);
-  int (*check_cookie)(unsigned long thread_id, const char *cookie,
+  int (*check_cookie)(unsigned long long thread_id, const char *cookie,
                       size_t length);
 };
 struct mariadb_event_debug
@@ -834,11 +836,12 @@ struct mariadb_event_debug
   unsigned int event_subclass;
   int may_block;
   const struct mariadb_audit_debug_services *services;
-  unsigned long thread_id;
+  unsigned long long thread_id;
   unsigned long long query_id;
   const char *routine_type;
   MYSQL_CONST_LEX_STRING database;
   MYSQL_CONST_LEX_STRING routine;
+  MYSQL_CONST_LEX_STRING package;
   MYSQL_CONST_LEX_STRING language;
   unsigned int line;
   unsigned int depth;
