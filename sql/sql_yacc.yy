@@ -18968,6 +18968,11 @@ compound_statement:
             Lex->sql_command= SQLCOM_COMPOUND;
             if (Lex->sp_body_finalize_procedure(thd))
               MYSQL_YYABORT;
+            /* It has been taken to the last token, which here is its own END */
+            if (yychar == YYEMPTY)
+              Lex->sphead->m_defstr= thd->strmake_lex_cstring_trim_whitespace(
+                                       Lex_cstring(YYLIP->get_cpp_buf(),
+                                                   YYLIP->get_cpp_ptr()));
           }
         ;
 

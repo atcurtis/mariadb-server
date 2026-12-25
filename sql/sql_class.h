@@ -4649,7 +4649,8 @@ public:
   /** @@debug_dap_cookie. Only this thread changes it, under LOCK_thd_kill */
   LEX_CSTRING debug_dap_cookie= {NULL, 0};
   bool set_debug_dap_cookie(const LEX_CSTRING &cookie);
-  MEM_ROOT debug_event_root;    ///< for the names in it
+  bool debug_woken;             ///< by a plugin. Under LOCK_audit_debug
+  MEM_ROOT debug_event_root;    ///< what a plugin asked for during the event
 #endif
 
 #if defined(ENABLED_DEBUG_SYNC)

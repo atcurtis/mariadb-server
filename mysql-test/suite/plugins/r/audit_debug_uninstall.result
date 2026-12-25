@@ -1,0 +1,92 @@
+#
+# INSTALL and UNINSTALL of a plugin of the debug class while sessions run
+#
+CREATE PROCEDURE p1()
+BEGIN
+DO GET_LOCK('go on', 60);
+SET @r= 1;
+SET @r= 2;
+DO RELEASE_LOCK('go on');
+END//
+connect  con1,localhost,root,,test;
+SET debug_dap_cookie= 'test';
+connect  con2,localhost,root,,test;
+# A routine which has begun gets no plugin, and the next one does
+connection default;
+SELECT GET_LOCK('go on', 0);
+GET_LOCK('go on', 0)
+1
+connection con1;
+CALL p1();
+connection default;
+INSTALL SONAME 'audit_debug_test';
+SET GLOBAL audit_debug_test_trace= ON;
+SELECT RELEASE_LOCK('go on');
+RELEASE_LOCK('go on')
+1
+connection con1;
+# events:
+# end
+CALL p1();
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+VARIABLE PROCEDURE test.p1 line=4 depth=0 user r
+STATEMENT PROCEDURE test.p1 line=5 depth=0
+VARIABLE PROCEDURE test.p1 line=5 depth=0 user r
+STATEMENT PROCEDURE test.p1 line=6 depth=0
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# An idle session does not hold it, nor does a routine without a cookie
+connection default;
+SELECT GET_LOCK('go on', 0);
+GET_LOCK('go on', 0)
+1
+connection con2;
+CALL p1();
+connection default;
+UNINSTALL SONAME 'audit_debug_test';
+SELECT COUNT(*) = 0 FROM information_schema.plugins
+WHERE plugin_name = 'AUDIT_DEBUG_TEST';
+COUNT(*) = 0
+1
+SELECT RELEASE_LOCK('go on');
+RELEASE_LOCK('go on')
+1
+connection con2;
+# A routine which is debugged holds it, and gets its events to the end
+connection default;
+INSTALL SONAME 'audit_debug_test';
+SET GLOBAL audit_debug_test_trace= ON;
+SELECT GET_LOCK('go on', 0);
+GET_LOCK('go on', 0)
+1
+connection con1;
+CALL p1();
+connection default;
+UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+SELECT plugin_status FROM information_schema.plugins
+WHERE plugin_name = 'AUDIT_DEBUG_TEST';
+plugin_status
+DELETED
+SELECT RELEASE_LOCK('go on');
+RELEASE_LOCK('go on')
+1
+connection con1;
+connection default;
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+VARIABLE PROCEDURE test.p1 line=4 depth=0 user r
+STATEMENT PROCEDURE test.p1 line=5 depth=0
+VARIABLE PROCEDURE test.p1 line=5 depth=0 user r
+STATEMENT PROCEDURE test.p1 line=6 depth=0
+LEAVE PROCEDURE test.p1 depth=0
+# end
+disconnect con1;
+disconnect con2;
+DROP PROCEDURE p1;

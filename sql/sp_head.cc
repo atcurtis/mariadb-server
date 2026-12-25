@@ -563,7 +563,7 @@ sp_head::sp_head(MEM_ROOT *mem_root_arg, sp_package *parent,
    executed_counter(0),
 #endif
    m_parent(parent),
-   m_handler(sph),
+   m_handler(sph), m_trigger_table(NULL),
    m_flags(0),
    m_tmp_query(NULL),
    m_sql_mode(sql_mode),
@@ -1316,9 +1316,13 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   {
     frame.sp= this;
     frame.ctx= ctx;
+    frame.instr= NULL;
     frame.line= 0;
     frame.caller= thd->debug_frame;
     frame.depth= frame.caller ? frame.caller->depth + 1 : 0;
+    frame.own_rights= (!frame.caller || frame.caller->own_rights) &&
+                      thd->security_ctx == &thd->main_security_ctx;
+    frame.source_visible= -1;
     frame.in_event= false;
     thd->debug_frame= &frame;
     mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_ENTER);
@@ -1347,10 +1351,17 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
       break;
     }
 
-    if (debugged && i->m_stmt_lineno)
+    if (debugged)
     {
-      frame.line= i->m_stmt_lineno;
-      mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_STATEMENT);
+      frame.instr= i;
+      if (i->m_stmt_lineno)
+      {
+        frame.line= i->m_stmt_lineno;
+        mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_STATEMENT);
+      }
+      /* Perhaps while a plugin let it wait, here or at ENTER */
+      if (thd->killed)
+        break;
     }
 
     /* Reset number of warnings for this query. */
@@ -1867,6 +1878,7 @@ sp_head::execute_trigger(THD *thd,
   Query_arena backup_arena;
   DBUG_ENTER("sp_head::execute_trigger");
   DBUG_PRINT("info", ("trigger %s", m_name.str));
+  m_trigger_table= table_name;
 
 #ifndef NO_EMBEDDED_ACCESS_CHECKS
   Security_context *save_ctx= NULL;
@@ -3545,6 +3557,8 @@ int sp_head::add_instr_core(sp_instr *instr)
   */
   instr->mem_root= &main_mem_root;
   instr->m_lineno= m_thd->m_parser_state->m_lip.yylineno;
+  if (m_thd->lex->spcont)
+    instr->m_block= m_thd->lex->spcont;
   if (m_stmt_pos)
   {
     instr->m_stmt_lineno= m_thd->m_parser_state->m_lip.get_lineno(m_stmt_pos);

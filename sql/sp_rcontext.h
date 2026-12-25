@@ -274,6 +274,10 @@ public:
     return expr_event_handler(thd, event, start, end);
   }
 
+  /// What has been returned, or NULL
+  Field *return_value() const
+  { return m_return_value_set ? m_return_value_fld : NULL; }
+
   bool is_return_value_set() const
   { return m_return_value_set; }
 

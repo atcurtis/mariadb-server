@@ -140,9 +140,12 @@ public:
 struct Sp_debug_frame
 {
   sp_head *sp;
-  const sp_rcontext *ctx;
+  sp_rcontext *ctx;
+  const sp_instr *instr;    ///< the current one, NULL before the first
   uint line;                ///< where the current statement starts, or 0
   uint depth;               ///< how many routines are being executed below it
+  bool own_rights;          ///< it and its callers run as the user
+  int source_visible;       ///< to that user, or -1 before anything asked
   Sp_debug_frame *caller;
   /**
     THD::debug_event is about this routine, since its first event. What it had
@@ -216,6 +219,7 @@ public:
 
   sp_package *m_parent;
   const Sp_handler *m_handler;
+  const LEX_CSTRING *m_trigger_table;   ///< whose trigger is executed
   Sp_debug_frame m_debug_frame;         ///< while it is executed
   uint m_flags;                 // Boolean attributes of a stored routine
   bool is_table_function() const { return m_flags & IS_TABLE_FUNCTION; }

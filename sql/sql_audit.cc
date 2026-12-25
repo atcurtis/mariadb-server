@@ -19,6 +19,7 @@
 #include "sql_audit.h"
 #include "sp_head.h"
 #include "sp_rcontext.h"
+#include "sp_debug.h"
 
 extern int initialize_audit_plugin(void *plugin);
 extern int finalize_audit_plugin(void *plugin);
@@ -192,6 +193,7 @@ void mysql_audit_init_thd(THD *thd)
   thd->debug_plugin= NULL;
   bzero((void *) &thd->debug_event, sizeof(thd->debug_event));
   thd->debug_event_busy= false;
+  thd->debug_woken= false;
   init_sql_alloc(PSI_NOT_INSTRUMENTED, &thd->debug_event_root, 1024, 0, MYF(0));
 }
 
@@ -247,6 +249,7 @@ void mysql_audit_initialize()
 
   mysql_mutex_init(key_LOCK_audit_mask, &LOCK_audit_mask, MY_MUTEX_INIT_FAST);
   bzero(mysql_global_audit_mask, sizeof(mysql_global_audit_mask));
+  sp_debug_initialize();
 }
 
 
@@ -256,6 +259,7 @@ void mysql_audit_initialize()
 
 void mysql_audit_finalize()
 {
+  sp_debug_finalize();
   mysql_mutex_destroy(&LOCK_audit_mask);
 }
 
@@ -281,7 +285,11 @@ int initialize_audit_plugin(void *plugin_)
     return 1;
   }
 
-  if (plugin->plugin->init && plugin->plugin->init(NULL))
+  /* What those of the debug class can do, also in threads of their own */
+  void *services= data->class_mask[0] & MARIADB_AUDIT_DEBUG_CLASSMASK ?
+                  const_cast<mariadb_audit_debug_services *>(&sp_debug_services) :
+                  NULL;
+  if (plugin->plugin->init && plugin->plugin->init(services))
   {
     sql_print_error("Plugin '%s' init function returned error.",
                     plugin->name.str);
@@ -461,6 +469,7 @@ static void debug_set_routine(THD *thd, Sp_debug_frame *frame)
   event->language= sp->chistics().is_external() ? sp->chistics().language :
                                                   "SQL"_LEX_CSTRING;
   event->depth= frame->depth;
+  event->own_rights= frame->own_rights;
 }
 
 
@@ -498,11 +507,24 @@ static mariadb_event_debug *debug_begin(THD *thd, uint subclass)
     if (unlikely(!frame->in_event))
       debug_set_routine(thd, frame);
     event->line= frame->line;
+    event->source_visible= frame->source_visible > 0;
   }
   event->event_subclass= subclass;
+  event->may_block= 0;
   event->thread_id= thd->thread_id;
   event->query_id= thd->query_id;
   return event;
+}
+
+
+/** The session is where it can wait: between two instructions */
+
+static void debug_set_may_block(THD *thd, mariadb_event_debug *event)
+{
+  /* Now, as this takes locks: RAISE can only have what is known */
+  if (thd->debug_frame)
+    event->source_visible= sp_debug_source_visible(thd, thd->debug_frame);
+  event->may_block= 1;
 }
 
 
@@ -538,8 +560,11 @@ static void debug_set_condition(mariadb_event_debug *event, uint error_code,
 
 void mysql_audit_debug(THD *thd, uint subclass)
 {
-  if (debug_begin(thd, subclass))
+  if (mariadb_event_debug *event= debug_begin(thd, subclass))
+  {
+    debug_set_may_block(thd, event);
     debug_end(thd);
+  }
 }
 
 
@@ -564,6 +589,7 @@ void mysql_audit_debug_condition(THD *thd, const sp_instr *instr)
   if (mariadb_event_debug *event= debug_begin(thd,
                                               MARIADB_AUDIT_DEBUG_CONDITION))
   {
+    debug_set_may_block(thd, event);
     if (thd->is_error())
       debug_set_condition(event, da->sql_errno(), da->get_sqlstate(),
                           Sql_condition::WARN_LEVEL_ERROR, da->message(),
