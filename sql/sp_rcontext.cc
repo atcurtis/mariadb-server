@@ -519,11 +519,11 @@ void sp_rcontext::pop_handlers(size_t count)
 }
 
 
-bool sp_rcontext::handle_sql_condition(THD *thd,
-                                       uint *ip,
-                                       const sp_instr *cur_spi)
+sp_instr_hpush_jump *
+sp_rcontext::find_condition_handler(THD *thd, const sp_instr *cur_spi,
+                                    const Sql_condition **cond) const
 {
-  DBUG_ENTER("sp_rcontext::handle_sql_condition");
+  DBUG_ENTER("sp_rcontext::find_condition_handler");
 
   /*
     If this is a fatal sub-statement error, and this runtime
@@ -532,7 +532,7 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
     in the outer scope.
   */
   if (unlikely(thd->is_fatal_sub_stmt_error) && m_in_sub_stmt)
-    DBUG_RETURN(false);
+    DBUG_RETURN(NULL);
 
   Diagnostics_area *da= thd->get_stmt_da();
   const sp_handler *found_handler= NULL;
@@ -545,22 +545,6 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
 
     if (found_handler)
       found_condition= da->get_error_condition();
-
-    /*
-      Found condition can be NULL if the diagnostics area was full
-      when the error was raised. It can also be NULL if
-      Diagnostics_area::set_error_status(uint sql_error) was used.
-      In these cases, make a temporary Sql_condition here so the
-      error can be handled.
-    */
-    if (!found_condition)
-    {
-      found_condition=
-        new (callers_arena->mem_root) Sql_condition(callers_arena->mem_root,
-                                                    da->get_error_condition_identity(),
-                                                    da->message(),
-                                                    da->current_row_for_warning());
-    }
   }
   else if (da->current_statement_warn_count())
   {
@@ -587,13 +571,7 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
   }
 
   if (!found_handler)
-    DBUG_RETURN(false);
-
-  // At this point, we know that:
-  //  - there is a pending SQL-condition (error or warning);
-  //  - there is an SQL-handler for it.
-
-  DBUG_ASSERT(found_condition);
+    DBUG_RETURN(NULL);
 
   sp_instr_hpush_jump *handler_entry= NULL;
   for (size_t i= 0; i < m_handlers.elements(); ++i)
@@ -623,8 +601,45 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
       DECLARE EXIT HANDLER ...     -- this handler does not catch the warning
     END
   */
+  if (handler_entry)
+    *cond= found_condition;
+  DBUG_RETURN(handler_entry);
+}
+
+
+bool sp_rcontext::handle_sql_condition(THD *thd,
+                                       uint *ip,
+                                       const sp_instr *cur_spi)
+{
+  DBUG_ENTER("sp_rcontext::handle_sql_condition");
+
+  Diagnostics_area *da= thd->get_stmt_da();
+  const Sql_condition *found_condition= NULL;
+  sp_instr_hpush_jump *handler_entry=
+    find_condition_handler(thd, cur_spi, &found_condition);
+
   if (!handler_entry)
     DBUG_RETURN(false);
+
+  // At this point, we know that:
+  //  - there is a pending SQL-condition (error or warning);
+  //  - there is an SQL-handler for it.
+
+  /*
+    Found condition can be NULL if the diagnostics area was full
+    when the error was raised. It can also be NULL if
+    Diagnostics_area::set_error_status(uint sql_error) was used.
+    In these cases, make a temporary Sql_condition here so the
+    error can be handled.
+  */
+  if (!found_condition)
+  {
+    found_condition=
+      new (callers_arena->mem_root) Sql_condition(callers_arena->mem_root,
+                                                  da->get_error_condition_identity(),
+                                                  da->message(),
+                                                  da->current_row_for_warning());
+  }
 
   // Mark active conditions so that they can be deleted when the handler exits.
   da->mark_sql_conditions_for_removal();

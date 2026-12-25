@@ -61,6 +61,18 @@ static void print_routine(const struct mariadb_event_debug *event)
     fprintf(trace_file, " %.*s.%.*s",
             (int) event->database.length, event->database.str,
             (int) event->routine.length, event->routine.str);
+  if (strncmp(event->language.str, "SQL", event->language.length))
+    fprintf(trace_file, " language=%.*s",
+            (int) event->language.length, event->language.str);
+}
+
+
+static void print_condition(const struct mariadb_event_debug *event)
+{
+  static const char *levels[]= { "note", "warning", "error" };
+  fprintf(trace_file, " line=%u depth=%u %s %u %s %.*s\n",
+          event->line, event->depth, levels[event->level], event->error_code,
+          event->sqlstate, (int) event->message.length, event->message.str);
 }
 
 
@@ -77,6 +89,28 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
   {
     switch (event->event_subclass)
     {
+    case MARIADB_AUDIT_DEBUG_ENTER:
+      fprintf(trace_file, "ENTER");
+      print_routine(event);
+      fprintf(trace_file, " depth=%u\n", event->depth);
+      break;
+    case MARIADB_AUDIT_DEBUG_LEAVE:
+      fprintf(trace_file, "LEAVE");
+      print_routine(event);
+      fprintf(trace_file, " depth=%u\n", event->depth);
+      break;
+    case MARIADB_AUDIT_DEBUG_CONDITION:
+      fprintf(trace_file, "CONDITION");
+      print_routine(event);
+      fprintf(trace_file, " handled=%d", event->handled);
+      print_condition(event);
+      break;
+    case MARIADB_AUDIT_DEBUG_RAISE:
+      fprintf(trace_file, "RAISE");
+      if (event->routine_type)
+        print_routine(event);
+      print_condition(event);
+      break;
     case MARIADB_AUDIT_DEBUG_STATEMENT:
       fprintf(trace_file, "STATEMENT");
       print_routine(event);

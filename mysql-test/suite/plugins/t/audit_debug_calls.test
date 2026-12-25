@@ -1,0 +1,121 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+--source suite/psm/include/have_deep_thought.inc
+
+--echo #
+--echo # Which routine calls which, as the audit debug class tells it
+--echo #
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2),(3);
+CREATE TABLE t2 (a INT);
+
+--delimiter //
+--echo # A procedure, a procedure, a function. Depths 0, 1, 2
+CREATE FUNCTION f1(a INT) RETURNS INT
+  RETURN a + 1//
+CREATE PROCEDURE p2(a INT)
+BEGIN
+  SET @r= f1(a);
+END//
+CREATE PROCEDURE p1()
+BEGIN
+  CALL p2(1);
+  SET @r= 1;
+END//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Recursion. Depths 0, 1, 2
+CREATE PROCEDURE r1(a INT)
+BEGIN
+  IF a > 0 THEN
+    CALL r1(a - 1);
+  END IF;
+END//
+SET max_sp_recursion_depth= 5//
+let $statement= CALL r1(2)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A function for each of three rows: three pairs at depth 0
+let $statement= SELECT f1(a) FROM t1//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A trigger, called by a statement of a procedure. Depths 0, 1
+CREATE TRIGGER t2_bi BEFORE INSERT ON t2 FOR EACH ROW
+  SET NEW.a= NEW.a + 1//
+CREATE PROCEDURE p3()
+  INSERT INTO t2 VALUES (1)//
+let $statement= CALL p3()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Another language: what it does inside is not known
+CREATE FUNCTION e1(a INT) RETURNS INT
+  LANGUAGE Deep_Thought EXTERNAL NAME 'echo'//
+CREATE PROCEDURE p4()
+  SET @r= e1(1)//
+let $statement= CALL p4()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # An empty routine
+CREATE PROCEDURE p5()
+BEGIN
+END//
+let $statement= CALL p5()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A prepared statement in a routine. Depths 0, 1
+CREATE PROCEDURE p6()
+  EXECUTE IMMEDIATE 'CALL p5()'//
+let $statement= CALL p6()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # An aggregate function is entered again for each row, and for the result
+CREATE AGGREGATE FUNCTION g1(a INT) RETURNS INT
+BEGIN
+  DECLARE s INT DEFAULT 0;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND RETURN s;
+  LOOP
+    FETCH GROUP NEXT ROW;
+    SET s= s + a;
+  END LOOP;
+END//
+let $statement= SELECT g1(a) FROM t1//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # An error at depth 2 leaves them all; then it starts at 0 again
+CREATE PROCEDURE q3()
+  SELECT * FROM no_such_table//
+CREATE PROCEDURE q2()
+  CALL q3()//
+CREATE PROCEDURE q1()
+BEGIN
+  CALL q2();
+  SET @r= 1;
+END//
+let $error= ER_NO_SUCH_TABLE//
+let $statement= CALL q1()//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= CALL p5()//
+--source suite/plugins/include/audit_debug_trace.inc
+--delimiter ;
+
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+DROP PROCEDURE p6;
+DROP PROCEDURE q1;
+DROP PROCEDURE q2;
+DROP PROCEDURE q3;
+DROP PROCEDURE r1;
+DROP FUNCTION e1;
+DROP FUNCTION f1;
+DROP FUNCTION g1;
+DROP TABLE t1, t2;
+SET max_sp_recursion_depth= DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';
+UNINSTALL PLUGIN Deep_Thought;

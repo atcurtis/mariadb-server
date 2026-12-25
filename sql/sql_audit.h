@@ -56,8 +56,13 @@ static inline bool mysql_audit_debug_enabled()
   return mysql_global_audit_mask[0] & MARIADB_AUDIT_DEBUG_CLASSMASK;
 }
 
-extern mariadb_event_debug *mysql_audit_debug_begin(THD *thd, uint subclass);
-extern void mysql_audit_debug_end(THD *thd);
+class sp_instr;
+extern void mysql_audit_debug(THD *thd, uint subclass);
+extern void mysql_audit_debug_condition(THD *thd, const sp_instr *instr);
+extern void mysql_audit_debug_raise(THD *thd, uint error_code,
+                                    const char *sqlstate,
+                                    Sql_condition::enum_warning_level level,
+                                    const char *message);
 
 #else
 static inline void mysql_audit_notify(THD *thd, uint event_class,
@@ -66,6 +71,10 @@ static inline void mysql_audit_notify(THD *thd, uint event_class,
 #define mysql_audit_connection_enabled() 0
 #define mysql_audit_table_enabled() 0
 #define mysql_audit_debug_enabled() 0
+#define mysql_audit_debug(thd, subclass) do { } while (0)
+#define mysql_audit_debug_condition(thd, instr) do { } while (0)
+#define mysql_audit_debug_raise(thd, error_code, sqlstate, level, message) \
+  do { } while (0)
 #endif
 extern my_bool mysql_audit_release_required(THD *thd);
 extern void mysql_audit_release(THD *thd);

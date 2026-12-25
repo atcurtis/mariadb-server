@@ -1,0 +1,143 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # Errors and warnings, as the audit debug class tells them
+--echo #
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+CREATE TABLE t2 (a INT PRIMARY KEY);
+INSERT INTO t2 VALUES (1);
+
+--delimiter //
+--echo # Nothing handles it. The line is 4
+CREATE PROCEDURE p1()
+BEGIN
+  SET @r= 1;
+  SELECT * FROM
+    no_such_table;
+END//
+let $error= ER_NO_SUCH_TABLE//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A CONTINUE handler: handled, then line 3, then 5
+CREATE PROCEDURE p2()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET @r= 2;
+  SELECT * FROM no_such_table;
+  SET @r= 3;
+END//
+let $statement= CALL p2()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # An EXIT handler: handled, then line 3
+CREATE PROCEDURE p3()
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLSTATE '42S02' SET @r= 2;
+  SELECT * FROM no_such_table;
+  SET @r= 3;
+END//
+let $statement= CALL p3()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A handler for something else does not handle it
+CREATE PROCEDURE p4()
+BEGIN
+  DECLARE EXIT HANDLER FOR NOT FOUND SET @r= 2;
+  SELECT * FROM no_such_table;
+END//
+let $error= ER_NO_SUCH_TABLE//
+let $statement= CALL p4()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # SIGNAL
+CREATE PROCEDURE p5()
+  SIGNAL SQLSTATE '45001' SET MYSQL_ERRNO= 30001, MESSAGE_TEXT= 'my own'//
+let $error= 30001//
+let $statement= CALL p5()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A handler which raises another error
+CREATE PROCEDURE p6()
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    RESIGNAL SET MESSAGE_TEXT= 'said again';
+  CALL p5();
+END//
+let $error= 30001//
+let $statement= CALL p6()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A warning: a condition of the routine only if it handles it
+SET sql_mode= ''//
+CREATE PROCEDURE p7()
+  INSERT INTO t1 VALUES ('7x')//
+let $statement= CALL p7()//
+--source suite/plugins/include/audit_debug_trace.inc
+CREATE PROCEDURE p8()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLWARNING SET @r= 2;
+  INSERT INTO t1 VALUES ('8x');
+END//
+let $statement= CALL p8()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET sql_mode= DEFAULT//
+
+--echo # NOT FOUND
+CREATE PROCEDURE p9()
+BEGIN
+  DECLARE v INT;
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET @r= 2;
+  SELECT a INTO v FROM t2 WHERE a = 5;
+END//
+let $statement= CALL p9()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Through two routines: a condition in each
+CREATE PROCEDURE p10()
+  INSERT INTO t2 VALUES (1)//
+CREATE PROCEDURE p11()
+BEGIN
+  SET @r= 1;
+  CALL p10();
+END//
+let $error= ER_DUP_ENTRY//
+let $statement= CALL p11()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # The caller handles it
+CREATE PROCEDURE p12()
+BEGIN
+  DECLARE CONTINUE HANDLER FOR 1062 SET @r= 2;
+  CALL p10();
+END//
+let $statement= CALL p12()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # Outside any routine
+let $error= ER_NO_SUCH_TABLE//
+let $statement= SELECT * FROM no_such_table//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # What the server deals with itself is not raised
+let $statement= DROP TABLE IF EXISTS no_such_table//
+--source suite/plugins/include/audit_debug_trace.inc
+--delimiter ;
+
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+DROP PROCEDURE p6;
+DROP PROCEDURE p7;
+DROP PROCEDURE p8;
+DROP PROCEDURE p9;
+DROP PROCEDURE p10;
+DROP PROCEDURE p11;
+DROP PROCEDURE p12;
+DROP TABLE t1, t2;
+UNINSTALL SONAME 'audit_debug_test';

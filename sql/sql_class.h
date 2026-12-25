@@ -102,6 +102,7 @@ class Rpl_filter;
 class Query_log_event;
 class Log_event_writer;
 class sp_rcontext;
+struct Sp_debug_frame;
 class sp_cache;
 class Lex_input_stream;
 class Parser_state;
@@ -4550,6 +4551,7 @@ public:
   enum_sql_command last_sql_command;  // Last sql_command executed in mysql_execute_command()
 
   sp_rcontext *spcont;		// SP runtime context
+  Sp_debug_frame *debug_frame;  // The routine being executed, or NULL
 
   sp_rcontext *get_rcontext(const sp_rcontext_addr &addr);
   Item_field *get_variable(const sp_rcontext_addr &addr);

@@ -47,10 +47,12 @@ END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
 x
 2
 # events:
+ENTER PROCEDURE test.p1 depth=0
 STATEMENT PROCEDURE test.p1 line=4 depth=0
 STATEMENT PROCEDURE test.p1 line=6 depth=0
 STATEMENT PROCEDURE test.p1 line=9 depth=0
 STATEMENT PROCEDURE test.p1 line=12 depth=0
+LEAVE PROCEDURE test.p1 depth=0
 # end
 # Expected: 3, 6
 CREATE PROCEDURE p2(a INT)
@@ -66,8 +68,12 @@ END//
 # CALL p2(1)
 ERROR 45000: x
 # events:
+ENTER PROCEDURE test.p2 depth=0
 STATEMENT PROCEDURE test.p2 line=3 depth=0
 STATEMENT PROCEDURE test.p2 line=6 depth=0
+RAISE PROCEDURE test.p2 line=6 depth=0 error 1644 45000 x
+CONDITION PROCEDURE test.p2 handled=0 line=6 depth=0 error 1644 45000 x
+LEAVE PROCEDURE test.p2 depth=0
 # end
 # Expected: 3, 5, 8
 CREATE PROCEDURE p3(a INT)
@@ -82,9 +88,11 @@ END IF;
 END//
 # CALL p3(5)
 # events:
+ENTER PROCEDURE test.p3 depth=0
 STATEMENT PROCEDURE test.p3 line=3 depth=0
 STATEMENT PROCEDURE test.p3 line=5 depth=0
 STATEMENT PROCEDURE test.p3 line=8 depth=0
+LEAVE PROCEDURE test.p3 depth=0
 # end
 # Expected: 3, 7, 8 twice, and 3
 CREATE PROCEDURE p4(a INT)
@@ -99,6 +107,7 @@ END WHILE;
 END//
 # CALL p4(1)
 # events:
+ENTER PROCEDURE test.p4 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
 STATEMENT PROCEDURE test.p4 line=7 depth=0
 STATEMENT PROCEDURE test.p4 line=8 depth=0
@@ -106,6 +115,7 @@ STATEMENT PROCEDURE test.p4 line=3 depth=0
 STATEMENT PROCEDURE test.p4 line=7 depth=0
 STATEMENT PROCEDURE test.p4 line=8 depth=0
 STATEMENT PROCEDURE test.p4 line=3 depth=0
+LEAVE PROCEDURE test.p4 depth=0
 # end
 # Expected: 4 only: a DECLARE without DEFAULT has no checkpoint
 CREATE PROCEDURE p5()
@@ -115,7 +125,9 @@ DECLARE y, z INT DEFAULT 2;
 END//
 # CALL p5()
 # events:
+ENTER PROCEDURE test.p5 depth=0
 STATEMENT PROCEDURE test.p5 line=4 depth=0
+LEAVE PROCEDURE test.p5 depth=0
 # end
 # Simple CASE. Expected: 3, 5, 7, 9
 CREATE PROCEDURE p6(a INT)
@@ -132,10 +144,12 @@ END CASE;
 END//
 # CALL p6(2)
 # events:
+ENTER PROCEDURE test.p6 depth=0
 STATEMENT PROCEDURE test.p6 line=3 depth=0
 STATEMENT PROCEDURE test.p6 line=5 depth=0
 STATEMENT PROCEDURE test.p6 line=7 depth=0
 STATEMENT PROCEDURE test.p6 line=9 depth=0
+LEAVE PROCEDURE test.p6 depth=0
 # end
 # Searched CASE. Expected: 4, 6, 8
 CREATE PROCEDURE p7(a INT)
@@ -150,9 +164,11 @@ END CASE;
 END//
 # CALL p7(2)
 # events:
+ENTER PROCEDURE test.p7 depth=0
 STATEMENT PROCEDURE test.p7 line=4 depth=0
 STATEMENT PROCEDURE test.p7 line=6 depth=0
 STATEMENT PROCEDURE test.p7 line=8 depth=0
+LEAVE PROCEDURE test.p7 depth=0
 # end
 # REPEAT. Expected: 4, 5, 4, 5
 CREATE PROCEDURE p8(a INT)
@@ -165,10 +181,12 @@ END REPEAT;
 END//
 # CALL p8(1)
 # events:
+ENTER PROCEDURE test.p8 depth=0
 STATEMENT PROCEDURE test.p8 line=4 depth=0
 STATEMENT PROCEDURE test.p8 line=5 depth=0
 STATEMENT PROCEDURE test.p8 line=4 depth=0
 STATEMENT PROCEDURE test.p8 line=5 depth=0
+LEAVE PROCEDURE test.p8 depth=0
 # end
 # A cursor. Expected: 5, 6, 8, 9, 10. No checkpoint for its DECLARE
 CREATE PROCEDURE p9()
@@ -186,11 +204,13 @@ END//
 x
 1
 # events:
+ENTER PROCEDURE test.p9 depth=0
 STATEMENT PROCEDURE test.p9 line=5 depth=0
 STATEMENT PROCEDURE test.p9 line=6 depth=0
 STATEMENT PROCEDURE test.p9 line=8 depth=0
 STATEMENT PROCEDURE test.p9 line=9 depth=0
 STATEMENT PROCEDURE test.p9 line=10 depth=0
+LEAVE PROCEDURE test.p9 depth=0
 # end
 # LEAVE and ITERATE as the target of another jump.
 # Expected: 3, 4; 5, 6, 7; 5, 6, 8, 8; 5, 6, 8, 10; 13
@@ -210,6 +230,7 @@ SET a= 2;
 END//
 # CALL p10(1)
 # events:
+ENTER PROCEDURE test.p10 depth=0
 STATEMENT PROCEDURE test.p10 line=3 depth=0
 STATEMENT PROCEDURE test.p10 line=4 depth=0
 STATEMENT PROCEDURE test.p10 line=5 depth=0
@@ -224,6 +245,7 @@ STATEMENT PROCEDURE test.p10 line=6 depth=0
 STATEMENT PROCEDURE test.p10 line=8 depth=0
 STATEMENT PROCEDURE test.p10 line=10 depth=0
 STATEMENT PROCEDURE test.p10 line=13 depth=0
+LEAVE PROCEDURE test.p10 depth=0
 # end
 # A handler whose body is one statement. Expected: 5, 4, 6
 CREATE PROCEDURE p11()
@@ -235,16 +257,22 @@ SET @after= 1;
 END//
 # CALL p11()
 # events:
+ENTER PROCEDURE test.p11 depth=0
 STATEMENT PROCEDURE test.p11 line=5 depth=0
+RAISE PROCEDURE test.p11 line=5 depth=0 error 1644 45000 Unhandled user-defined exception condition
+CONDITION PROCEDURE test.p11 handled=1 line=5 depth=0 error 1644 45000 Unhandled user-defined exception condition
 STATEMENT PROCEDURE test.p11 line=4 depth=0
 STATEMENT PROCEDURE test.p11 line=6 depth=0
+LEAVE PROCEDURE test.p11 depth=0
 # end
 # A routine which is one statement. Expected: 2
 CREATE PROCEDURE p12()
 SET @one= 1//
 # CALL p12()
 # events:
+ENTER PROCEDURE test.p12 depth=0
 STATEMENT PROCEDURE test.p12 line=2 depth=0
+LEAVE PROCEDURE test.p12 depth=0
 # end
 # An empty block: nothing for it nor for the jump back.
 # Expected: 4, 5, 4, 4
@@ -259,10 +287,12 @@ END LOOP;
 END//
 # CALL p13(1)
 # events:
+ENTER PROCEDURE test.p13 depth=0
 STATEMENT PROCEDURE test.p13 line=4 depth=0
 STATEMENT PROCEDURE test.p13 line=5 depth=0
 STATEMENT PROCEDURE test.p13 line=4 depth=0
 STATEMENT PROCEDURE test.p13 line=4 depth=0
+LEAVE PROCEDURE test.p13 depth=0
 # end
 # FOR. Expected: 3, 6, 6
 CREATE PROCEDURE p14()
@@ -275,9 +305,11 @@ END FOR;
 END//
 # CALL p14()
 # events:
+ENTER PROCEDURE test.p14 depth=0
 STATEMENT PROCEDURE test.p14 line=3 depth=0
 STATEMENT PROCEDURE test.p14 line=6 depth=0
 STATEMENT PROCEDURE test.p14 line=6 depth=0
+LEAVE PROCEDURE test.p14 depth=0
 # end
 # Comments, empty lines, WITH. Expected: 5, 8, 11
 CREATE PROCEDURE p15()
@@ -296,9 +328,11 @@ END//
 a
 1
 # events:
+ENTER PROCEDURE test.p15 depth=0
 STATEMENT PROCEDURE test.p15 line=5 depth=0
 STATEMENT PROCEDURE test.p15 line=8 depth=0
 STATEMENT PROCEDURE test.p15 line=11 depth=0
+LEAVE PROCEDURE test.p15 depth=0
 # end
 # A string of several lines. Expected: 3, 6
 CREATE PROCEDURE p16()
@@ -310,8 +344,10 @@ SET @s= 1;
 END//
 # CALL p16()
 # events:
+ENTER PROCEDURE test.p16 depth=0
 STATEMENT PROCEDURE test.p16 line=3 depth=0
 STATEMENT PROCEDURE test.p16 line=6 depth=0
+LEAVE PROCEDURE test.p16 depth=0
 # end
 # A function: 3, 4, and one which is a RETURN: 2
 CREATE FUNCTION f1(a INT)
@@ -325,8 +361,10 @@ END//
 f1(1)
 2
 # events:
+ENTER FUNCTION test.f1 depth=0
 STATEMENT FUNCTION test.f1 line=3 depth=0
 STATEMENT FUNCTION test.f1 line=4 depth=0
+LEAVE FUNCTION test.f1 depth=0
 # end
 CREATE FUNCTION f2() RETURNS INT
 RETURN 2//
@@ -334,7 +372,9 @@ RETURN 2//
 f2()
 2
 # events:
+ENTER FUNCTION test.f2 depth=0
 STATEMENT FUNCTION test.f2 line=2 depth=0
+LEAVE FUNCTION test.f2 depth=0
 # end
 # A trigger
 CREATE TRIGGER t2_bi BEFORE INSERT ON t2 FOR EACH ROW
@@ -353,8 +393,10 @@ SET NEW.a=
 END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci	#
 # INSERT INTO t2 VALUES (1)
 # events:
+ENTER TRIGGER test.t2_bi depth=0
 STATEMENT TRIGGER test.t2_bi line=3 depth=0
 STATEMENT TRIGGER test.t2_bi line=4 depth=0
+LEAVE TRIGGER test.t2_bi depth=0
 # end
 # Blocks outside any routine
 # BEGIN NOT ATOMIC
@@ -362,15 +404,19 @@ DECLARE x INT DEFAULT 1;
 SET x= 2;
 END
 # events:
+ENTER PROCEDURE depth=0
 STATEMENT PROCEDURE line=2 depth=0
 STATEMENT PROCEDURE line=3 depth=0
+LEAVE PROCEDURE depth=0
 # end
 # IF 1 THEN
 DO 1;
 END IF
 # events:
+ENTER PROCEDURE depth=0
 STATEMENT PROCEDURE line=1 depth=0
 STATEMENT PROCEDURE line=2 depth=0
+LEAVE PROCEDURE depth=0
 # end
 # Without a trace nothing is written, and the old line stays in notes
 CALL p1(1);

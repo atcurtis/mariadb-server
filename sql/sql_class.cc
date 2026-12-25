@@ -745,7 +745,7 @@ THD::THD(my_thread_id id, bool is_wsrep_applier)
    bootstrap(0),
    derived_tables_processing(FALSE),
    waiting_on_group_commit(FALSE), has_waiter(FALSE),
-   last_sql_command(SQLCOM_END), spcont(NULL),
+   last_sql_command(SQLCOM_END), spcont(NULL), debug_frame(NULL),
    m_parser_state(NULL),
 #ifndef EMBEDDED_LIBRARY
    audit_plugin_version(-1),
@@ -1177,6 +1177,9 @@ Sql_condition* THD::raise_condition(const Sql_condition *cond)
   if (!is_fatal_error &&
       handle_condition(sql_errno, sqlstate, &level, msg, &raised))
     goto ret;
+
+  if (mysql_audit_debug_enabled() && level != Sql_condition::WARN_LEVEL_NOTE)
+    mysql_audit_debug_raise(this, sql_errno, sqlstate, level, msg);
 
   switch (level) {
   case Sql_condition::WARN_LEVEL_WARN:

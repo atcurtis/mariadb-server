@@ -1,0 +1,220 @@
+#
+# Errors and warnings, as the audit debug class tells them
+#
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+CREATE TABLE t2 (a INT PRIMARY KEY);
+INSERT INTO t2 VALUES (1);
+# Nothing handles it. The line is 4
+CREATE PROCEDURE p1()
+BEGIN
+SET @r= 1;
+SELECT * FROM
+no_such_table;
+END//
+# CALL p1()
+ERROR 42S02: Table 'test.no_such_table' doesn't exist
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+RAISE PROCEDURE test.p1 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+CONDITION PROCEDURE test.p1 handled=0 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# A CONTINUE handler: handled, then line 3, then 5
+CREATE PROCEDURE p2()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET @r= 2;
+SELECT * FROM no_such_table;
+SET @r= 3;
+END//
+# CALL p2()
+# events:
+ENTER PROCEDURE test.p2 depth=0
+STATEMENT PROCEDURE test.p2 line=4 depth=0
+RAISE PROCEDURE test.p2 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+CONDITION PROCEDURE test.p2 handled=1 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+STATEMENT PROCEDURE test.p2 line=3 depth=0
+STATEMENT PROCEDURE test.p2 line=5 depth=0
+LEAVE PROCEDURE test.p2 depth=0
+# end
+# An EXIT handler: handled, then line 3
+CREATE PROCEDURE p3()
+BEGIN
+DECLARE EXIT HANDLER FOR SQLSTATE '42S02' SET @r= 2;
+SELECT * FROM no_such_table;
+SET @r= 3;
+END//
+# CALL p3()
+# events:
+ENTER PROCEDURE test.p3 depth=0
+STATEMENT PROCEDURE test.p3 line=4 depth=0
+RAISE PROCEDURE test.p3 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+CONDITION PROCEDURE test.p3 handled=1 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+STATEMENT PROCEDURE test.p3 line=3 depth=0
+LEAVE PROCEDURE test.p3 depth=0
+# end
+# A handler for something else does not handle it
+CREATE PROCEDURE p4()
+BEGIN
+DECLARE EXIT HANDLER FOR NOT FOUND SET @r= 2;
+SELECT * FROM no_such_table;
+END//
+# CALL p4()
+ERROR 42S02: Table 'test.no_such_table' doesn't exist
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=4 depth=0
+RAISE PROCEDURE test.p4 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+CONDITION PROCEDURE test.p4 handled=0 line=4 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+LEAVE PROCEDURE test.p4 depth=0
+# end
+# SIGNAL
+CREATE PROCEDURE p5()
+SIGNAL SQLSTATE '45001' SET MYSQL_ERRNO= 30001, MESSAGE_TEXT= 'my own'//
+# CALL p5()
+ERROR 45001: my own
+# events:
+ENTER PROCEDURE test.p5 depth=0
+STATEMENT PROCEDURE test.p5 line=2 depth=0
+RAISE PROCEDURE test.p5 line=2 depth=0 error 30001 45001 my own
+CONDITION PROCEDURE test.p5 handled=0 line=2 depth=0 error 30001 45001 my own
+LEAVE PROCEDURE test.p5 depth=0
+# end
+# A handler which raises another error
+CREATE PROCEDURE p6()
+BEGIN
+DECLARE EXIT HANDLER FOR SQLEXCEPTION
+RESIGNAL SET MESSAGE_TEXT= 'said again';
+CALL p5();
+END//
+# CALL p6()
+ERROR 45001: said again
+# events:
+ENTER PROCEDURE test.p6 depth=0
+STATEMENT PROCEDURE test.p6 line=5 depth=0
+ENTER PROCEDURE test.p5 depth=1
+STATEMENT PROCEDURE test.p5 line=2 depth=1
+RAISE PROCEDURE test.p5 line=2 depth=1 error 30001 45001 my own
+CONDITION PROCEDURE test.p5 handled=0 line=2 depth=1 error 30001 45001 my own
+LEAVE PROCEDURE test.p5 depth=1
+CONDITION PROCEDURE test.p6 handled=1 line=5 depth=0 error 30001 45001 my own
+STATEMENT PROCEDURE test.p6 line=4 depth=0
+RAISE PROCEDURE test.p6 line=4 depth=0 error 30001 45001 said again
+CONDITION PROCEDURE test.p6 handled=0 line=4 depth=0 error 30001 45001 said again
+LEAVE PROCEDURE test.p6 depth=0
+# end
+# A warning: a condition of the routine only if it handles it
+SET sql_mode= ''//
+CREATE PROCEDURE p7()
+INSERT INTO t1 VALUES ('7x')//
+# CALL p7()
+Warnings:
+Warning	1265	Data truncated for column 'a' at row 1
+# events:
+ENTER PROCEDURE test.p7 depth=0
+STATEMENT PROCEDURE test.p7 line=2 depth=0
+RAISE PROCEDURE test.p7 line=2 depth=0 warning 1265 01000 Data truncated for column 'a' at row 1
+LEAVE PROCEDURE test.p7 depth=0
+# end
+CREATE PROCEDURE p8()
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLWARNING SET @r= 2;
+INSERT INTO t1 VALUES ('8x');
+END//
+# CALL p8()
+# events:
+ENTER PROCEDURE test.p8 depth=0
+STATEMENT PROCEDURE test.p8 line=4 depth=0
+RAISE PROCEDURE test.p8 line=4 depth=0 warning 1265 01000 Data truncated for column 'a' at row 1
+CONDITION PROCEDURE test.p8 handled=1 line=4 depth=0 warning 1265 01000 Data truncated for column 'a' at row 1
+STATEMENT PROCEDURE test.p8 line=3 depth=0
+LEAVE PROCEDURE test.p8 depth=0
+# end
+SET sql_mode= DEFAULT//
+# NOT FOUND
+CREATE PROCEDURE p9()
+BEGIN
+DECLARE v INT;
+DECLARE CONTINUE HANDLER FOR NOT FOUND SET @r= 2;
+SELECT a INTO v FROM t2 WHERE a = 5;
+END//
+# CALL p9()
+# events:
+ENTER PROCEDURE test.p9 depth=0
+STATEMENT PROCEDURE test.p9 line=5 depth=0
+RAISE PROCEDURE test.p9 line=5 depth=0 warning 1329 02000 No data - zero rows fetched, selected, or processed
+CONDITION PROCEDURE test.p9 handled=1 line=5 depth=0 warning 1329 02000 No data - zero rows fetched, selected, or processed
+STATEMENT PROCEDURE test.p9 line=4 depth=0
+LEAVE PROCEDURE test.p9 depth=0
+# end
+# Through two routines: a condition in each
+CREATE PROCEDURE p10()
+INSERT INTO t2 VALUES (1)//
+CREATE PROCEDURE p11()
+BEGIN
+SET @r= 1;
+CALL p10();
+END//
+# CALL p11()
+ERROR 23000: Duplicate entry '1' for key 'PRIMARY'
+# events:
+ENTER PROCEDURE test.p11 depth=0
+STATEMENT PROCEDURE test.p11 line=3 depth=0
+STATEMENT PROCEDURE test.p11 line=4 depth=0
+ENTER PROCEDURE test.p10 depth=1
+STATEMENT PROCEDURE test.p10 line=2 depth=1
+RAISE PROCEDURE test.p10 line=2 depth=1 error 1062 23000 Duplicate entry '1' for key 'PRIMARY'
+CONDITION PROCEDURE test.p10 handled=0 line=2 depth=1 error 1062 23000 Duplicate entry '1' for key 'PRIMARY'
+LEAVE PROCEDURE test.p10 depth=1
+CONDITION PROCEDURE test.p11 handled=0 line=4 depth=0 error 1062 23000 Duplicate entry '1' for key 'PRIMARY'
+LEAVE PROCEDURE test.p11 depth=0
+# end
+# The caller handles it
+CREATE PROCEDURE p12()
+BEGIN
+DECLARE CONTINUE HANDLER FOR 1062 SET @r= 2;
+CALL p10();
+END//
+# CALL p12()
+# events:
+ENTER PROCEDURE test.p12 depth=0
+STATEMENT PROCEDURE test.p12 line=4 depth=0
+ENTER PROCEDURE test.p10 depth=1
+STATEMENT PROCEDURE test.p10 line=2 depth=1
+RAISE PROCEDURE test.p10 line=2 depth=1 error 1062 23000 Duplicate entry '1' for key 'PRIMARY'
+CONDITION PROCEDURE test.p10 handled=0 line=2 depth=1 error 1062 23000 Duplicate entry '1' for key 'PRIMARY'
+LEAVE PROCEDURE test.p10 depth=1
+CONDITION PROCEDURE test.p12 handled=1 line=4 depth=0 error 1062 23000 Duplicate entry '1' for key 'PRIMARY'
+STATEMENT PROCEDURE test.p12 line=3 depth=0
+LEAVE PROCEDURE test.p12 depth=0
+# end
+# Outside any routine
+# SELECT * FROM no_such_table
+ERROR 42S02: Table 'test.no_such_table' doesn't exist
+# events:
+RAISE line=0 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+# end
+# What the server deals with itself is not raised
+# DROP TABLE IF EXISTS no_such_table
+Warnings:
+Note	1051	Unknown table 'test.no_such_table'
+# events:
+# end
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+DROP PROCEDURE p6;
+DROP PROCEDURE p7;
+DROP PROCEDURE p8;
+DROP PROCEDURE p9;
+DROP PROCEDURE p10;
+DROP PROCEDURE p11;
+DROP PROCEDURE p12;
+DROP TABLE t1, t2;
+UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown

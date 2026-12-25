@@ -131,6 +131,23 @@ public:
 };
 
 
+/**
+  A routine being executed. sp_head::execute() has one, THD::debug_frame is
+  the innermost. They are kept whether or not a plugin listens, for one which
+  begins to in the middle of a routine.
+*/
+struct Sp_debug_frame
+{
+  sp_head *sp;
+  sp_rcontext *ctx;
+  const sp_instr *instr;    ///< the current one, NULL before the first
+  uint line;                ///< where the current statement starts, or 0
+  uint depth;               ///< how many routines are being executed below it
+  bool own_rights;          ///< it and its callers run as the session's user
+  Sp_debug_frame *caller;
+};
+
+
 class sp_head :private Query_arena,
                public Database_qualified_name,
                public Sql_alloc
@@ -899,12 +916,6 @@ private:
   }
 
   int add_instr_core(sp_instr *instr);
-
-#ifndef EMBEDDED_LIBRARY
-  void debug_event(THD *thd, uint type, const sp_instr *instr);
-#else
-  void debug_event(THD *, uint, const sp_instr *) { }
-#endif
 
 public:
   bool spvar_fill_row(THD *thd, sp_variable *spvar, Row_definition_list *def);

@@ -17,6 +17,8 @@
 #include "sql_priv.h"
 #include "mysqld.h"
 #include "sql_audit.h"
+#include "sp_head.h"
+#include "sp_rcontext.h"
 
 extern int initialize_audit_plugin(void *plugin);
 extern int finalize_audit_plugin(void *plugin);
@@ -441,17 +443,16 @@ void mysql_audit_notify(THD *thd, uint event_class, const void *event)
 
 
 /**
-  Start an event of the debug class
+  Begin an event of the debug class
 
-  @param[in] thd
-  @param[in] subclass  MARIADB_AUDIT_DEBUG_xxx
+  @param thd       Thread handle
+  @param subclass  MARIADB_AUDIT_DEBUG_xxx
 
-  @return the event, to be filled in and passed on with
-          mysql_audit_debug_end(), or NULL if it comes from what a plugin does
-          during another one
+  @return the event, with what is known about any of them, or NULL if the
+          session is in the middle of another
 */
 
-mariadb_event_debug *mysql_audit_debug_begin(THD *thd, uint subclass)
+static mariadb_event_debug *debug_begin(THD *thd, uint subclass)
 {
   if (thd->debug_event_busy)
     return NULL;
@@ -461,14 +462,97 @@ mariadb_event_debug *mysql_audit_debug_begin(THD *thd, uint subclass)
   event->event_subclass= subclass;
   event->thread_id= (unsigned long) thd->thread_id;
   event->query_id= thd->query_id;
+  if (const Sp_debug_frame *frame= thd->debug_frame)
+  {
+    const sp_head *sp= frame->sp;
+    event->routine_type= sp->m_handler->type_str();
+    event->database= sp->m_db;
+    event->routine= sp->m_name;
+    event->language= sp->chistics().is_external() ? sp->chistics().language :
+                                                    "SQL"_LEX_CSTRING;
+    event->line= frame->line;
+    event->depth= frame->depth;
+  }
   return event;
 }
 
 
-void mysql_audit_debug_end(THD *thd)
+static void debug_end(THD *thd)
 {
   mysql_audit_notify(thd, MARIADB_AUDIT_DEBUG_CLASS, &thd->debug_event);
   thd->debug_event_busy= false;
+}
+
+
+static void debug_set_condition(mariadb_event_debug *event, uint error_code,
+                                const char *sqlstate,
+                                Sql_condition::enum_warning_level level,
+                                const char *message)
+{
+  event->error_code= error_code;
+  event->sqlstate= sqlstate;
+  event->level= level == Sql_condition::WARN_LEVEL_ERROR ?
+                  MARIADB_AUDIT_DEBUG_ERROR :
+                level == Sql_condition::WARN_LEVEL_WARN ?
+                  MARIADB_AUDIT_DEBUG_WARNING : MARIADB_AUDIT_DEBUG_NOTE;
+  event->message.str= message;
+  event->message.length= strlen(message);
+}
+
+
+/** ENTER, LEAVE and STATEMENT, of the routine being executed */
+
+void mysql_audit_debug(THD *thd, uint subclass)
+{
+  if (debug_begin(thd, subclass))
+    debug_end(thd);
+}
+
+
+/**
+  CONDITION, if an instruction has left an error, or a warning which the
+  routine handles
+
+  @param thd    Thread handle
+  @param instr  The instruction
+*/
+
+void mysql_audit_debug_condition(THD *thd, const sp_instr *instr)
+{
+  const Diagnostics_area *da= thd->get_stmt_da();
+  const Sql_condition *cond= NULL;
+  bool handled= !thd->is_fatal_error &&
+                thd->spcont->find_condition_handler(thd, instr, &cond);
+
+  if (!handled && !thd->is_error())
+    return;
+
+  if (mariadb_event_debug *event= debug_begin(thd,
+                                              MARIADB_AUDIT_DEBUG_CONDITION))
+  {
+    event->handled= handled;
+    if (thd->is_error())
+      debug_set_condition(event, da->sql_errno(), da->get_sqlstate(),
+                          Sql_condition::WARN_LEVEL_ERROR, da->message());
+    else
+      debug_set_condition(event, cond->get_sql_errno(), cond->get_sqlstate(),
+                          cond->get_level(), cond->get_message_text());
+    debug_end(thd);
+  }
+}
+
+
+/** RAISE, for an error or a warning which goes to the diagnostics area */
+
+void mysql_audit_debug_raise(THD *thd, uint error_code, const char *sqlstate,
+                             Sql_condition::enum_warning_level level,
+                             const char *message)
+{
+  if (mariadb_event_debug *event= debug_begin(thd, MARIADB_AUDIT_DEBUG_RAISE))
+  {
+    debug_set_condition(event, error_code, sqlstate, level, message);
+    debug_end(thd);
+  }
 }
 
 

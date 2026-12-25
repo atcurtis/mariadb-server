@@ -310,6 +310,18 @@ public:
       (*m_handler_call_stack.back())->sql_condition : NULL;
   }
 
+  /// Find the handler for the current SQL condition (if any).
+  ///
+  /// @param thd            Thread handle.
+  /// @param cur_spi        Current SP instruction.
+  /// @param cond[out]      The condition, if there is a handler. It stays NULL
+  ///                       for an error which is not in the condition list.
+  ///
+  /// @return the instruction which declares the handler, or NULL.
+  sp_instr_hpush_jump *find_condition_handler(THD *thd,
+                                              const sp_instr *cur_spi,
+                                              const Sql_condition **cond) const;
+
   /// Handle current SQL condition (if any).
   ///
   /// This is the public-interface function to handle SQL conditions in

@@ -1122,31 +1122,6 @@ void Sp_handler_procedure::recursion_level_error(THD *thd,
 }
 
 
-#ifndef EMBEDDED_LIBRARY
-/**
-  Tell audit plugins of the debug class what the routine does
-
-  @param thd    Thread handle
-  @param type   MARIADB_AUDIT_DEBUG_xxx
-  @param instr  The instruction it is at
-*/
-
-void sp_head::debug_event(THD *thd, uint type, const sp_instr *instr)
-{
-  if (mariadb_event_debug *event= mysql_audit_debug_begin(thd, type))
-  {
-    event->routine_type= m_handler->type_str();
-    event->database= m_db;
-    event->routine= m_name;
-    event->language= m_chistics.is_external() ? m_chistics.language :
-                                                "SQL"_LEX_CSTRING;
-    event->line= instr->m_stmt_lineno;
-    mysql_audit_debug_end(thd);
-  }
-}
-#endif
-
-
 /**
   Execute the routine. The main instruction jump loop is there.
   Assume the parameters already set.
@@ -1206,6 +1181,7 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   Object_creation_ctx *UNINIT_VAR(saved_creation_ctx);
   Diagnostics_area *da= thd->get_stmt_da();
   Warning_info sp_wi(da->warning_info_id(), false, true);
+  Sp_debug_frame frame;
 
   /* this 7*STACK_MIN_SIZE is a complex matter with a long history (see it!) */
   if (check_stack_overrun(thd, 7 * STACK_MIN_SIZE, (uchar*)&old_packet))
@@ -1335,6 +1311,17 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   thd->profiling.discard_current_query();
 #endif
   sp_instr *i;
+  frame.sp= this;
+  frame.ctx= ctx;
+  frame.instr= NULL;
+  frame.line= 0;
+  frame.caller= thd->debug_frame;
+  frame.depth= frame.caller ? frame.caller->depth + 1 : 0;
+  frame.own_rights= (!frame.caller || frame.caller->own_rights) &&
+                    thd->security_ctx == &thd->main_security_ctx;
+  thd->debug_frame= &frame;
+  if (mysql_audit_debug_enabled())
+    mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_ENTER);
   DEBUG_SYNC(thd, "sp_head_execute_before_loop");
   do
   {
@@ -1359,9 +1346,14 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
       break;
     }
 
-    if (i->m_stmt_lineno && mysql_audit_debug_enabled())
+    frame.instr= i;
+    if (i->m_stmt_lineno)
+      frame.line= i->m_stmt_lineno;
+    if (mysql_audit_debug_enabled())
     {
-      debug_event(thd, MARIADB_AUDIT_DEBUG_STATEMENT, i);
+      if (i->m_stmt_lineno)
+        mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_STATEMENT);
+      /* Perhaps while a plugin let it wait, here or at ENTER */
       if (thd->killed)
         break;
     }
@@ -1513,6 +1505,9 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
     thd->cleanup_after_query();
     free_root(&execute_mem_root, MYF(0));
 
+    if (mysql_audit_debug_enabled() && !thd->killed_errno())
+      mysql_audit_debug_condition(thd, i);
+
     /*
       Find and process SQL handlers unless it is a fatal error (fatal
       errors are not catchable by SQL handlers) or the connection has been
@@ -1540,6 +1535,10 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   } while (!err_status && likely(!thd->killed) &&
            likely(!thd->is_fatal_error) &&
            !thd->spcont->pause_state);
+
+  if (mysql_audit_debug_enabled())
+    mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_LEAVE);
+  thd->debug_frame= frame.caller;
 
 #if defined(ENABLED_PROFILING)
   thd->profiling.finish_current_query();

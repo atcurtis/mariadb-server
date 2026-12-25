@@ -160,10 +160,20 @@ struct mysql_event_table
   What a session does inside stored routines, for debuggers, profilers and the
   like.
 
+  ENTER and LEAVE occur when the execution of a routine begins and ends, also
+  when it ends in an error. An aggregate function is entered and left for each
+  row and for its result.
+
   STATEMENT occurs before a statement of a routine is executed. The condition
   of an IF, ELSEIF, WHEN, WHILE or UNTIL, and a DECLARE with a DEFAULT, are
   statements here. line is the line where it starts, in the text that SHOW
   CREATE gives.
+
+  RAISE occurs when an error or a warning is raised, in a routine or not.
+
+  CONDITION occurs when a statement of a routine has failed, or has a warning
+  which the routine handles, before the handler begins. An error which nothing
+  handles occurs in each of the routines it goes through.
 
   The event is only valid during the call. A session has one event at a time:
   what a plugin does during an event raises no other.

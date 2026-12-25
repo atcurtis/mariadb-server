@@ -1,0 +1,207 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+#
+# Which routine calls which, as the audit debug class tells it
+#
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (1),(2),(3);
+CREATE TABLE t2 (a INT);
+# A procedure, a procedure, a function. Depths 0, 1, 2
+CREATE FUNCTION f1(a INT) RETURNS INT
+RETURN a + 1//
+CREATE PROCEDURE p2(a INT)
+BEGIN
+SET @r= f1(a);
+END//
+CREATE PROCEDURE p1()
+BEGIN
+CALL p2(1);
+SET @r= 1;
+END//
+# CALL p1()
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+ENTER PROCEDURE test.p2 depth=1
+STATEMENT PROCEDURE test.p2 line=3 depth=1
+ENTER FUNCTION test.f1 depth=2
+STATEMENT FUNCTION test.f1 line=2 depth=2
+LEAVE FUNCTION test.f1 depth=2
+LEAVE PROCEDURE test.p2 depth=1
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# Recursion. Depths 0, 1, 2
+CREATE PROCEDURE r1(a INT)
+BEGIN
+IF a > 0 THEN
+CALL r1(a - 1);
+END IF;
+END//
+SET max_sp_recursion_depth= 5//
+# CALL r1(2)
+# events:
+ENTER PROCEDURE test.r1 depth=0
+STATEMENT PROCEDURE test.r1 line=3 depth=0
+STATEMENT PROCEDURE test.r1 line=4 depth=0
+ENTER PROCEDURE test.r1 depth=1
+STATEMENT PROCEDURE test.r1 line=3 depth=1
+STATEMENT PROCEDURE test.r1 line=4 depth=1
+ENTER PROCEDURE test.r1 depth=2
+STATEMENT PROCEDURE test.r1 line=3 depth=2
+LEAVE PROCEDURE test.r1 depth=2
+LEAVE PROCEDURE test.r1 depth=1
+LEAVE PROCEDURE test.r1 depth=0
+# end
+# A function for each of three rows: three pairs at depth 0
+# SELECT f1(a) FROM t1
+f1(a)
+2
+3
+4
+# events:
+ENTER FUNCTION test.f1 depth=0
+STATEMENT FUNCTION test.f1 line=2 depth=0
+LEAVE FUNCTION test.f1 depth=0
+ENTER FUNCTION test.f1 depth=0
+STATEMENT FUNCTION test.f1 line=2 depth=0
+LEAVE FUNCTION test.f1 depth=0
+ENTER FUNCTION test.f1 depth=0
+STATEMENT FUNCTION test.f1 line=2 depth=0
+LEAVE FUNCTION test.f1 depth=0
+# end
+# A trigger, called by a statement of a procedure. Depths 0, 1
+CREATE TRIGGER t2_bi BEFORE INSERT ON t2 FOR EACH ROW
+SET NEW.a= NEW.a + 1//
+CREATE PROCEDURE p3()
+INSERT INTO t2 VALUES (1)//
+# CALL p3()
+# events:
+ENTER PROCEDURE test.p3 depth=0
+STATEMENT PROCEDURE test.p3 line=2 depth=0
+ENTER TRIGGER test.t2_bi depth=1
+STATEMENT TRIGGER test.t2_bi line=2 depth=1
+LEAVE TRIGGER test.t2_bi depth=1
+LEAVE PROCEDURE test.p3 depth=0
+# end
+# Another language: what it does inside is not known
+CREATE FUNCTION e1(a INT) RETURNS INT
+LANGUAGE Deep_Thought EXTERNAL NAME 'echo'//
+CREATE PROCEDURE p4()
+SET @r= e1(1)//
+# CALL p4()
+# events:
+ENTER PROCEDURE test.p4 depth=0
+STATEMENT PROCEDURE test.p4 line=2 depth=0
+ENTER FUNCTION test.e1 language=Deep_Thought depth=1
+LEAVE FUNCTION test.e1 language=Deep_Thought depth=1
+LEAVE PROCEDURE test.p4 depth=0
+# end
+# An empty routine
+CREATE PROCEDURE p5()
+BEGIN
+END//
+# CALL p5()
+# events:
+ENTER PROCEDURE test.p5 depth=0
+LEAVE PROCEDURE test.p5 depth=0
+# end
+# A prepared statement in a routine. Depths 0, 1
+CREATE PROCEDURE p6()
+EXECUTE IMMEDIATE 'CALL p5()'//
+# CALL p6()
+# events:
+ENTER PROCEDURE test.p6 depth=0
+STATEMENT PROCEDURE test.p6 line=2 depth=0
+ENTER PROCEDURE test.p5 depth=1
+LEAVE PROCEDURE test.p5 depth=1
+LEAVE PROCEDURE test.p6 depth=0
+# end
+# An aggregate function is entered again for each row, and for the result
+CREATE AGGREGATE FUNCTION g1(a INT) RETURNS INT
+BEGIN
+DECLARE s INT DEFAULT 0;
+DECLARE CONTINUE HANDLER FOR NOT FOUND RETURN s;
+LOOP
+FETCH GROUP NEXT ROW;
+SET s= s + a;
+END LOOP;
+END//
+# SELECT g1(a) FROM t1
+g1(a)
+6
+# events:
+ENTER FUNCTION test.g1 depth=0
+STATEMENT FUNCTION test.g1 line=3 depth=0
+STATEMENT FUNCTION test.g1 line=6 depth=0
+STATEMENT FUNCTION test.g1 line=7 depth=0
+STATEMENT FUNCTION test.g1 line=6 depth=0
+LEAVE FUNCTION test.g1 depth=0
+ENTER FUNCTION test.g1 depth=0
+STATEMENT FUNCTION test.g1 line=6 depth=0
+STATEMENT FUNCTION test.g1 line=7 depth=0
+STATEMENT FUNCTION test.g1 line=6 depth=0
+LEAVE FUNCTION test.g1 depth=0
+ENTER FUNCTION test.g1 depth=0
+STATEMENT FUNCTION test.g1 line=6 depth=0
+STATEMENT FUNCTION test.g1 line=7 depth=0
+STATEMENT FUNCTION test.g1 line=6 depth=0
+LEAVE FUNCTION test.g1 depth=0
+ENTER FUNCTION test.g1 depth=0
+STATEMENT FUNCTION test.g1 line=6 depth=0
+RAISE FUNCTION test.g1 line=6 depth=0 error 1329 02000 No data - zero rows fetched, selected, or processed
+CONDITION FUNCTION test.g1 handled=1 line=6 depth=0 error 1329 02000 No data - zero rows fetched, selected, or processed
+STATEMENT FUNCTION test.g1 line=4 depth=0
+LEAVE FUNCTION test.g1 depth=0
+# end
+# An error at depth 2 leaves them all; then it starts at 0 again
+CREATE PROCEDURE q3()
+SELECT * FROM no_such_table//
+CREATE PROCEDURE q2()
+CALL q3()//
+CREATE PROCEDURE q1()
+BEGIN
+CALL q2();
+SET @r= 1;
+END//
+# CALL q1()
+ERROR 42S02: Table 'test.no_such_table' doesn't exist
+# events:
+ENTER PROCEDURE test.q1 depth=0
+STATEMENT PROCEDURE test.q1 line=3 depth=0
+ENTER PROCEDURE test.q2 depth=1
+STATEMENT PROCEDURE test.q2 line=2 depth=1
+ENTER PROCEDURE test.q3 depth=2
+STATEMENT PROCEDURE test.q3 line=2 depth=2
+RAISE PROCEDURE test.q3 line=2 depth=2 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+CONDITION PROCEDURE test.q3 handled=0 line=2 depth=2 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+LEAVE PROCEDURE test.q3 depth=2
+CONDITION PROCEDURE test.q2 handled=0 line=2 depth=1 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+LEAVE PROCEDURE test.q2 depth=1
+CONDITION PROCEDURE test.q1 handled=0 line=3 depth=0 error 1146 42S02 Table 'test.no_such_table' doesn't exist
+LEAVE PROCEDURE test.q1 depth=0
+# end
+# CALL p5()
+# events:
+ENTER PROCEDURE test.p5 depth=0
+LEAVE PROCEDURE test.p5 depth=0
+# end
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+DROP PROCEDURE p6;
+DROP PROCEDURE q1;
+DROP PROCEDURE q2;
+DROP PROCEDURE q3;
+DROP PROCEDURE r1;
+DROP FUNCTION e1;
+DROP FUNCTION f1;
+DROP FUNCTION g1;
+DROP TABLE t1, t2;
+SET max_sp_recursion_depth= DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';
+Warnings:
+Warning	1620	Plugin is busy and will be uninstalled on shutdown
+UNINSTALL PLUGIN Deep_Thought;

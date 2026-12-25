@@ -73,6 +73,7 @@ b := 3;
 END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
 # CALL p1(1)
 # events:
+ENTER PROCEDURE test.p1 depth=0
 STATEMENT PROCEDURE test.p1 line=3 depth=0
 STATEMENT PROCEDURE test.p1 line=4 depth=0
 STATEMENT PROCEDURE test.p1 line=8 depth=0
@@ -92,6 +93,7 @@ STATEMENT PROCEDURE test.p1 line=25 depth=0
 STATEMENT PROCEDURE test.p1 line=22 depth=0
 STATEMENT PROCEDURE test.p1 line=28 depth=0
 STATEMENT PROCEDURE test.p1 line=31 depth=0
+LEAVE PROCEDURE test.p1 depth=0
 # end
 # A package. Expected: 2, 14; 4, 6; 10. The lines are those of SHOW CREATE PACKAGE BODY
 CREATE PACKAGE pkg AS
@@ -132,11 +134,17 @@ v := 8;
 END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
 # CALL pkg.one
 # events:
+ENTER PACKAGE BODY test.pkg depth=0
 STATEMENT PACKAGE BODY test.pkg line=2 depth=0
 STATEMENT PACKAGE BODY test.pkg line=14 depth=0
+LEAVE PACKAGE BODY test.pkg depth=0
+ENTER PROCEDURE test.pkg.one depth=0
 STATEMENT PROCEDURE test.pkg.one line=4 depth=0
 STATEMENT PROCEDURE test.pkg.one line=6 depth=0
-STATEMENT FUNCTION test.pkg.two line=10 depth=0
+ENTER FUNCTION test.pkg.two depth=1
+STATEMENT FUNCTION test.pkg.two line=10 depth=1
+LEAVE FUNCTION test.pkg.two depth=1
+LEAVE PROCEDURE test.pkg.one depth=0
 # end
 DROP PACKAGE pkg;
 DROP PROCEDURE p1;
