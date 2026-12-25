@@ -49,6 +49,7 @@ CREATE {FUNCTION | PROCEDURE} name (...) [RETURNS ...]
 | JavaScript | yes: the body of an async function, with the parameters as its variables |
 | Deep_Thought (example) | yes: returns the code, its arguments by name and its type, for the tests |
 | Java | no: it has no compiler inside |
+| Wasm | yes: a component in WebAssembly's text format with one function, see `WL820-Wasm.md` |
 | XML-RPC | no |
 
 A language without it refuses the routine at `CREATE` with

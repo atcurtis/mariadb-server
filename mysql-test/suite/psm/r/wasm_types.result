@@ -212,6 +212,10 @@ uu: UUID as string-echo
 SELECT uu('123e4567-e89b-12d3-a456-426655440000');
 uu('123e4567-e89b-12d3-a456-426655440000')
 123e4567-e89b-12d3-a456-426655440000
+i6: INET6 as string-echo
+SELECT i6('2001:db8::1');
+i6('2001:db8::1')
+2001:db8::1
 #
 # Bytes
 #
@@ -235,6 +239,10 @@ ve: VECTOR(3) as bytes-echo
 SELECT VEC_ToText(ve(VEC_FromText('[1,2.5,-3]')));
 VEC_ToText(ve(VEC_FromText('[1,2.5,-3]')))
 [1,2.5,-3]
+po: POINT as bytes-echo
+SELECT ST_AsText(po(POINT(1, 2.5)));
+ST_AsText(po(POINT(1, 2.5)))
+POINT(1 2.5)
 # Text is no bytes, and bytes no text
 nofit: TEXT as bytes-echo
 SELECT nofit('a');
@@ -271,20 +279,20 @@ cnt()
 2
 DROP TABLE t;
 #
-# Large values: 3 MB of bytes at most, each way
+# Large values: 2.5 MB of bytes at most, each way
 #
-SELECT LENGTH(bl(REPEAT('x', 3145728)));
-LENGTH(bl(REPEAT('x', 3145728)))
-3145728
-SELECT LENGTH(bl(REPEAT('x', 3145729)));
-ERROR HY000: Wasm: parameter a has 3145729 bytes, and a binary value can have 3145728 at most
+SELECT LENGTH(bl(REPEAT('x', 2621440)));
+LENGTH(bl(REPEAT('x', 2621440)))
+2621440
+SELECT LENGTH(bl(REPEAT('x', 2621441)));
+ERROR HY000: Wasm: parameter a has 2621441 bytes, and a binary value can have 2621440 at most
 CREATE FUNCTION bytes_of(n INT) RETURNS LONGBLOB NO SQL
 LANGUAGE Wasm USING (types) EXTERNAL NAME 'bytes-of';
-SELECT LENGTH(bytes_of(3145728));
-LENGTH(bytes_of(3145728))
-3145728
+SELECT LENGTH(bytes_of(2621440));
+LENGTH(bytes_of(2621440))
+2621440
 SELECT LENGTH(bytes_of(4194304));
-ERROR HY000: Wasm: trap: too much data is being copied between the host and the guest: fuel allocated for hostcalls has been exhausted
+ERROR HY000: Wasm: too much data is being copied between the host and the guest: fuel allocated for hostcalls has been exhausted
 SELECT LENGTH(bytes_of(10));
 LENGTH(bytes_of(10))
 10

@@ -290,6 +290,11 @@ let $type= UUID;
 let $export= string-echo;
 --source suite/psm/include/wasm_echo.inc
 SELECT uu('123e4567-e89b-12d3-a456-426655440000');
+let $name= i6;
+let $type= INET6;
+let $export= string-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT i6('2001:db8::1');
 
 --echo #
 --echo # Bytes
@@ -319,6 +324,11 @@ let $type= VECTOR(3);
 let $export= bytes-echo;
 --source suite/psm/include/wasm_echo.inc
 SELECT VEC_ToText(ve(VEC_FromText('[1,2.5,-3]')));
+let $name= po;
+let $type= POINT;
+let $export= bytes-echo;
+--source suite/psm/include/wasm_echo.inc
+SELECT ST_AsText(po(POINT(1, 2.5)));
 --echo # Text is no bytes, and bytes no text
 let $name= nofit;
 let $type= TEXT;
@@ -361,14 +371,15 @@ SELECT cnt();
 DROP TABLE t;
 
 --echo #
---echo # Large values: 3 MB of bytes at most, each way
+--echo # Large values: 2.5 MB of bytes at most, each way
 --echo #
-SELECT LENGTH(bl(REPEAT('x', 3145728)));
+SELECT LENGTH(bl(REPEAT('x', 2621440)));
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
-SELECT LENGTH(bl(REPEAT('x', 3145729)));
+SELECT LENGTH(bl(REPEAT('x', 2621441)));
 CREATE FUNCTION bytes_of(n INT) RETURNS LONGBLOB NO SQL
   LANGUAGE Wasm USING (types) EXTERNAL NAME 'bytes-of';
-SELECT LENGTH(bytes_of(3145728));
+SELECT LENGTH(bytes_of(2621440));
+--replace_regex /trap: .*too much data/too much data/
 --error ER_ERROR_WHEN_EXECUTING_COMMAND
 SELECT LENGTH(bytes_of(4194304));
 SELECT LENGTH(bytes_of(10));

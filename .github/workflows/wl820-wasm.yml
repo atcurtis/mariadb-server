@@ -1,0 +1,89 @@
+# The Wasm language of the WL820 fork, psm_wasm.
+#
+# No distribution packages Wasmtime's C library, so the packages of
+# wl820-packages.yml are built without this plugin. This builds it against
+# the library of Wasmtime's own release, of a fixed version and checksum, and
+# runs its tests.
+
+name: WL820 Wasm
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/wl820-wasm.yml'
+      - 'plugin/wasm_udf/**'
+      - 'extra/mariadbfmp/**'
+      - 'include/mysql/plugin_psm.h'
+      - 'mysql-test/suite/psm/**'
+      - 'sql/psm_fence*'
+      - 'sql/sp_external*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # A long-term support release
+  WASMTIME: wasmtime-v48.0.12-x86_64-linux-c-api
+  WASMTIME_VERSION: v48.0.12
+  WASMTIME_SHA256: 90dc896b79480ac4725cad43cb2a3b9173eaf7501e3bdae919dc1c285723455c
+
+jobs:
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Submodules
+        run: |
+          git submodule update --init --recursive --depth 1 --jobs 4 \
+            libmariadb wsrep-lib extra/wolfssl/wolfssl storage/maria/libmarias3
+
+      - name: Wasmtime
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/wasmtime.tar.xz" \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/$WASMTIME_VERSION/$WASMTIME.tar.xz"
+          echo "$WASMTIME_SHA256  $RUNNER_TEMP/wasmtime.tar.xz" | sha256sum -c
+          tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/wasmtime.tar.xz"
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bison cmake g++ \
+            libaio-dev libncurses-dev libpcre2-dev libssl-dev liburing-dev \
+            zlib1g-dev
+
+      - name: Build
+        # With YES a plugin which can't be built is an error
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/build" \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUPDATE_SUBMODULES=OFF \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/$WASMTIME" \
+            -DPLUGIN_PSM_WASM=YES \
+            -DPLUGIN_COLUMNSTORE=NO -DPLUGIN_CONNECT=NO -DPLUGIN_DUCKDB=NO \
+            -DPLUGIN_MROONGA=NO -DPLUGIN_OQGRAPH=NO -DPLUGIN_ROCKSDB=NO \
+            -DPLUGIN_S3=NO -DPLUGIN_SPHINX=NO -DPLUGIN_SPIDER=NO
+          cmake --build "$RUNNER_TEMP/build" --parallel "$(nproc)"
+
+      - name: Tests
+        run: |
+          cd "$RUNNER_TEMP/build/mysql-test"
+          ./mtr --suite=psm --do-test='wasm_' --parallel="$(nproc)" --force \
+            --max-test-fail=0
+
+      - name: Test logs
+        if: failure()
+        run: tar -C "$RUNNER_TEMP/build/mysql-test" -czf wasm-var.tgz var/log
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: wasm-logs
+          path: wasm-var.tgz
+          retention-days: 14
