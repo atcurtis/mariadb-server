@@ -596,7 +596,7 @@ sp_head::sp_head(MEM_ROOT *mem_root_arg, sp_package *parent,
    m_thd(NULL),
    m_pcont(new (&main_mem_root) sp_pcontext()),
    m_pcont_list(NULL),
-   m_cont_level(0)
+   m_cont_level(0), m_stmt_pos(NULL), m_declaration_pos(NULL)
 {
   mem_root= &main_mem_root;
 
@@ -3511,6 +3511,11 @@ int sp_head::add_instr_core(sp_instr *instr)
   */
   instr->mem_root= &main_mem_root;
   instr->m_lineno= m_thd->m_parser_state->m_lip.yylineno;
+  if (m_stmt_pos)
+  {
+    instr->m_stmt_lineno= m_thd->m_parser_state->m_lip.get_lineno(m_stmt_pos);
+    m_stmt_pos= NULL;
+  }
 
   /*
     Check if SP is a trigger and there are Item_trigger_field objects
@@ -3621,9 +3626,36 @@ bool sp_head::replace_instr_to_nop(THD *thd, uint ip)
                                                         instr->m_ip + 1);
   if (!nop)
     return true;
+  nop->m_stmt_lineno= instr->m_stmt_lineno;
   delete instr;
   set_dynamic(&m_instr, (uchar *) &nop, ip);
   return false;
+}
+
+
+/**
+  Have the lines where statements start agree with another instance of the
+  routine. One of a package has them in the text of the package body, but is
+  parsed on its own when it is cloned for a recursive call.
+
+  @param other  The instance which came with the package
+*/
+
+void sp_head::move_stmt_lines(sp_head *other)
+{
+  sp_instr *i, *from= NULL, *to= NULL;
+  for (uint ip= 0; (i= get_instr(ip)) && !from; ip++)
+    from= i->m_stmt_lineno ? i : NULL;
+  for (uint ip= 0; (i= other->get_instr(ip)) && !to; ip++)
+    to= i->m_stmt_lineno ? i : NULL;
+  if (!from || !to)
+    return;
+  const int offset= (int) to->m_stmt_lineno - (int) from->m_stmt_lineno;
+  for (uint ip= 0; (i= get_instr(ip)); ip++)
+  {
+    if (i->m_stmt_lineno)
+      i->m_stmt_lineno+= offset;
+  }
 }
 
 

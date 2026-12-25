@@ -2735,6 +2735,18 @@ public:
     return has_lookahead() ? m_tok_start_prev : m_tok_start;
   }
 
+  /** Get the start position of the token before get_tok_start()'s */
+  const char *get_tok_start_prev() const
+  {
+    return m_tok_start_prev;
+  }
+
+  /**
+    Get the line of a position in the raw buffer. It counts from the last
+    position asked for, so asking for one after the other is cheap.
+  */
+  uint get_lineno(const char *pos);
+
   void set_cpp_tok_start(const char *pos)
   {
     m_cpp_tok_start= pos;
@@ -2960,6 +2972,10 @@ public:
 
   /** Current line number. */
   uint yylineno;
+
+  /** For get_lineno(): a position, and its line */
+  const char *m_lineno_pos;
+  uint m_lineno;
 
   /**
     Current statement digest instrumentation.
