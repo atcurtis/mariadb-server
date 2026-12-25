@@ -25,6 +25,7 @@ extern const struct mariadb_audit_debug_services sp_debug_services;
 
 bool sp_debug_source_visible(THD *thd, Sp_debug_frame *frame);
 
+void sp_debug_uninstall();
 void sp_debug_initialize();
 void sp_debug_finalize();
 

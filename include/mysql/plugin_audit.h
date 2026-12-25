@@ -199,8 +199,11 @@ struct mysql_event_table
   message can have data in it, and the routine may have kept it from the user.
   In a scheduled event, that user is its definer.
 
-  Sessions hold the plugin, also between two commands. So UNINSTALL PLUGIN does
-  not end a wait, and deinit() is called when the last of them has let go.
+  The plugin can be installed and uninstalled while sessions run. A session
+  holds it from the beginning of a command to its end, or while it executes a
+  routine to the next statement there. After UNINSTALL PLUGIN there are no
+  more events, wait() returns UNINSTALLED, and deinit() is called when the last
+  session has let go.
 
   The event is only valid during the call. A session has one event at a time:
   what a plugin does during an event raises no other.
@@ -261,7 +264,8 @@ enum mariadb_audit_debug_wait
 {
   MARIADB_AUDIT_DEBUG_WOKEN,
   MARIADB_AUDIT_DEBUG_TIMEOUT,
-  MARIADB_AUDIT_DEBUG_KILLED
+  MARIADB_AUDIT_DEBUG_KILLED,
+  MARIADB_AUDIT_DEBUG_UNINSTALLED
 };
 
 /*
@@ -297,8 +301,8 @@ struct mariadb_audit_debug_services
   /*
     Let the session wait. Returns a mariadb_audit_debug_wait. It can be woken
     by a wake() which came before it. When it is KILLED the plugin must let
-    the session go on, which ends the statement. The plugin must not hold a
-    lock which it needs to call wake().
+    the session go on, which ends the statement, and also when the plugin is
+    UNINSTALLED. The plugin must not hold a lock which it needs to call wake().
   */
   int (*wait)(MYSQL_THD thd, unsigned int milliseconds);
   /* Returns 1 if there is no such session */

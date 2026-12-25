@@ -1,0 +1,71 @@
+#
+# INSTALL and UNINSTALL of a plugin of the debug class while sessions run
+#
+CREATE TABLE t1 (a INT) ENGINE=MyISAM;
+CREATE PROCEDURE p1()
+BEGIN
+SET @r= 1;
+SET @r= 2;
+END//
+CREATE PROCEDURE p2()
+BEGIN
+DO GET_LOCK('installed', 60);
+WHILE (SELECT COUNT(*) FROM t1) = 0 DO
+DO SLEEP(0.01);
+END WHILE;
+END//
+connect  con1,localhost,root,,test;
+connect  con2,localhost,root,,test;
+# Sessions which were there before get it, and do not hold it when idle
+connection default;
+INSTALL SONAME 'audit_debug_test';
+connection con1;
+SET audit_debug_test_trace= ON;
+CALL p1();
+connection con2;
+SELECT 1;
+1
+1
+connection default;
+2
+UNINSTALL SONAME 'audit_debug_test';
+# A session which waits goes on, and its routine to the end
+INSTALL SONAME 'audit_debug_test';
+connection con1;
+SET audit_debug_test_trace= ON, audit_debug_test_pause= 4;
+CALL p1();
+connection default;
+# It is busy until then
+UNINSTALL SONAME 'audit_debug_test';
+connection con1;
+SELECT @r;
+@r
+2
+connection default;
+# A routine lets go at its next statement, and also gets a new plugin there
+connection default;
+SELECT GET_LOCK('installed', 0);
+GET_LOCK('installed', 0)
+1
+connection con2;
+CALL p2();
+connection default;
+INSTALL SONAME 'audit_debug_test';
+SET GLOBAL audit_debug_test_trace= ON;
+SELECT RELEASE_LOCK('installed');
+RELEASE_LOCK('installed')
+1
+STATEMENT PROCEDURE test.p2 line=5
+UNINSTALL SONAME 'audit_debug_test';
+SELECT COUNT(*) FROM information_schema.processlist WHERE info LIKE '%SLEEP%'
+  AND id <> CONNECTION_ID();
+COUNT(*)
+1
+INSERT INTO t1 VALUES (1);
+connection con2;
+connection default;
+disconnect con1;
+disconnect con2;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP TABLE t1;

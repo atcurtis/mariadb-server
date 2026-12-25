@@ -1,0 +1,99 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # INSTALL and UNINSTALL of a plugin of the debug class while sessions run
+--echo #
+let $gone= SELECT COUNT(*) = 0 FROM information_schema.plugins
+  WHERE plugin_name = 'AUDIT_DEBUG_TEST';
+let $paused= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE state = 'Paused by an audit plugin';
+let $datadir= `SELECT @@datadir`;
+CREATE TABLE t1 (a INT) ENGINE=MyISAM;
+--delimiter //
+CREATE PROCEDURE p1()
+BEGIN
+  SET @r= 1;
+  SET @r= 2;
+END//
+CREATE PROCEDURE p2()
+BEGIN
+  DO GET_LOCK('installed', 60);
+  WHILE (SELECT COUNT(*) FROM t1) = 0 DO
+    DO SLEEP(0.01);
+  END WHILE;
+END//
+--delimiter ;
+connect (con1,localhost,root,,test);
+connect (con2,localhost,root,,test);
+
+--echo # Sessions which were there before get it, and do not hold it when idle
+connection default;
+INSTALL SONAME 'audit_debug_test';
+connection con1;
+SET audit_debug_test_trace= ON;
+CALL p1();
+connection con2;
+SELECT 1;
+connection default;
+--exec grep -c STATEMENT $datadir/audit_debug_test.log
+# It is busy if one of them is still at the end of its command
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings
+let $wait_condition= $gone;
+--source include/wait_condition.inc
+
+--echo # A session which waits goes on, and its routine to the end
+INSTALL SONAME 'audit_debug_test';
+connection con1;
+SET audit_debug_test_trace= ON, audit_debug_test_pause= 4;
+--send CALL p1()
+connection default;
+let $wait_condition= $paused;
+--source include/wait_condition.inc
+--echo # It is busy until then
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings
+connection con1;
+--reap
+SELECT @r;
+connection default;
+let $wait_condition= $gone;
+--source include/wait_condition.inc
+
+--echo # A routine lets go at its next statement, and also gets a new plugin there
+connection default;
+SELECT GET_LOCK('installed', 0);
+connection con2;
+--send CALL p2()
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE state = 'User lock';
+--source include/wait_condition.inc
+INSTALL SONAME 'audit_debug_test';
+# A session copies this when it first meets the plugin, so p2 waits until here
+SET GLOBAL audit_debug_test_trace= ON;
+SELECT RELEASE_LOCK('installed');
+let $wait_timeout= 10;
+--exec for i in 1 2 3 4 5 6 7 8 9 10; do grep -q "STATEMENT PROCEDURE test.p2 line=5" $datadir/audit_debug_test.log && break; sleep 0.5; done; grep -o "STATEMENT PROCEDURE test.p2 line=5" $datadir/audit_debug_test.log | head -1
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings
+let $wait_condition= $gone;
+--source include/wait_condition.inc
+SELECT COUNT(*) FROM information_schema.processlist WHERE info LIKE '%SLEEP%'
+  AND id <> CONNECTION_ID();
+INSERT INTO t1 VALUES (1);
+connection con2;
+--reap
+
+connection default;
+disconnect con1;
+disconnect con2;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP TABLE t1;

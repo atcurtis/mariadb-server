@@ -32,6 +32,7 @@
 #include <my_pthread.h>
 #include <my_getopt.h>
 #include "sql_audit.h"
+#include "sp_debug.h"
 #include <mysql/plugin_auth.h>
 #include "lock.h"                               // MYSQL_LOCK_IGNORE_TIMEOUT
 #include <mysql/plugin_auth.h>
@@ -2575,6 +2576,8 @@ bool mysql_uninstall_plugin(THD *thd, const LEX_CSTRING *name,
 
     See also mysql_install_plugin() and initialize_audit_plugin()
   */
+  /* This session must not keep one of the debug class itself */
+  mysql_audit_debug_release(thd);
   if (mysql_audit_general_enabled())
     mysql_audit_acquire_plugins(thd, event_class_mask);
 
@@ -2606,6 +2609,9 @@ bool mysql_uninstall_plugin(THD *thd, const LEX_CSTRING *name,
 
   global_plugin_version++;
   mysql_mutex_unlock(&LOCK_plugin);
+#ifndef EMBEDDED_LIBRARY
+  sp_debug_uninstall();
+#endif
   DBUG_RETURN(error);
 #ifdef WITH_WSREP
 wsrep_error_label:

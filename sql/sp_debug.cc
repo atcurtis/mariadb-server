@@ -552,6 +552,24 @@ static unsigned int debug_lines(MYSQL_THD thd, unsigned int number,
 }
 
 
+/** The plugin which a session waits for is being uninstalled */
+
+static bool is_uninstalled(THD *thd)
+{
+  return plugin_state(thd->debug_plugin) == PLUGIN_IS_DELETED;
+}
+
+
+/** Let the sessions which wait see that */
+
+void sp_debug_uninstall()
+{
+  mysql_mutex_lock(&LOCK_audit_debug);
+  mysql_cond_broadcast(&COND_audit_debug);
+  mysql_mutex_unlock(&LOCK_audit_debug);
+}
+
+
 static int debug_wait(MYSQL_THD thd, unsigned int milliseconds)
 {
   PSI_stage_info old_stage;
@@ -564,9 +582,10 @@ static int debug_wait(MYSQL_THD thd, unsigned int milliseconds)
   THD_ENTER_COND(thd, &COND_audit_debug, &LOCK_audit_debug,
                  &stage_paused_by_audit_plugin, &old_stage);
   int error= 0;
-  while (!thd->killed && !thd->debug_woken && !error)
+  while (!thd->killed && !is_uninstalled(thd) && !thd->debug_woken && !error)
     error= mysql_cond_timedwait(&COND_audit_debug, &LOCK_audit_debug, &until);
   res= thd->killed ? MARIADB_AUDIT_DEBUG_KILLED :
+       is_uninstalled(thd) ? MARIADB_AUDIT_DEBUG_UNINSTALLED :
        thd->debug_woken ? MARIADB_AUDIT_DEBUG_WOKEN :
                           MARIADB_AUDIT_DEBUG_TIMEOUT;
   thd->debug_woken= false;

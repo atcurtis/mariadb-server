@@ -2538,6 +2538,7 @@ resume:
     before next lex::start() call.
   */
   thd->lex->limit_rows_examined_cnt= ULONGLONG_MAX;
+  mysql_audit_debug_release(thd);
   DBUG_RETURN(error?DISPATCH_COMMAND_CLOSE_CONNECTION: DISPATCH_COMMAND_SUCCESS);
 }
 

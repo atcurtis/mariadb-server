@@ -4645,6 +4645,7 @@ public:
   */
   mariadb_event_debug debug_event;
   bool debug_event_busy;
+  plugin_ref debug_plugin;      ///< which looks at it
   bool debug_woken;             ///< by a plugin. Under LOCK_audit_debug
   MEM_ROOT debug_event_root;    ///< what a plugin asked for during the event
 #endif

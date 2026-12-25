@@ -151,8 +151,14 @@ void mysql_audit_release(THD *thd)
 {
   plugin_ref *plugins, *plugins_last;
   
-  if (!thd || !(thd->audit_class_plugins.elements))
+  if (!thd)
     return;
+  if (!thd->audit_class_plugins.elements)
+  {
+    /* There was none, but one may have been installed since */
+    bzero(thd->audit_class_mask, sizeof(thd->audit_class_mask));
+    return;
+  }
 
   /* What happens from here on must not be told to a plugin which is gone */
   const bool save_busy= thd->debug_event_busy;
@@ -406,6 +412,14 @@ static my_bool plugins_dispatch(THD *thd, plugin_ref plugin, void *arg)
     (const struct st_mysql_event_generic *) arg;
   st_mysql_audit *data= plugin_data(plugin, struct st_mysql_audit *);
 
+  if (event_generic->event_class == MARIADB_AUDIT_DEBUG_CLASS)
+  {
+    /* It is being uninstalled, and only waits for the sessions to let go */
+    if (plugin_state(plugin) == PLUGIN_IS_DELETED)
+      return 0;
+    thd->debug_plugin= plugin;
+  }
+
   /* Check to see if the plugin is interested in this event */
   if (!check_audit_mask(data->class_mask, event_generic->event_class_mask))
     data->event_notify(thd, event_generic->event_class, event_generic->event);
@@ -526,6 +540,12 @@ static void debug_end(THD *thd)
                                 &thd->debug_event);
   else
     mysql_audit_notify(thd, MARIADB_AUDIT_DEBUG_CLASS, &thd->debug_event);
+  /* A replication thread or so has no commands, whose end lets go of it */
+  if (thd->system_thread && type != MARIADB_AUDIT_DEBUG_RAISE &&
+      type != MARIADB_AUDIT_DEBUG_LOG &&
+      (!thd->debug_frame ||
+       (type == MARIADB_AUDIT_DEBUG_LEAVE && !thd->debug_frame->caller)))
+    mysql_audit_debug_release(thd);
   free_root(&thd->debug_event_root, MYF(0));
   thd->debug_event_busy= false;
 }
@@ -551,6 +571,13 @@ static void debug_set_condition(mariadb_event_debug *event, uint error_code,
 
 void mysql_audit_debug(THD *thd, uint subclass)
 {
+  /*
+    A plugin was installed or uninstalled: the routine can go on for long, so
+    it lets go here
+  */
+  if (unlikely(mysql_audit_release_required(thd)) && !thd->debug_event_busy)
+    mysql_audit_release(thd);
+
   if (mariadb_event_debug *event= debug_begin(thd, subclass))
   {
     debug_set_may_block(thd, event);
@@ -718,6 +745,15 @@ void mysql_audit_debug_acquire(THD *thd)
   unsigned long mask[MYSQL_AUDIT_CLASS_MASK_SIZE];
   set_audit_mask(mask, MARIADB_AUDIT_DEBUG_CLASS);
   mysql_audit_acquire_plugins(thd, mask);
+}
+
+
+/** Let go of them, when a command ends: a session can be idle for long */
+
+void mysql_audit_debug_release(THD *thd)
+{
+  if (thd->audit_class_mask[0] & MARIADB_AUDIT_DEBUG_CLASSMASK)
+    mysql_audit_release(thd);
 }
 
 

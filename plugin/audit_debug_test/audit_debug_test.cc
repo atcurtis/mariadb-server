@@ -261,7 +261,8 @@ static void wait_here(MYSQL_THD thd, unsigned long thread_id)
   int res= MARIADB_AUDIT_DEBUG_WOKEN;
   LOCK_trace.lock();
   paused.insert(thread_id);
-  while (paused.count(thread_id) && res != MARIADB_AUDIT_DEBUG_KILLED)
+  while (paused.count(thread_id) && res != MARIADB_AUDIT_DEBUG_KILLED &&
+         res != MARIADB_AUDIT_DEBUG_UNINSTALLED)
   {
     LOCK_trace.unlock();
     res= services->wait(thd, 1000);
@@ -271,7 +272,9 @@ static void wait_here(MYSQL_THD thd, unsigned long thread_id)
   if (trace_file && THDVAR(thd, trace))
   {
     fprintf(trace_file, "  waited: %s\n",
-            res == MARIADB_AUDIT_DEBUG_KILLED ? "killed" : "resumed");
+            res == MARIADB_AUDIT_DEBUG_KILLED ? "killed" :
+            res == MARIADB_AUDIT_DEBUG_UNINSTALLED ? "uninstalled" :
+                                                     "resumed");
     fflush(trace_file);
   }
   LOCK_trace.unlock();
