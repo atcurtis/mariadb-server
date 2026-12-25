@@ -15,6 +15,17 @@ say()
 FOUND 2 /Wasm: hello from "wasm"\n/ in mysqld.1.err
 FOUND 2 /Wasm: second %s line\n/ in mysqld.1.err
 FOUND 2 /Wasm: half\n/ in mysqld.1.err
+# The stack of a trap goes there too, and its names forge no lines
+CREATE PROCEDURE forged() NO SQL LANGUAGE Wasm AS $$(component
+(core module $m (func $"x\0a2026-01-01 [Fault] forged" (export "f")
+unreachable))
+(core instance $i (instantiate $m))
+(func (export "a") (canon lift (core func $i "f"))))$$;
+CALL forged();
+ERROR HY000: Wasm: trap: wasm trap: wasm `unreachable` instruction executed
+FOUND 1 /Wasm: .*unreachable/ in mysqld.1.err
+FOUND 1 /Wasm: .*\[Fault\] forged/ in mysqld.1.err
+NOT FOUND /\n2026-01-01 \[Fault\] forged/ in mysqld.1.err
 # Its exit ends the instance, not the process
 SELECT cnt();
 cnt()

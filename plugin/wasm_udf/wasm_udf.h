@@ -34,6 +34,13 @@ extern wasm_engine_t *wasm_engine;
 /* Set an error in the session; always 1 */
 int wasm_report(const char *format, ...)
   __attribute__((format(printf, 1, 2)));
+/* What a line of wasm_log() can have: a message is no longer than this */
+#define WASM_LOG_LINE 480
+/*
+  A line for the error log, which may come from a component: what could look
+  like a line of its own there is made ?
+*/
+void wasm_log(const char *text, size_t length);
 /*
   0 if there is no error. Else 1, with the error set in the session as what
   and Wasmtime's message, and the error freed.

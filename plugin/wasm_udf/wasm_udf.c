@@ -34,8 +34,6 @@ wasm_engine_t *wasm_engine;
 
 /* The components of code after AS a session keeps */
 #define WASM_KEEP_CODE 8
-/* A line of the error log is no longer than a message can be */
-#define WASM_LOG_LINE 480
 /*
   wasm_memory_limit is for each memory and Wasmtime has no limit for all
   of them, nor for tables in bytes: a component gets this many
@@ -119,6 +117,18 @@ int wasm_report(const char *format, ...)
 }
 
 
+void wasm_log(const char *text, size_t length)
+{
+  char line[WASM_LOG_LINE];
+  size_t i;
+  length= MY_MIN(length, sizeof(line));
+  for (i= 0; i < length; i++)
+    line[i]= (uchar) text[i] < ' ' && text[i] != '\t' ? '?' : text[i];
+  my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND, "Wasm: %.*s",
+                  MYF(ME_ERROR_LOG_ONLY | ME_NOTE), (int) length, line);
+}
+
+
 /*
   The message of a trap has the stack of the wasm code before it, a line
   for each call: the session gets the trap alone, and the error log all.
@@ -139,13 +149,20 @@ int wasm_failed(wasmtime_error_t *error, const char *what)
     if (!memcmp(message.data + i, trap, sizeof(trap) - 1))
       start= i;
   if (start)
-    my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND, "Wasm: %s: %.*s",
-                    MYF(ME_ERROR_LOG_ONLY | ME_NOTE), what,
-                    (int) message.size, message.data);
+  {
+    size_t line= 0;
+    for (i= 0; i <= message.size; i++)
+      if (i == message.size || message.data[i] == '\n')
+      {
+        if (i > line)
+          wasm_log(message.data + line, i - line);
+        line= i + 1;
+      }
+  }
   for (i= start; i < message.size && pos + 1 < sizeof(text); i++)
   {
     char c= message.data[i];
-    if (c == '\n' || c == ' ')
+    if ((uchar) c <= ' ')
     {
       if (pos && text[pos - 1] != ' ')
         text[pos++]= ' ';
@@ -181,17 +198,10 @@ static wasmtime_component_linker_t *the_linker(void)
 }
 
 
-/* A line for the error log, without what could look like another one */
 static void log_line(struct wasm_output *output)
 {
-  size_t i;
-  for (i= 0; i < output->length; i++)
-    if ((uchar) output->line[i] < ' ' && output->line[i] != '\t')
-      output->line[i]= '?';
   if (output->length)
-    my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND, "Wasm: %.*s",
-                    MYF(ME_ERROR_LOG_ONLY | ME_NOTE), (int) output->length,
-                    output->line);
+    wasm_log(output->line, output->length);
   output->length= 0;
 }
 
