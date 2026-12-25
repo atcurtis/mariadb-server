@@ -19,6 +19,8 @@ Opened_plugin_libraries	2
 show plugins soname like '%example%';
 Name	Status	Type	Library	License
 Client_Example	NOT INSTALLED	PSM LANGUAGE	psm_client_example.so	GPL
+Deep_Alias	NOT INSTALLED	PSM LANGUAGE	psm_example.so	GPL
+Deep_Fenced	NOT INSTALLED	PSM LANGUAGE	psm_example.so	GPL
 Deep_Session	NOT INSTALLED	PSM LANGUAGE	psm_example.so	GPL
 Deep_Thought	NOT INSTALLED	PSM LANGUAGE	psm_example.so	GPL
 EXAMPLE	NOT INSTALLED	STORAGE ENGINE	ha_example.so	GPL
