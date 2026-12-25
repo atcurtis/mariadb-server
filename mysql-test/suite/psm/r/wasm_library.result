@@ -1,0 +1,63 @@
+#
+# AS: a component in the text format
+#
+CREATE LIBRARY ok LANGUAGE Wasm AS $$(component)$$;
+ok: a file, mode 0600 in 0700
+# The messages about the text are Wasmtime's
+CREATE LIBRARY bad LANGUAGE Wasm AS $$(component (nonsense))$$;
+ERROR HY000: Wasm: MESSAGE
+bad: no file
+CREATE LIBRARY bad LANGUAGE Wasm AS $$(module)$$;
+ERROR HY000: Wasm: compile: failed to parse WebAssembly module Caused by: attempted to parse a wasm module with a component parser
+# Only WASI can be imported
+CREATE LIBRARY bad LANGUAGE Wasm
+AS $$(component (import "foo" (func (param "a" u32))))$$;
+ERROR HY000: Wasm: the component imports foo, and only WASI can be imported
+CREATE LIBRARY wasi LANGUAGE Wasm
+AS $$(component (import "wasi:random/random@0.2.0"
+         (instance (export "get-random-u64" (func (result u64))))))$$;
+DROP LIBRARY wasi;
+# A failed replacement leaves the library
+CREATE OR REPLACE LIBRARY ok LANGUAGE Wasm AS $$(module)$$;
+ERROR HY000: Wasm: compile: failed to parse WebAssembly module Caused by: attempted to parse a wasm module with a component parser
+ok: the same, mode 0600 in 0700
+SHOW CREATE LIBRARY ok;
+Library	sql_mode	Create Library	character_set_client	collation_connection	Database Collation
+ok	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` LIBRARY `ok`
+    LANGUAGE `Wasm`
+AS $$(component)$$	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+CREATE OR REPLACE LIBRARY ok LANGUAGE Wasm
+AS $$(component (core module))$$;
+ok: another, mode 0600 in 0700
+DROP LIBRARY ok;
+ok: no file
+#
+# EXTERNAL NAME: a file, which must be binary
+#
+CREATE LIBRARY f LANGUAGE Wasm EXTERNAL NAME 'wasm/f.wasm';
+f: a file, mode 0600 in 0700
+CREATE LIBRARY t LANGUAGE Wasm EXTERNAL NAME 'wasm/text.wasm';
+ERROR HY000: Wasm: the library's file is not a binary wasm file
+CREATE LIBRARY t LANGUAGE Wasm EXTERNAL NAME 'wasm/core.wasm';
+ERROR HY000: Wasm: compile: failed to parse WebAssembly module Caused by: attempted to parse a wasm module with a component parser
+CREATE LIBRARY t LANGUAGE Wasm EXTERNAL NAME 'wasm/cut.wasm';
+ERROR HY000: Wasm: MESSAGE
+# OPTIMIZE compiles the file as it is now
+OPTIMIZE LIBRARY f;
+Library	Op	Msg_type	Msg_text
+test.f	optimize	status	OK
+f: another, mode 0600 in 0700
+OPTIMIZE LIBRARY f;
+Library	Op	Msg_type	Msg_text
+test.f	optimize	Error	Wasm: compile: failed to parse WebAssembly module Caused by: attempted to parse a wasm module with a component parser
+test.f	optimize	status	Operation failed
+f: the same, mode 0600 in 0700
+DROP LIBRARY f;
+#
+# Names with other characters, and DROP DATABASE
+#
+CREATE DATABASE `d.b`;
+CREATE LIBRARY `d.b`.`é/..` LANGUAGE Wasm AS $$(component)$$;
+d@002eb.@00c3@00a9@002f@002e@002e
+DROP DATABASE `d.b`;
+done

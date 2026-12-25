@@ -29,6 +29,10 @@ if ($ENV{PSMJAVA_PLUGIN_DIR} &&
 $ENV{PSMJS_PLUGIN} = $ENV{PSM_QUICKJS_SO} || '';
 $ENV{PSMJS_PLUGIN_OPT} = '--plugin-maturity=experimental';
 
+# The Wasm language, on Wasmtime
+$ENV{PSMWASM_PLUGIN} = $ENV{PSM_WASM_SO} || '';
+$ENV{PSMWASM_PLUGIN_OPT} = '--plugin-maturity=experimental';
+
 # The fence program, where it was built or where mariadbd is installed
 # (as find_mysqld() looks for that); none on Windows
 $ENV{PSM_FENCE} = My::Find::my_find_bin($::bindir,
@@ -45,6 +49,8 @@ sub skip_combinations {
     unless $ENV{PSM_JAVA_SO};
   $skip{'include/have_psmjavascript_plugin.inc'} =
     'Needs the psm_quickjs plugin' unless $ENV{PSM_QUICKJS_SO};
+  $skip{'include/have_psmwasm_plugin.inc'} = 'Needs the psm_wasm plugin'
+    unless $ENV{PSM_WASM_SO};
   # The tests run in the server, and fenced where there is mariadbfmp
   $skip{'combinations'} = [ 'fenced' ] unless $ENV{PSM_FENCE};
   %skip;

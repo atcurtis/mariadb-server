@@ -1,0 +1,102 @@
+#
+# Libraries in Wasm: a component in the text format after AS, or a file of
+# one by EXTERNAL NAME, compiled by the plugin into psm_cache_dir
+#
+--source include/have_psmwasm_plugin.inc
+
+let $libdir= $MYSQLTEST_VARDIR/psm_lib;
+perl;
+  use File::Path qw(make_path rmtree);
+  my $dir= "$ENV{MYSQLTEST_VARDIR}/psm_lib/wasm";
+  rmtree($dir);
+  make_path($dir);
+  # An empty component, one with a custom section, and an empty core module
+  my %files= ('f.wasm' => '0061736d0d000100',
+              'new.wasm' => '0061736d0d00010000020161',
+              'core.wasm' => '0061736d01000000',
+              'cut.wasm' => '0061736d0d');
+  while (my ($name, $hex)= each %files) {
+    open(my $f, '>:raw', "$dir/$name") or die;
+    print $f pack('H*', $hex);
+    close($f);
+  }
+EOF
+--write_file $libdir/wasm/text.wasm
+(component)
+EOF
+
+--echo #
+--echo # AS: a component in the text format
+--echo #
+CREATE LIBRARY ok LANGUAGE Wasm AS $$(component)$$;
+let $library= ok;
+--source suite/psm/include/wasm_cache.inc
+--echo # The messages about the text are Wasmtime's
+--replace_regex /Wasm: .*/Wasm: MESSAGE/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY bad LANGUAGE Wasm AS $$(component (nonsense))$$;
+let $library= bad;
+--source suite/psm/include/wasm_cache.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY bad LANGUAGE Wasm AS $$(module)$$;
+--echo # Only WASI can be imported
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY bad LANGUAGE Wasm
+  AS $$(component (import "foo" (func (param "a" u32))))$$;
+CREATE LIBRARY wasi LANGUAGE Wasm
+  AS $$(component (import "wasi:random/random@0.2.0"
+         (instance (export "get-random-u64" (func (result u64))))))$$;
+DROP LIBRARY wasi;
+--echo # A failed replacement leaves the library
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE OR REPLACE LIBRARY ok LANGUAGE Wasm AS $$(module)$$;
+let $library= ok;
+--source suite/psm/include/wasm_cache.inc
+SHOW CREATE LIBRARY ok;
+CREATE OR REPLACE LIBRARY ok LANGUAGE Wasm
+  AS $$(component (core module))$$;
+--source suite/psm/include/wasm_cache.inc
+DROP LIBRARY ok;
+--source suite/psm/include/wasm_cache.inc
+
+--echo #
+--echo # EXTERNAL NAME: a file, which must be binary
+--echo #
+CREATE LIBRARY f LANGUAGE Wasm EXTERNAL NAME 'wasm/f.wasm';
+let $library= f;
+--source suite/psm/include/wasm_cache.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY t LANGUAGE Wasm EXTERNAL NAME 'wasm/text.wasm';
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY t LANGUAGE Wasm EXTERNAL NAME 'wasm/core.wasm';
+--replace_regex /Wasm: .*/Wasm: MESSAGE/
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+CREATE LIBRARY t LANGUAGE Wasm EXTERNAL NAME 'wasm/cut.wasm';
+
+--echo # OPTIMIZE compiles the file as it is now
+--remove_file $libdir/wasm/f.wasm
+--copy_file $libdir/wasm/new.wasm $libdir/wasm/f.wasm
+OPTIMIZE LIBRARY f;
+--source suite/psm/include/wasm_cache.inc
+--remove_file $libdir/wasm/f.wasm
+--copy_file $libdir/wasm/core.wasm $libdir/wasm/f.wasm
+OPTIMIZE LIBRARY f;
+--source suite/psm/include/wasm_cache.inc
+DROP LIBRARY f;
+
+--echo #
+--echo # Names with other characters, and DROP DATABASE
+--echo #
+CREATE DATABASE `d.b`;
+CREATE LIBRARY `d.b`.`é/..` LANGUAGE Wasm AS $$(component)$$;
+let CACHE= `SELECT @@psm_cache_dir`;
+perl;
+  opendir(my $d, "$ENV{CACHE}/wasm") or die;
+  print "$_\n" foreach sort grep { !/^\.\.?$/ } readdir($d);
+EOF
+DROP DATABASE `d.b`;
+perl;
+  opendir(my $d, "$ENV{CACHE}/wasm") or die;
+  print "$_\n" foreach sort grep { !/^\.\.?$/ } readdir($d);
+  print "done\n";
+EOF
