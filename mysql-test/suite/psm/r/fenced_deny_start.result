@@ -1,0 +1,15 @@
+call mtr.add_suppression("psm_deny_not_fenced");
+# Nothing when it isn't set
+SELECT @@psm_deny_not_fenced;
+@@psm_deny_not_fenced
+
+NOT FOUND /psm_deny_not_fenced/ in mysqld.1.err
+# A misspelt name; not a language's name, nor a plugin's
+# restart: with restart_parameters
+FOUND 1 /psm_deny_not_fenced: 'Deep_Thougth' is no installed plugin or its language/ in mysqld.1.err
+NOT FOUND /psm_deny_not_fenced: '(deep_thought|Deep_Session|Deep_Alias|)' is no/ in mysqld.1.err
+NOT FOUND /psm_deny_not_fenced: fenced routines are not available/ in mysqld.1.err
+# Without fenced routines
+# restart: with restart_parameters
+FOUND 1 /psm_deny_not_fenced: fenced routines are not available, so calls of the languages it names fail/ in mysqld.1.err
+# restart

@@ -41,6 +41,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <process.h>              /* _getpid() */
 #else
 #include <unistd.h>               /* getpid() */
+#include <pthread.h>
 #include <sys/resource.h>         /* setrlimit() */
 #endif
 #include <stdlib.h>               /* abort() */
@@ -124,6 +125,10 @@ static int test_crash(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_hang(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_wait_kill(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_stall(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_watch_stdin(MYSQL_PSM_ROUTINE handle,
+                            MYSQL_PSM_CONTEXT context);
+static int test_read_stdin(MYSQL_PSM_ROUTINE handle,
+                           MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -170,7 +175,9 @@ static const struct
   {"crash", test_crash},
   {"hang", test_hang},
   {"wait_kill", test_wait_kill},
-  {"stall", test_stall}
+  {"stall", test_stall},
+  {"watch_stdin", test_watch_stdin},
+  {"read_stdin", test_read_stdin}
 };
 
 
@@ -1152,6 +1159,66 @@ static int test_stall(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
 #endif
   wait_for_kill(context->thd);
   return -1;
+}
+
+
+#ifndef _WIN32
+/* When stdin ends, the file exists: see watch_stdin() */
+static void *watch_stdin_thread(void *path)
+{
+  char c;
+  FILE *file;
+  while (read(0, &c, 1) > 0)
+    ;
+  if ((file= fopen((char *) path, "w")))
+    fclose(file);
+  free(path);
+  return NULL;
+}
+#endif
+
+
+/*
+  watch_stdin(path): from now on a thread of the fence process waits for the
+  end of stdin, by which the process is told to shut down, and then makes
+  the file. It is 1.
+*/
+static int test_watch_stdin(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                            MYSQL_PSM_CONTEXT context)
+{
+  char path[512];
+  if (only_fenced("watch_stdin") || param_text(context, 0, path, sizeof(path)))
+    return -1;
+#ifndef _WIN32
+  {
+    pthread_t thread;
+    char *copy= strdup(path);
+    if (!copy || pthread_create(&thread, NULL, watch_stdin_thread, copy))
+    {
+      free(copy);
+      return -1;
+    }
+    pthread_detach(thread);
+  }
+#endif
+  return context->cb->store_integer(context, -1, 1, 0);
+}
+
+
+/* read_stdin(): what a read of stdin returns, once it does */
+static int test_read_stdin(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                           MYSQL_PSM_CONTEXT context)
+{
+  long long got= -1;
+  if (only_fenced("read_stdin"))
+    return -1;
+#ifndef _WIN32
+  {
+    char c;
+    got= read(0, &c, 1);
+  }
+#endif
+  return context->cb->store_integer(context, -1, got, 0);
 }
 
 

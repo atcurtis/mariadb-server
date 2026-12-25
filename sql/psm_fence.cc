@@ -198,7 +198,7 @@ static void stop_leader();
 /*
   Starts the leader, under leader_lock: 0, an errno, or -1 when it didn't
   answer HELLO with the server's protocol version, so it is not a working
-  mariadbfmp of this server. fd 3 is its socket. The server's threads block
+  mariadbfmp of this server. fd 0 is its socket. The server's threads block
   signals, which a child has as they were, so they are given back.
 */
 static int start_leader()
@@ -214,7 +214,7 @@ static int start_leader()
   if (psm_fence_pair(&parent, &child))
     return errno ? errno : EMFILE;
   posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_adddup2(&actions, child, 3);
+  posix_spawn_file_actions_adddup2(&actions, child, 0);
 #if defined(__GLIBC__) && (__GLIBC__ > 2 || __GLIBC_MINOR__ >= 34)
   posix_spawn_file_actions_addclosefrom_np(&actions, 4);
 #endif

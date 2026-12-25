@@ -58,6 +58,10 @@ struct charset_info_st;
   a fence process of their own, outside the server, and whether they must.
   0 is neither: a language that needs the server beyond this interface and
   its services can't be fenced.
+
+  Nothing comes on the stdin of a fence process, but it ends when the process
+  is to shut down, also while a routine runs: a language can have a thread
+  that waits for that.
 */
 #define PSM_FLAGS_FENCE_SUPPORTED 1UL
 #define PSM_FLAGS_FENCE_REQUIRED 2UL

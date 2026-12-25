@@ -1,0 +1,109 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Alias SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Fenced SONAME 'psm_example.so';
+call mtr.add_suppression("psm_deny_not_fenced");
+SELECT @@psm_deny_not_fenced;
+@@psm_deny_not_fenced
+deep_thought,Deep_Session
+SET GLOBAL psm_deny_not_fenced= '';
+ERROR HY000: Variable 'psm_deny_not_fenced' is a read only variable
+# NOT FENCED: a warning at CREATE, an error at the call
+CREATE FUNCTION f_no() RETURNS INT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'in_fence';
+Warnings:
+Warning	1290	The routine can't be called: LANGUAGE Deep_Thought may not run in the server (--psm-deny-not-fenced)
+SHOW CREATE FUNCTION f_no;
+Function	sql_mode	Create Function	character_set_client	collation_connection	Database Collation
+f_no	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION	CREATE DEFINER=`root`@`localhost` FUNCTION `f_no`() RETURNS int(11)
+    LANGUAGE `Deep_Thought`
+    NO SQL
+NOT FENCED EXTERNAL NAME 'in_fence'	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+SELECT f_no();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+# FENCED, and neither: fenced
+CREATE FUNCTION f_yes() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'in_fence';
+CREATE FUNCTION f() RETURNS INT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'in_fence';
+SELECT f_yes(), f();
+f_yes()	f()
+1	1
+# Whether or not psm_fenced has the language
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= '';
+SELECT f();
+f()
+1
+SET GLOBAL psm_fenced= 'Deep_Thought';
+SELECT f();
+f()
+1
+SET GLOBAL psm_fenced= @fenced;
+# The call is refused in an SQL function and in a trigger too
+CREATE FUNCTION f_sql() RETURNS INT RETURN f_no();
+SELECT f_sql();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+CREATE TABLE t1 (a INT);
+CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW SET NEW.a= f_no();
+INSERT INTO t1 VALUES (1);
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+SELECT COUNT(*) FROM t1;
+COUNT(*)
+0
+SELECT f();
+f()
+1
+DROP TABLE t1;
+# Code after AS would be compiled in the server at CREATE: it is not,
+# so an error in it isn't seen
+CREATE FUNCTION f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED AS $$an error$$;
+Warnings:
+Warning	1290	The routine can't be called: LANGUAGE Deep_Thought may not run in the server (--psm-deny-not-fenced)
+SELECT f_code();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+# As it is where it runs fenced
+CREATE FUNCTION f_code2() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought AS $$an error$$;
+ERROR HY000: Deep_Thought: an error in 'an error'
+# A block isn't stored, so it is an error at once
+PREPARE s FROM 'BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$row a$$ END';
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought NOT FENCED AS $$row a$$ END;
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+BEGIN NOT ATOMIC LANGUAGE Deep_Thought AS $$row a$$ END;
+deep_thought
+row a
+# A library says neither, so it is loaded in the fence process
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$x$$;
+CREATE FUNCTION f_log() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'library_log';
+SELECT f_log();
+f_log()
+create test.l1 AS x
+DROP LIBRARY l1;
+# A language which can't be fenced can't run: the list has the language of
+# the plugin Deep_Alias
+CREATE FUNCTION f_alias() RETURNS TEXT NO SQL
+LANGUAGE Deep_Alias EXTERNAL NAME 'alias';
+Warnings:
+Warning	1290	The routine can't be called: LANGUAGE Deep_Alias may not run in the server (--psm-deny-not-fenced)
+SELECT f_alias();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+CREATE FUNCTION f_alias2() RETURNS TEXT NO SQL
+LANGUAGE Deep_Alias FENCED EXTERNAL NAME 'alias';
+ERROR HY000: Incorrect usage of FENCED and a language which can't be fenced
+# A language which must be fenced is as it was
+CREATE FUNCTION f_only() RETURNS TEXT NO SQL
+LANGUAGE Deep_Fenced NOT FENCED EXTERNAL NAME 'answer';
+ERROR HY000: Incorrect usage of NOT FENCED and a language which is only run fenced
+DROP FUNCTION f_no;
+DROP FUNCTION f_yes;
+DROP FUNCTION f;
+DROP FUNCTION f_sql;
+DROP FUNCTION f_code;
+DROP FUNCTION f_log;
+DROP FUNCTION f_alias;
+UNINSTALL PLUGIN Deep_Alias;
+UNINSTALL PLUGIN Deep_Fenced;
+UNINSTALL PLUGIN Deep_Thought;

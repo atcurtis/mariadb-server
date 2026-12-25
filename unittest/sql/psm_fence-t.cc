@@ -18,7 +18,7 @@
 /*
   mariadbfmp, driven as the server drives it: over a socket pair which is
   its fd 3, with the messages of psm_fence_protocol.h. The language is
-  Deep_Thought, from the example plugin.
+  Deep_Thought, from the example plugin. The fmp leader has it on fd 0.
 */
 
 #include <my_global.h>
@@ -63,7 +63,10 @@ struct Fence
   Psm_fence_channel *channel;
 };
 
-static bool start(Fence *f, const char *plugin)
+/* The arguments after the program's name; the socket is its fd, and 3 is free
+   for a leader, which has it on 0 */
+static bool start_program(Fence *f, int fd, const char *arg1,
+                          const char *arg2)
 {
   Vio *parent;
   my_socket child;
@@ -71,9 +74,10 @@ static bool start(Fence *f, const char *plugin)
     return true;
   posix_spawn_file_actions_t actions;
   posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_adddup2(&actions, child, 3);
-  char *argv[]= { (char *) "mariadbfmp", (char *) FMP_PLUGIN_LIBRARY,
-                  (char *) plugin, NULL };
+  posix_spawn_file_actions_adddup2(&actions, child, fd);
+  if (fd != 3)
+    posix_spawn_file_actions_addclose(&actions, 3);
+  char *argv[]= { (char *) "mariadbfmp", (char *) arg1, (char *) arg2, NULL };
   int error= posix_spawn(&f->pid, FMP_PROGRAM, &actions, NULL, argv, environ);
   posix_spawn_file_actions_destroy(&actions);
   close(child);
@@ -82,6 +86,11 @@ static bool start(Fence *f, const char *plugin)
   f->vio= parent;
   f->channel= new Psm_fence_channel(parent);
   return false;
+}
+
+static bool start(Fence *f, const char *plugin)
+{
+  return start_program(f, 3, FMP_PLUGIN_LIBRARY, plugin);
 }
 
 /* The exit status, or -1 if it has not ended within the time */
@@ -363,7 +372,7 @@ static bool has_var(const Reply &reply, const char *option)
 int main(int argc __attribute__((unused)), char **argv)
 {
   MY_INIT(argv[0]);
-  plan(23);
+  plan(25);
   Fence f;
   Reply reply;
 
@@ -504,6 +513,25 @@ int main(int argc __attribute__((unused)), char **argv)
   ok(unknown, "HELLO with an unknown variable fails with a message (got '%s')",
      reply.message.c_str());
   stop(&f);
+
+  /* The leader, with its socket on fd 0 */
+  if (start_program(&f, 0, "--leader", NULL))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  {
+    Psm_fence_writer w;
+    Psm_fence_msg type;
+    uint64 call_id;
+    std::string body;
+    uint32 rc= 1;
+    w.u32(PSM_FENCE_PROTOCOL_VERSION);
+    ok(!f.channel->send(PSM_FENCE_HELLO, 0, w) &&
+       !f.channel->receive(&type, &call_id, &body, 5000) &&
+       type == PSM_FENCE_REPLY && !Psm_fence_reader(body).u32(&rc) && rc == 0,
+       "the leader answers HELLO on its fd 0");
+  }
+  delete f.channel;
+  vio_delete(f.vio);
+  ok(wait_end(&f, 3000) == 0, "the leader exits 0 when its fd 0 closes");
 
   my_end(0);
   return exit_status();

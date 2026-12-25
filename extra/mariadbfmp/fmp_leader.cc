@@ -18,7 +18,7 @@
 /*
   mariadbfmp --leader: the fmp leader
 
-  The server starts it once, with a socket on fd 3, and asks it for fence
+  The server starts it once, with a socket on fd 0, and asks it for fence
   processes (SPAWN, END and STATUS in psm_fence_protocol.h). The leader
   forks each one, passes the server its end of the new process's socket,
   and waits for its children: one the server has let go (END) is killed if
@@ -27,7 +27,9 @@
 
   The leader stays single threaded, and loads no plugin: a fork copies one
   thread, and a language's init may start threads (Java's JVM). A child
-  loads its plugin after the fork, as a fence process does. When the
+  loads its plugin after the fork, as a fence process does. A child's stdin
+  is a pipe whose other end the leader holds, and on which nothing is
+  written: it ends when the child is to shut down. When the
   server's socket closes, the children have 2 seconds to end; then those
   left are killed, and the leader ends.
 */
@@ -61,6 +63,15 @@ struct Fmp_child
   bool killed= false;
   int status= 0;
   ulonglong deadline= 0;        // my_interval_timer(), when ending
+  int stdin_end= -1;            // the writing end of its stdin
+
+  /* Tells it to shut down */
+  void close_stdin()
+  {
+    if (stdin_end >= 0)
+      close(stdin_end);
+    stdin_end= -1;
+  }
 };
 
 static std::map<pid_t, Fmp_child> children;
@@ -115,6 +126,7 @@ static void reap()
     auto it= children.find(pid);
     if (it == children.end())
       continue;
+    it->second.close_stdin();
     if (it->second.ending)
       children.erase(it);
     else
@@ -141,7 +153,8 @@ static void reap()
 
 
 /*
-  A new fence process: a socket pair, and a fork whose fd 3 is its end.
+  A new fence process: a socket pair, and a fork whose fd 3 is its end;
+  and a pipe, whose reading end is its fd 0.
   The reply, then the server's end, apart from the message.
 */
 static void spawn(Psm_fence_channel *control, my_socket control_socket,
@@ -150,11 +163,16 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
   const char *library, *plugin;
   size_t library_length, plugin_length;
   Psm_fence_writer w;
-  int fd[2];
+  int fd[2], in[2]= { -1, -1 };
   if (r->bytes(&library, &library_length) ||
       r->bytes(&plugin, &plugin_length) ||
-      psm_fence_socketpair(fd))
+      pipe(in) || psm_fence_socketpair(fd))
   {
+    if (in[0] >= 0)
+    {
+      close(in[0]);
+      close(in[1]);
+    }
     w.u32(1);
     control->send(PSM_FENCE_REPLY, id, w);
     return;
@@ -168,10 +186,15 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
     /* Not to be taken for the leader, from the start */
     fmp_set_title("(fmp)", plugin_name.c_str());
     /* fd 3, the leader's socket, becomes the process's own */
-    if (dup2(fd[1], 3) < 0)
+    if (dup2(fd[1], 3) < 0 || dup2(in[0], 0) < 0)
       _exit(1);
     close(fd[0]);
     close(fd[1]);
+    close(in[0]);
+    close(in[1]);
+    /* While this one had it, the stdin of another would never end */
+    for (auto &c : children)
+      c.second.close_stdin();
     /*
       It ends with the leader, as the leader ends with the server. Where
       there is no such call, as on macOS, it ends when the server's end of
@@ -188,14 +211,17 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
     exit(fmp_run(library_name.c_str(), plugin_name.c_str()));
   }
   close(fd[1]);
+  close(in[0]);
   if (pid < 0)
   {
     close(fd[0]);
+    close(in[1]);
     w.u32(1);
     control->send(PSM_FENCE_REPLY, id, w);
     return;
   }
   children[pid].plugin= plugin_name;
+  children[pid].stdin_end= in[1];
   w.u32(0);
   w.u64((uint64) pid);
   if (!control->send(PSM_FENCE_REPLY, id, w))
@@ -219,6 +245,7 @@ static void end(Psm_fence_channel *control, uint64 id, Psm_fence_reader *r)
         children.erase(it);
       else
       {
+        it->second.close_stdin();
         it->second.ending= true;
         it->second.deadline= my_interval_timer() + timeout * 1000000000ULL;
       }
@@ -311,6 +338,7 @@ int fmp_leader()
   ulonglong deadline= my_interval_timer() + 2000000000ULL;
   for (auto &c : children)
   {
+    c.second.close_stdin();
     if (!c.second.ending || c.second.deadline > deadline)
       c.second.deadline= deadline;
     c.second.ending= true;

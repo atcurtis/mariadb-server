@@ -6363,6 +6363,8 @@ int mysqld_main(int argc, char **argv)
     unireg_abort(1);
   /* The fmp leader, whose warnings go to the error log, now open */
   psm_fence_start();
+  if (!opt_bootstrap)
+    psm_deny_not_fenced_check();
 
   init_ssl();
   network_init();

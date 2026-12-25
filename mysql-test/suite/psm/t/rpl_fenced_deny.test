@@ -1,0 +1,36 @@
+# A replica with psm_deny_not_fenced, which its primary doesn't have, goes on
+# after CREATE of a routine which says NOT FENCED; only its call is refused
+--source include/have_psm_fence.inc
+--source include/have_binlog_format_mixed.inc
+if (!$PSM_EXAMPLE_SO)
+{
+  --skip Needs the psm_example plugin
+}
+--source include/master-slave.inc
+
+connection slave;
+call mtr.add_suppression("psm_deny_not_fenced");
+--replace_result .dll .so
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+connection master;
+--replace_result .dll .so
+eval INSTALL PLUGIN Deep_Thought SONAME '$PSM_EXAMPLE_SO';
+
+CREATE FUNCTION f() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'in_fence';
+SELECT f();
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (42);
+--sync_slave_with_master
+SELECT * FROM t1;
+--error ER_OPTION_PREVENTS_STATEMENT
+SELECT f();
+
+connection master;
+DROP TABLE t1;
+DROP FUNCTION f;
+--sync_slave_with_master
+UNINSTALL PLUGIN Deep_Thought;
+connection master;
+UNINSTALL PLUGIN Deep_Thought;
+--source include/rpl_end.inc

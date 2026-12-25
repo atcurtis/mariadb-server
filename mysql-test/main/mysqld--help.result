@@ -1215,6 +1215,11 @@ The following specify which files/extra groups are read (specified before remain
  The directory in which each language plugin keeps a
  directory of its own for what it makes of its libraries;
  by default #psm_cache in the data directory
+ --psm-deny-not-fenced=name 
+ The languages of external routines which may not run in
+ the server: their names, or those of their plugins,
+ separated by commas. Their routines run fenced, or not at
+ all: the call of one which says NOT FENCED is an error
  --psm-fence         Fenced routines can run. The server starts the fmp
  leader, psm_fence_program, at its start; if it can't, or
  the leader doesn't answer, fenced routines are not
@@ -2097,6 +2102,7 @@ profiling-history-size 15
 progress-report-time 5
 protocol-version 10
 proxy-protocol-networks 
+psm-deny-not-fenced 
 psm-fence FALSE
 psm-fence-kill-timeout 5
 psm-fence-max-processes 151

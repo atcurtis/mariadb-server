@@ -1,0 +1,28 @@
+include/master-slave.inc
+[connection master]
+connection slave;
+call mtr.add_suppression("psm_deny_not_fenced");
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+connection master;
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION f() RETURNS INT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'in_fence';
+SELECT f();
+f()
+0
+CREATE TABLE t1 (a INT);
+INSERT INTO t1 VALUES (42);
+connection slave;
+SELECT * FROM t1;
+a
+42
+SELECT f();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+connection master;
+DROP TABLE t1;
+DROP FUNCTION f;
+connection slave;
+UNINSTALL PLUGIN Deep_Thought;
+connection master;
+UNINSTALL PLUGIN Deep_Thought;
+include/rpl_end.inc

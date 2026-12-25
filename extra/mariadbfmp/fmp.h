@@ -17,8 +17,9 @@
 
 /*
   mariadbfmp: a fence process, which runs the fenced routines of one
-  language for the server. The server starts it with a socket on fd 3, and
-  the protocol of sql/psm_fence_protocol.h on it.
+  language for the server, on a socket on fd 3 which the fmp leader gives it;
+  the server starts the leader with one on fd 0. Their protocol is that of
+  sql/psm_fence_protocol.h.
 
   fmp_main.cc     the start, the reader thread and the requests
   fmp_plugin.cc   the plugin: its library, services, variables and init, as
