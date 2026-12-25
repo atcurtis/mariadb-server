@@ -38,10 +38,8 @@
 #include <string.h>
 #include <unistd.h>
 
-/* A database or library name as encode() makes it, and the two as a key */
+/* A database or library name as encode() makes it */
 #define ENCODED_LENGTH (NAME_CHAR_LEN * 2 * 5 + 1)
-#define KEY_LENGTH (2 * ENCODED_LENGTH)
-#define PATH_LENGTH (2 * FN_REFLEN)
 
 
 /*
@@ -79,15 +77,13 @@ static int encode(const char *name, size_t length, char *to, size_t size)
 }
 
 
-/* The library's file in the cache; non-zero with an error if too long */
-static int path_of(const char *db, size_t db_length, const char *name,
-                   size_t name_length, char *path)
+int wasm_library_path(const struct st_mysql_psm_using *library, char *path)
 {
-  char edb[ENCODED_LENGTH], ename[ENCODED_LENGTH];
-  if (encode(db, db_length, edb, sizeof(edb)) < 0 ||
-      encode(name, name_length, ename, sizeof(ename)) < 0 ||
-      snprintf(path, PATH_LENGTH, "%s/wasm/%s.%s", psm_cache_dir(), edb,
-               ename) >= PATH_LENGTH)
+  char db[ENCODED_LENGTH], name[ENCODED_LENGTH];
+  if (encode(library->db, library->db_length, db, sizeof(db)) < 0 ||
+      encode(library->name, library->name_length, name, sizeof(name)) < 0 ||
+      snprintf(path, WASM_PATH_LENGTH, "%s/wasm/%s.%s", psm_cache_dir(), db,
+               name) >= WASM_PATH_LENGTH)
     return wasm_report("the name of the library is too long");
   return 0;
 }
@@ -186,7 +182,7 @@ static wasmtime_component_t *
 compile_library(const struct st_mysql_psm_library *library)
 {
   wasmtime_component_t *component;
-  char path[PATH_LENGTH], *bytes;
+  char path[WASM_PATH_LENGTH], *bytes;
   size_t length;
 
   if (!library->external)
@@ -218,7 +214,7 @@ compile_library(const struct st_mysql_psm_library *library)
 /* Non-zero with errno set, and then the file at path is as it was */
 static int write_cache(const char *path, const wasm_byte_vec_t *bytes)
 {
-  char dir[PATH_LENGTH], tmp[PATH_LENGTH + 32];
+  char dir[WASM_PATH_LENGTH], tmp[WASM_PATH_LENGTH + 32];
   int fd, saved;
   size_t pos= 0;
 
@@ -255,13 +251,18 @@ int wasm_load_library(MYSQL_THD thd __attribute__((unused)),
                       enum enum_psm_library_op op,
                       const struct st_mysql_psm_library *library)
 {
-  char path[PATH_LENGTH];
+  char path[WASM_PATH_LENGTH];
+  struct st_mysql_psm_using name;
   wasmtime_component_t *component;
   wasm_byte_vec_t bytes;
   int failed;
 
-  if (path_of(library->db, library->db_length, library->name,
-              library->name_length, path))
+  memset(&name, 0, sizeof(name));
+  name.db= library->db;
+  name.db_length= library->db_length;
+  name.name= library->name;
+  name.name_length= library->name_length;
+  if (wasm_library_path(&name, path))
     return 1;
   if (op == PSM_LIBRARY_DROP)
   {
@@ -280,4 +281,58 @@ int wasm_load_library(MYSQL_THD thd __attribute__((unused)),
                         psm_cache_dir(), strerror(errno));
   wasm_byte_vec_delete(&bytes);
   return failed;
+}
+
+
+wasmtime_component_t *wasm_library_open(MYSQL_THD thd,
+                                        const struct st_mysql_psm_using *library,
+                                        const char *path, struct stat *file)
+{
+  int again;
+  for (again= 0;; again= 1)
+  {
+    wasmtime_component_t *component;
+    struct st_mysql_psm_library source;
+    /*
+      The file's own state comes first: if another session replaces the file
+      before it is opened, the next look finds a difference
+    */
+    if (stat(path, file))
+    {
+      if (again)
+      {
+        wasm_report("can not read the library's file in %s: %s",
+                    psm_cache_dir(), strerror(errno));
+        return NULL;
+      }
+    }
+    else
+    {
+      wasmtime_error_t *error=
+        wasmtime_component_deserialize_file(wasm_engine, path, &component);
+      if (!error)
+        return component;
+      if (again)
+      {
+        wasm_failed(error, "the library's compiled file");
+        return NULL;
+      }
+      /* Damaged, or of another Wasmtime */
+      wasmtime_error_delete(error);
+    }
+    switch (psm_library(thd, library->db, library->db_length, library->name,
+                        library->name_length, &source)) {
+    case 0:
+      break;
+    case 1:
+      wasm_report("library %.*s.%.*s does not exist",
+                  (int) library->db_length, library->db,
+                  (int) library->name_length, library->name);
+      return NULL;
+    default:
+      return NULL;              /* the server has the error */
+    }
+    if (wasm_load_library(thd, PSM_LIBRARY_CREATE, &source))
+      return NULL;
+  }
 }

@@ -71,7 +71,8 @@ IF(NOT HAVE_WASMTIME_48)
   PSM_WASM_SKIP("Wasmtime is older than 48, or lacks its compiler, components, WASI or the text format")
 ENDIF()
 
-MYSQL_ADD_PLUGIN(psm_wasm wasm_udf.c wasm_library.c
+MYSQL_ADD_PLUGIN(psm_wasm wasm_udf.c wasm_library.c wasm_bind.c
+    wasm_values.c
   LINK_LIBRARIES ${WASMTIME_LIBRARY} m ${CMAKE_DL_LIBS}
   MODULE_ONLY MODULE_OUTPUT_NAME "psm_wasm" COMPONENT wasm-psm)
 

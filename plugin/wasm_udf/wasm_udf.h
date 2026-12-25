@@ -42,6 +42,19 @@ int wasm_failed(wasmtime_error_t *error, const char *what);
 
 /* wasm_library.c */
 
+/* <psm_cache_dir>/wasm/<db>.<name>, the names encoded, fits in this */
+#define WASM_PATH_LENGTH (2 * FN_REFLEN)
+/* The library's file in the cache; non-zero with an error if too long */
+int wasm_library_path(const struct st_mysql_psm_using *library, char *path);
+/*
+  The compiled component in the file at path, which is made again if it is
+  missing or no file of this Wasmtime; file is set to what fstat() would say
+  of it, or of one older. NULL after an error.
+*/
+wasmtime_component_t *wasm_library_open(MYSQL_THD thd,
+                                        const struct st_mysql_psm_using *library,
+                                        const char *path, struct stat *file);
+
 /* load_library() of the descriptor */
 int wasm_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
                       const struct st_mysql_psm_library *library);
@@ -52,5 +65,59 @@ int wasm_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
 wasmtime_component_t *wasm_compile_binary(const uint8_t *bytes,
                                           size_t length);
 wasmtime_component_t *wasm_compile_text(const char *text, size_t length);
+
+/* wasm_bind.c */
+
+/* What a value is in SQL, by its type's name */
+enum wasm_sql
+{
+  WASM_SQL_INTEGER, WASM_SQL_REAL, WASM_SQL_TEXT, WASM_SQL_BYTES,
+  WASM_SQL_ANY                  /* a table's column: only the server knows */
+};
+
+/* A parameter, a result or a table's column, on both sides */
+struct wasm_slot
+{
+  int idx;                      /* in the context, -1 for the result */
+  enum wasm_sql sql;
+  my_bool is_unsigned, is_tinyint;
+  uint8_t kind;                 /* WASMTIME_COMPONENT_xxx, inside an option */
+  my_bool option;
+  char *name;                   /* for messages, and a column's title */
+};
+
+/* How a routine's declaration and the function of the component meet */
+struct wasm_signature
+{
+  struct wasm_slot *args, *results;
+  int arg_count, result_count;
+  my_bool returns;              /* the function has a result at all */
+  my_bool fallible;             /* result<..., string> around it */
+  my_bool tuple;                /* the results are in a tuple */
+  my_bool table;                /* list<record>, results are its fields */
+};
+
+/*
+  The type of an exported function, for the caller to delete; NULL if there
+  is none, with other set if the export is something else
+*/
+wasmtime_component_func_type_t *
+wasm_export(const wasmtime_component_type_t *type, const char *name,
+            size_t name_length, int *other);
+/* Non-zero after an error, which names the export and what doesn't fit */
+int wasm_bind(const wasmtime_component_func_type_t *type, const char *name,
+              const struct st_mysql_psm_param *params, int param_count,
+              struct wasm_signature *to);
+void wasm_signature_free(struct wasm_signature *signature);
+
+/* wasm_values.c: non-zero after an error */
+
+/* args has room for arg_count, zeroed; the caller deletes them, always */
+int wasm_to_args(MYSQL_PSM_CONTEXT context,
+                 const struct wasm_signature *signature,
+                 wasmtime_component_val_t *args);
+int wasm_from_result(MYSQL_PSM_CONTEXT context,
+                     const struct wasm_signature *signature,
+                     const wasmtime_component_val_t *result);
 
 #endif
