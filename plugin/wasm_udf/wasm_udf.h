@@ -112,6 +112,12 @@ void wasm_signature_free(struct wasm_signature *signature);
 
 /* wasm_values.c: non-zero after an error */
 
+/*
+  The most bytes of one binary value, each way: a list<u8> takes 32 bytes
+  for each in Wasmtime's C API, and one of 4 MB is refused as a result
+*/
+#define WASM_MAX_BYTES (3 * 1024 * 1024)
+
 /* args has room for arg_count, zeroed; the caller deletes them, always */
 int wasm_to_args(MYSQL_PSM_CONTEXT context,
                  const struct wasm_signature *signature,

@@ -1,0 +1,3 @@
+$PSMWASM_PLUGIN_OPT
+--loose-plugin-load=Wasm=$PSMWASM_PLUGIN
+--max-allowed-packet=32M

@@ -22,7 +22,10 @@
 #include "wasm_udf.h"
 #include <mysqld_error.h>
 #include <my_sys.h>
+#include <m_ctype.h>
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 
 static int out_of_range(const struct wasm_slot *slot)
@@ -93,13 +96,143 @@ static int real_to_val(const struct wasm_slot *slot, double value,
 }
 
 
+/*
+  Whether a text is UTF-8 as Rust takes it: no surrogates, no longer form
+  than needed, nothing over U+10FFFF. Wasmtime ends the process on any other,
+  and a utf8mb3 column can hold a surrogate.
+*/
+static my_bool valid_utf8(const char *text, size_t length)
+{
+  const uchar *s= (const uchar *) text, *end= s + length;
+  while (s < end)
+  {
+    uint32 c= *s++;
+    int more, i;
+    static const uint32 least[]= { 0, 0x80, 0x800, 0x10000 };
+    if (c < 0x80)
+      continue;
+    if (c >= 0xc0 && c < 0xe0)
+      more= 1;
+    else if (c >= 0xe0 && c < 0xf0)
+      more= 2;
+    else if (c >= 0xf0 && c < 0xf8)
+      more= 3;
+    else
+      return 0;
+    if (end - s < more)
+      return 0;
+    c&= 0x3f >> more;
+    for (i= 0; i < more; i++, s++)
+    {
+      if ((*s & 0xc0) != 0x80)
+        return 0;
+      c= (c << 6) | (*s & 0x3f);
+    }
+    if (c < least[more] || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff))
+      return 0;
+  }
+  return 1;
+}
+
+
+/* Text in another character set; what is no character becomes ? */
+static int convert(const char *text, size_t length,
+                   const struct charset_info_st *cs, wasm_name_t *to)
+{
+  const uchar *pos= (const uchar *) text, *end= pos + length;
+  char *utf8, *at;
+
+  if (!(utf8= at= malloc(length / cs->mbminlen * 4 + 4)))
+    return wasm_report("out of memory");
+  while (pos < end)
+  {
+    my_wc_t wc;
+    int res= my_ci_mb_wc(cs, &wc, pos, end);
+    if (res > 0)
+      pos+= res;
+    else
+      pos+= res < 0 && res > MY_CS_TOOSMALL ? -res : (int) cs->mbminlen;
+    if (res <= 0 || wc > 0x10ffff || (wc >= 0xd800 && wc <= 0xdfff))
+      wc= '?';
+    if (wc < 0x80)
+      *at++= (char) wc;
+    else if (wc < 0x800)
+    {
+      *at++= (char) (0xC0 | (wc >> 6));
+      *at++= (char) (0x80 | (wc & 0x3F));
+    }
+    else if (wc < 0x10000)
+    {
+      *at++= (char) (0xE0 | (wc >> 12));
+      *at++= (char) (0x80 | ((wc >> 6) & 0x3F));
+      *at++= (char) (0x80 | (wc & 0x3F));
+    }
+    else
+    {
+      *at++= (char) (0xF0 | (wc >> 18));
+      *at++= (char) (0x80 | ((wc >> 12) & 0x3F));
+      *at++= (char) (0x80 | ((wc >> 6) & 0x3F));
+      *at++= (char) (0x80 | (wc & 0x3F));
+    }
+  }
+  wasm_name_new(to, (size_t) (at - utf8), utf8);
+  free(utf8);
+  return 0;
+}
+
+
+static int string_to_val(MYSQL_PSM_CONTEXT context,
+                         const struct wasm_slot *slot,
+                         wasmtime_component_val_t *to)
+{
+  const struct charset_info_st *cs= NULL;
+  size_t length= 0, i;
+  const char *text= context->cb->val_string(context, slot->idx, &length, &cs);
+
+  if (!text)
+    return 1;
+  if (slot->sql == WASM_SQL_BYTES)
+  {
+    if (length > WASM_MAX_BYTES)
+      return wasm_report("parameter %s has %zu bytes, and a binary value can "
+                         "have %d at most", slot->name, length,
+                         WASM_MAX_BYTES);
+    wasmtime_component_vallist_new_uninit(&to->of.list, length);
+    for (i= 0; i < length; i++)
+    {
+      to->of.list.data[i].kind= WASMTIME_COMPONENT_U8;
+      to->of.list.data[i].of.u8= (uint8_t) text[i];
+    }
+  }
+  else
+  {
+    if (cs && strncmp(cs->cs_name.str, "utf8", 4) && cs != context->binary)
+    {
+      if (convert(text, length, cs, &to->of.string))
+        return 1;
+    }
+    else if (valid_utf8(text, length))
+      wasm_name_new(&to->of.string, length, text);
+    else
+      return wasm_report("parameter %s is not valid UTF-8", slot->name);
+  }
+  to->kind= slot->kind;
+  return 0;
+}
+
+
 static int to_val(MYSQL_PSM_CONTEXT context, const struct wasm_slot *slot,
                   wasmtime_component_val_t *to)
 {
-  if (slot->sql == WASM_SQL_INTEGER)
+  switch (slot->sql) {
+  case WASM_SQL_INTEGER:
     return integer_to_val(slot, context->cb->val_integer(context, slot->idx),
                           to);
-  return real_to_val(slot, context->cb->val_double(context, slot->idx), to);
+  case WASM_SQL_REAL:
+    return real_to_val(slot, context->cb->val_double(context, slot->idx), to);
+  default:
+    return string_to_val(context, slot, to);
+  }
 }
 
 
@@ -133,6 +266,27 @@ int wasm_to_args(MYSQL_PSM_CONTEXT context,
       return 1;
   }
   return 0;
+}
+
+
+static int store_bytes(MYSQL_PSM_CONTEXT context, int idx,
+                       const wasmtime_component_vallist_t *list)
+{
+  char *bytes;
+  size_t i;
+  int failed;
+
+  if (list->size > WASM_MAX_BYTES)
+    return wasm_report("a result has %zu bytes, and a binary value can have "
+                       "%d at most", list->size, WASM_MAX_BYTES);
+  if (!(bytes= malloc(list->size + 1)))
+    return wasm_report("out of memory");
+  for (i= 0; i < list->size; i++)
+    bytes[i]= (char) list->data[i].of.u8;
+  failed= context->cb->store_string(context, idx, bytes, list->size,
+                                    context->binary);
+  free(bytes);
+  return failed;
 }
 
 
@@ -175,6 +329,11 @@ static int store_val(MYSQL_PSM_CONTEXT context, const struct wasm_slot *slot,
     if (!isfinite(real))
       return wasm_report("a result is infinite or not a number");
     return cb->store_double(context, idx, real, -1);
+  case WASMTIME_COMPONENT_STRING:
+    return cb->store_string(context, idx, value->of.string.data,
+                            value->of.string.size, NULL);
+  case WASMTIME_COMPONENT_LIST:
+    return store_bytes(context, idx, &value->of.list);
   }
   return wasm_report("a result of a type which is none of SQL");
 }

@@ -39,7 +39,8 @@ static const struct { uint8_t type, kind; const char *name; } kinds[]=
   { WASMTIME_COMPONENT_VALTYPE_U32, WASMTIME_COMPONENT_U32, "u32" },
   { WASMTIME_COMPONENT_VALTYPE_U64, WASMTIME_COMPONENT_U64, "u64" },
   { WASMTIME_COMPONENT_VALTYPE_F32, WASMTIME_COMPONENT_F32, "f32" },
-  { WASMTIME_COMPONENT_VALTYPE_F64, WASMTIME_COMPONENT_F64, "f64" }
+  { WASMTIME_COMPONENT_VALTYPE_F64, WASMTIME_COMPONENT_F64, "f64" },
+  { WASMTIME_COMPONENT_VALTYPE_STRING, WASMTIME_COMPONENT_STRING, "string" }
 };
 
 
@@ -49,7 +50,7 @@ static const char *kind_name(uint8_t kind)
   for (i= 0; i < array_elements(kinds); i++)
     if (kinds[i].kind == kind)
       return kinds[i].name;
-  return "?";
+  return "list<u8>";
 }
 
 
@@ -70,6 +71,16 @@ static int slot_kind(const wasmtime_component_valtype_t *type,
     failed= slot_kind(&inner, slot);
     wasmtime_component_valtype_delete(&inner);
     return failed;
+  }
+  if (type->kind == WASMTIME_COMPONENT_VALTYPE_LIST)
+  {
+    wasmtime_component_valtype_t inner;
+    uint8_t kind;
+    wasmtime_component_list_type_element(type->of.list, &inner);
+    kind= inner.kind;
+    wasmtime_component_valtype_delete(&inner);
+    slot->kind= WASMTIME_COMPONENT_LIST;
+    return kind != WASMTIME_COMPONENT_VALTYPE_U8;
   }
   for (i= 0; i < array_elements(kinds); i++)
     if (kinds[i].type == type->kind)
@@ -107,6 +118,10 @@ static void slot_sql(const struct st_mysql_psm_param *param,
   { "tinyint", "smallint", "mediumint", "int", "integer", "bigint", "year",
     "bit", NULL };
   static const char *const reals[]= { "float", "double", "real", NULL };
+  static const char *const bytes[]=
+  { "binary", "varbinary", "tinyblob", "blob", "mediumblob", "longblob",
+    "vector", "geometry", "point", "linestring", "polygon", "multipoint",
+    "multilinestring", "multipolygon", "geometrycollection", NULL };
   const char *type= param->type;
   size_t length= param->type_length, i;
 
@@ -114,6 +129,8 @@ static void slot_sql(const struct st_mysql_psm_param *param,
     slot->sql= WASM_SQL_INTEGER;
   else if (is_any(type, length, reals))
     slot->sql= WASM_SQL_REAL;
+  else if (is_any(type, length, bytes))
+    slot->sql= WASM_SQL_BYTES;
   else
     slot->sql= WASM_SQL_TEXT;
   slot->is_tinyint= is_word(type, length, "tinyint");
@@ -133,6 +150,10 @@ static my_bool slot_fits(const struct wasm_slot *slot)
   case WASMTIME_COMPONENT_F32:
   case WASMTIME_COMPONENT_F64:
     return slot->sql == WASM_SQL_REAL;
+  case WASMTIME_COMPONENT_STRING:
+    return slot->sql == WASM_SQL_TEXT;
+  case WASMTIME_COMPONENT_LIST:
+    return slot->sql == WASM_SQL_BYTES;
   default:
     return slot->sql == WASM_SQL_INTEGER;
   }
