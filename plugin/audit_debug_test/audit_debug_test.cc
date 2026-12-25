@@ -140,9 +140,15 @@ static void print_routine(const struct mariadb_event_debug *event)
 static void print_condition(const struct mariadb_event_debug *event)
 {
   static const char *levels[]= { "note", "warning", "error" };
-  fprintf(trace_file, " line=%u depth=%u %s %u %s %.*s\n",
+  fprintf(trace_file, " line=%u depth=%u %s %u %s ",
           event->line, event->depth, levels[event->level], event->error_code,
-          event->sqlstate, (int) event->message.length, event->message.str);
+          event->sqlstate);
+  /* It can have what the routine keeps from the user */
+  if (event->routine_type && !event->source_visible)
+    fprintf(trace_file, "(not visible)\n");
+  else
+    fprintf(trace_file, "%.*s\n", (int) event->message.length,
+            event->message.str);
 }
 
 

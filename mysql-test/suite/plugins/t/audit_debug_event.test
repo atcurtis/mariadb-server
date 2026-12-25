@@ -1,0 +1,50 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # A scheduled event: its definer is the user of the session
+--echo #
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+CREATE USER u1@localhost;
+GRANT EVENT, INSERT ON test.* TO u1@localhost;
+--delimiter //
+CREATE PROCEDURE p1(x INT)
+  INSERT INTO t1 VALUES (x)//
+--delimiter ;
+GRANT EXECUTE ON PROCEDURE test.p1 TO u1@localhost;
+SET GLOBAL audit_debug_test_trace= ON;
+SET GLOBAL audit_debug_test_variables= ON;
+SET GLOBAL event_scheduler= ON;
+--echo # u1 may see the event, but not the source of the procedure
+connect (con1,localhost,u1,,test);
+SET audit_debug_test_trace= OFF;
+--delimiter //
+CREATE EVENT ev1 ON SCHEDULE AT CURRENT_TIMESTAMP DO
+BEGIN
+  DECLARE v INT DEFAULT 10;
+  CALL p1(v);
+END//
+--delimiter ;
+connection default;
+disconnect con1;
+let $wait_condition= SELECT COUNT(*) = 1 FROM t1;
+--source include/wait_condition.inc
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.events
+  WHERE event_name = 'ev1';
+--source include/wait_condition.inc
+SET GLOBAL event_scheduler= OFF;
+SET GLOBAL audit_debug_test_trace= OFF;
+SET GLOBAL audit_debug_test_variables= OFF;
+let $datadir= `SELECT @@datadir`;
+--echo # events:
+--exec sed -n '/^ENTER/,/^LEAVE PROCEDURE test.ev1/p' $datadir/audit_debug_test.log
+DROP PROCEDURE p1;
+DROP TABLE t1;
+DROP USER u1@localhost;
+# It is busy as long as a connection is still ending
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

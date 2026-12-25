@@ -499,6 +499,8 @@ static mariadb_event_debug *debug_begin(THD *thd, uint subclass)
                                                     "SQL"_LEX_CSTRING;
     event->line= frame->line;
     event->depth= frame->depth;
+    event->own_rights= frame->own_rights;
+    event->source_visible= frame->source_visible > 0;
   }
   return event;
 }
@@ -506,8 +508,11 @@ static mariadb_event_debug *debug_begin(THD *thd, uint subclass)
 
 /** The session is where it can wait: between two instructions */
 
-static void debug_set_may_block(mariadb_event_debug *event)
+static void debug_set_may_block(THD *thd, mariadb_event_debug *event)
 {
+  /* Now, as this takes locks: RAISE can only have what is known */
+  if (thd->debug_frame)
+    event->source_visible= sp_debug_source_visible(thd, thd->debug_frame);
   event->may_block= 1;
   event->services= &sp_debug_services;
 }
@@ -548,7 +553,7 @@ void mysql_audit_debug(THD *thd, uint subclass)
 {
   if (mariadb_event_debug *event= debug_begin(thd, subclass))
   {
-    debug_set_may_block(event);
+    debug_set_may_block(thd, event);
     debug_end(thd);
   }
 }
@@ -575,7 +580,7 @@ void mysql_audit_debug_condition(THD *thd, const sp_instr *instr)
   if (mariadb_event_debug *event= debug_begin(thd,
                                               MARIADB_AUDIT_DEBUG_CONDITION))
   {
-    debug_set_may_block(event);
+    debug_set_may_block(thd, event);
     event->handled= handled;
     if (thd->is_error())
       debug_set_condition(event, da->sql_errno(), da->get_sqlstate(),

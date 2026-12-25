@@ -194,6 +194,14 @@ struct mysql_event_table
   as well, so whatever decides if a session is of interest has to be known to
   the plugin already.
 
+  The names in an event, and the text of its message, are those of a routine
+  whose source the user of the session may not see, too. See source_visible: a
+  message can have data in it, and the routine may have kept it from the user.
+  In a scheduled event, that user is its definer.
+
+  Sessions hold the plugin, also between two commands. So UNINSTALL PLUGIN does
+  not end a wait, and deinit() is called when the last of them has let go.
+
   The event is only valid during the call. A session has one event at a time:
   what a plugin does during an event raises no other.
 */
@@ -319,6 +327,9 @@ struct mariadb_event_debug
   MYSQL_CONST_LEX_STRING language;        /* "SQL", or its LANGUAGE */
   unsigned int line;
   unsigned int depth;                     /* 0 if no routine called it */
+  /* As in mariadb_audit_debug_frame, and 0 when it is not known yet */
+  int source_visible;
+  int own_rights;
   /* CONDITION, RAISE */
   unsigned int error_code;
   const char *sqlstate;

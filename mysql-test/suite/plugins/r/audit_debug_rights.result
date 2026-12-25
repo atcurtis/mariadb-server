@@ -17,6 +17,11 @@ CALL inv(a);
 EXECUTE IMMEDIATE 'BEGIN NOT ATOMIC DECLARE s INT DEFAULT 5; SET s= 6; END';
 SELECT a;
 END//
+CREATE PROCEDURE sec() SQL SECURITY DEFINER
+BEGIN
+DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' BEGIN END;
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT= 'only for the definer';
+END//
 CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW
 BEGIN
 DECLARE q INT DEFAULT 1;
@@ -84,6 +89,18 @@ VARIABLE TRIGGER test.t1_bi line=3 depth=0 local q
 STATEMENT TRIGGER test.t1_bi line=4 depth=0
   frame 0 TRIGGER t1_bi line=4 visible=0 own=0
 LEAVE TRIGGER test.t1_bi depth=0
+# end
+# An event says that the user may not see the source, nor the message
+# CALL sec()
+# events:
+ENTER PROCEDURE test.sec depth=0
+  lines:
+  frame 0 PROCEDURE sec line=0 visible=0 own=0
+STATEMENT PROCEDURE test.sec line=4 depth=0
+  frame 0 PROCEDURE sec line=4 visible=0 own=0
+RAISE PROCEDURE test.sec line=4 depth=0 error 1644 45000 (not visible)
+CONDITION PROCEDURE test.sec handled=1 line=4 depth=0 error 1644 45000 (not visible)
+LEAVE PROCEDURE test.sec depth=0
 # end
 connection default;
 GRANT SHOW CREATE ROUTINE ON test.* TO foo@localhost//
@@ -164,6 +181,17 @@ STATEMENT TRIGGER test.t1_bi line=4 depth=0
   frame 0 TRIGGER t1_bi line=4 visible=1 own=0
     q int(11) '1'
 LEAVE TRIGGER test.t1_bi depth=0
+# end
+# CALL sec()
+# events:
+ENTER PROCEDURE test.sec depth=0
+  lines: 4
+  frame 0 PROCEDURE sec line=0 visible=1 own=0
+STATEMENT PROCEDURE test.sec line=4 depth=0
+  frame 0 PROCEDURE sec line=4 visible=1 own=0
+RAISE PROCEDURE test.sec line=4 depth=0 error 1644 45000 only for the definer
+CONDITION PROCEDURE test.sec handled=1 line=4 depth=0 error 1644 45000 only for the definer
+LEAVE PROCEDURE test.sec depth=0
 # end
 # An INVOKER one can be changed, unless a DEFINER one calls it
 SET audit_debug_test_set= '3:0:b=100'//
@@ -274,5 +302,6 @@ DROP USER foo@localhost;
 DROP DATABASE other;
 DROP PROCEDURE inv;
 DROP PROCEDURE def;
+DROP PROCEDURE sec;
 DROP TABLE t1;
 UNINSTALL SONAME 'audit_debug_test';

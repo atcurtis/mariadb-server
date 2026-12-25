@@ -839,6 +839,8 @@ struct mariadb_event_debug
   MYSQL_CONST_LEX_STRING language;
   unsigned int line;
   unsigned int depth;
+  int source_visible;
+  int own_rights;
   unsigned int error_code;
   const char *sqlstate;
   int handled;

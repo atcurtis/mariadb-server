@@ -143,7 +143,9 @@ struct Sp_debug_frame
   const sp_instr *instr;    ///< the current one, NULL before the first
   uint line;                ///< where the current statement starts, or 0
   uint depth;               ///< how many routines are being executed below it
-  bool own_rights;          ///< it and its callers run as the session's user
+  Security_context *user_ctx;  ///< of the user, in an event of its definer
+  bool own_rights;          ///< it and its callers run as that user
+  int source_visible;       ///< to that user, or -1 before anything asked
   Sp_debug_frame *caller;
 };
 

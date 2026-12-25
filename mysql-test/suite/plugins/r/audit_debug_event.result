@@ -1,0 +1,52 @@
+#
+# A scheduled event: its definer is the user of the session
+#
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT);
+CREATE USER u1@localhost;
+GRANT EVENT, INSERT ON test.* TO u1@localhost;
+CREATE PROCEDURE p1(x INT)
+INSERT INTO t1 VALUES (x)//
+GRANT EXECUTE ON PROCEDURE test.p1 TO u1@localhost;
+SET GLOBAL audit_debug_test_trace= ON;
+SET GLOBAL audit_debug_test_variables= ON;
+SET GLOBAL event_scheduler= ON;
+# u1 may see the event, but not the source of the procedure
+connect  con1,localhost,u1,,test;
+SET audit_debug_test_trace= OFF;
+CREATE EVENT ev1 ON SCHEDULE AT CURRENT_TIMESTAMP DO
+BEGIN
+DECLARE v INT DEFAULT 10;
+CALL p1(v);
+END//
+connection default;
+disconnect con1;
+SET GLOBAL event_scheduler= OFF;
+SET GLOBAL audit_debug_test_trace= OFF;
+SET GLOBAL audit_debug_test_variables= OFF;
+# events:
+ENTER PROCEDURE test.ev1 depth=0
+  lines: 2 3
+  frame 0 PROCEDURE ev1 line=0 visible=1 own=1
+STATEMENT PROCEDURE test.ev1 line=2 depth=0
+  frame 0 PROCEDURE ev1 line=2 visible=1 own=1
+    v int(11) NULL
+VARIABLE PROCEDURE test.ev1 line=2 depth=0 local v
+STATEMENT PROCEDURE test.ev1 line=3 depth=0
+  frame 0 PROCEDURE ev1 line=3 visible=1 own=1
+    v int(11) '10'
+ENTER PROCEDURE test.p1 depth=1
+  lines:
+  frame 0 PROCEDURE p1 line=0 visible=0 own=0
+  frame 1 PROCEDURE ev1 line=3 visible=1 own=1
+    v int(11) '10'
+STATEMENT PROCEDURE test.p1 line=2 depth=1
+  frame 0 PROCEDURE p1 line=2 visible=0 own=0
+  frame 1 PROCEDURE ev1 line=3 visible=1 own=1
+    v int(11) '10'
+LEAVE PROCEDURE test.p1 depth=1
+LEAVE PROCEDURE test.ev1 depth=0
+DROP PROCEDURE p1;
+DROP TABLE t1;
+DROP USER u1@localhost;
+UNINSTALL SONAME 'audit_debug_test';

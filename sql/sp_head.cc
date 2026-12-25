@@ -606,6 +606,7 @@ sp_head::sp_head(MEM_ROOT *mem_root_arg, sp_package *parent,
   m_last_cached_sp= this;
 
   m_return_field_def.charset = NULL;
+  m_definer.init();
 
   DBUG_ENTER("sp_head::sp_head");
 
@@ -1317,8 +1318,12 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   frame.line= 0;
   frame.caller= thd->debug_frame;
   frame.depth= frame.caller ? frame.caller->depth + 1 : 0;
+  frame.user_ctx= frame.caller ? frame.caller->user_ctx :
+                  thd->system_thread == SYSTEM_THREAD_EVENT_WORKER ?
+                  thd->security_ctx : &thd->main_security_ctx;
   frame.own_rights= (!frame.caller || frame.caller->own_rights) &&
-                    thd->security_ctx == &thd->main_security_ctx;
+                    thd->security_ctx == frame.user_ctx;
+  frame.source_visible= -1;
   thd->debug_frame= &frame;
   if (mysql_audit_debug_enabled())
     mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_ENTER);
@@ -3547,6 +3552,8 @@ int sp_head::add_instr_core(sp_instr *instr)
   */
   instr->mem_root= &main_mem_root;
   instr->m_lineno= m_thd->m_parser_state->m_lip.yylineno;
+  if (m_thd->lex->spcont)
+    instr->m_block= m_thd->lex->spcont;
   if (m_stmt_pos)
   {
     instr->m_stmt_lineno= m_thd->m_parser_state->m_lip.get_lineno(m_stmt_pos);

@@ -148,6 +148,11 @@ public:
     if it is not the first one
   */
   uint m_stmt_lineno;
+  /**
+    The innermost block which it is in. m_ctx is that of the package instead
+    where a variable of the package is set
+  */
+  sp_pcontext *m_block;
 
   /// Should give each a name or type code for debugging purposes?
   sp_instr(uint ip, sp_pcontext *ctx)
@@ -156,7 +161,8 @@ public:
       m_ip(ip),
       m_ctx(ctx),
       m_lineno(0),
-      m_stmt_lineno(0)
+      m_stmt_lineno(0),
+      m_block(ctx)
 #ifdef PROTECT_STATEMENT_MEMROOT
       , m_has_been_run(NON_RUN)
 #endif

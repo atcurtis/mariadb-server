@@ -1,0 +1,55 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # The variables of a package, seen from its routines
+--echo #
+INSTALL SONAME 'audit_debug_test';
+SET sql_mode= ORACLE;
+--delimiter //
+CREATE PACKAGE pkg AS
+  PROCEDURE one(n INT);
+  FUNCTION two RETURN INT;
+END//
+CREATE PACKAGE BODY pkg AS
+  v INT := 7;
+  w VARCHAR(10) := 'w';
+  FUNCTION two RETURN INT AS
+    r VARCHAR(10) := 'local';
+  BEGIN
+    v := v + 1;
+    RETURN v;
+  END;
+  PROCEDURE one(n INT) AS
+    x INT := 1;
+  BEGIN
+    DECLARE
+      y INT := 2;
+    BEGIN
+      v := n;
+    END;
+    x := two();
+  END;
+BEGIN
+  v := 8;
+END//
+SET audit_debug_test_variables= ON//
+--echo # The first call runs the initialization too. Where the package variable
+--echo # is set, those of the block are there as well
+let $statement= CALL pkg.one(20)//
+--source suite/plugins/include/audit_debug_trace.inc
+--echo # Set the variable of the package, and not the one of the routine
+SET audit_debug_test_variables= OFF//
+SET audit_debug_test_set= '7:0:v=100'//
+let $statement= SELECT pkg.two()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= NULL//
+--delimiter ;
+DROP PACKAGE pkg;
+SET sql_mode= DEFAULT;
+# It is busy as long as a connection is still ending
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

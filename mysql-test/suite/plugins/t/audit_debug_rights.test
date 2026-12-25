@@ -24,6 +24,11 @@ BEGIN
   EXECUTE IMMEDIATE 'BEGIN NOT ATOMIC DECLARE s INT DEFAULT 5; SET s= 6; END';
   SELECT a;
 END//
+CREATE PROCEDURE sec() SQL SECURITY DEFINER
+BEGIN
+  DECLARE CONTINUE HANDLER FOR SQLSTATE '45000' BEGIN END;
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT= 'only for the definer';
+END//
 CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW
 BEGIN
   DECLARE q INT DEFAULT 1;
@@ -40,6 +45,9 @@ let $statement= CALL def(1)//
 --source suite/plugins/include/audit_debug_trace.inc
 let $statement= INSERT INTO t1 VALUES (1)//
 --source suite/plugins/include/audit_debug_trace.inc
+--echo # An event says that the user may not see the source, nor the message
+let $statement= CALL sec()//
+--source suite/plugins/include/audit_debug_trace.inc
 
 connection default//
 GRANT SHOW CREATE ROUTINE ON test.* TO foo@localhost//
@@ -49,6 +57,8 @@ connection foo//
 let $statement= CALL def(1)//
 --source suite/plugins/include/audit_debug_trace.inc
 let $statement= INSERT INTO t1 VALUES (1)//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= CALL sec()//
 --source suite/plugins/include/audit_debug_trace.inc
 
 --echo # An INVOKER one can be changed, unless a DEFINER one calls it
@@ -80,6 +90,7 @@ DROP USER foo@localhost;
 DROP DATABASE other;
 DROP PROCEDURE inv;
 DROP PROCEDURE def;
+DROP PROCEDURE sec;
 DROP TABLE t1;
 # It is busy as long as a connection is still ending
 --disable_warnings

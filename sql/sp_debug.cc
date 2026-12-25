@@ -74,9 +74,9 @@ void sp_debug_finalize()
 }
 
 
-static const Sp_debug_frame *find_frame(THD *thd, uint number)
+static Sp_debug_frame *find_frame(THD *thd, uint number)
 {
-  const Sp_debug_frame *frame= thd->debug_frame;
+  Sp_debug_frame *frame= thd->debug_frame;
   while (frame && number--)
     frame= frame->caller;
   return frame;
@@ -91,7 +91,7 @@ static const Sp_debug_frame *find_frame(THD *thd, uint number)
   for: it is the user's own unless a routine of someone else executes it.
 */
 
-static bool is_source_visible(THD *thd, const Sp_debug_frame *frame)
+static bool check_source_visible(THD *thd, const Sp_debug_frame *frame)
 {
 #ifndef NO_EMBEDDED_ACCESS_CHECKS
   sp_head *sp= frame->sp;
@@ -100,21 +100,26 @@ static bool is_source_visible(THD *thd, const Sp_debug_frame *frame)
 
   bool visible;
   Security_context *save_ctx= thd->security_ctx;
-  Security_context *main_ctx= &thd->main_security_ctx;
+  Security_context *user_ctx= frame->user_ctx;
   /*
     It has the privileges on the session's database, and the checks take them
     for those on the current one, which is the routine's.
   */
-  const privilege_t save_db_access= main_ctx->db_access;
+  const privilege_t save_db_access= user_ctx->db_access;
   if (thd->db.str)
-    main_ctx->db_access= acl_get_all3(main_ctx, thd->db.str, FALSE);
-  thd->security_ctx= main_ctx;
+    user_ctx->db_access= acl_get_all3(user_ctx, thd->db.str, FALSE);
+  thd->security_ctx= user_ctx;
   if (sp->m_handler->type() == SP_TYPE_TRIGGER)
   {
     TABLE_LIST table;
     table.init_one_table(&sp->m_db, sp->m_trigger_table, NULL, TL_IGNORE);
     visible= sp->m_trigger_table &&
              !check_table_access(thd, TRIGGER_ACL, &table, FALSE, 1, TRUE);
+  }
+  else if (!sp->m_definer.user.str)
+  {
+    /* Not a stored routine but the body of an event */
+    visible= !check_access(thd, EVENT_ACL, sp->m_db.str, NULL, NULL, 0, 1);
   }
   else
   {
@@ -125,11 +130,21 @@ static bool is_source_visible(THD *thd, const Sp_debug_frame *frame)
       visible= false;
   }
   thd->security_ctx= save_ctx;
-  main_ctx->db_access= save_db_access;
+  user_ctx->db_access= save_db_access;
   return visible;
 #else
   return true;
 #endif
+}
+
+
+/** The same, asked for once in each execution of the routine */
+
+bool sp_debug_source_visible(THD *thd, Sp_debug_frame *frame)
+{
+  if (frame->source_visible < 0)
+    frame->source_visible= check_source_visible(thd, frame);
+  return frame->source_visible;
 }
 
 
@@ -162,10 +177,25 @@ class Debug_variables
     }
     return NULL;
   }
+  static bool is_in(const sp_pcontext *ctx, const sp_pcontext *root)
+  {
+    while (ctx && ctx != root)
+      ctx= ctx->parent_context();
+    return ctx != NULL;
+  }
+  /* m_rctx only has the variables of the routine's own contexts */
+  static const sp_pcontext *block(const Sp_debug_frame *frame)
+  {
+    const sp_pcontext *root= frame->sp->get_parse_context();
+    if (!frame->instr)
+      return root;
+    if (is_in(frame->instr->m_ctx, root))
+      return frame->instr->m_ctx;
+    return is_in(frame->instr->m_block, root) ? frame->instr->m_block : root;
+  }
 public:
   Debug_variables(const Sp_debug_frame *frame)
-   :m_pctx(frame->instr ? frame->instr->m_ctx :
-                          frame->sp->get_parse_context()),
+   :m_pctx(block(frame)),
     m_rctx(frame->ctx), m_package_pctx(NULL), m_package_rctx(NULL)
   {
     if (sp_package *package= frame->sp->m_parent)
@@ -310,7 +340,7 @@ public:
 static int debug_frame(MYSQL_THD thd, unsigned int number,
                        struct mariadb_audit_debug_frame *to)
 {
-  const Sp_debug_frame *frame= find_frame(thd, number);
+  Sp_debug_frame *frame= find_frame(thd, number);
   if (!frame)
     return 1;
   const sp_head *sp= frame->sp;
@@ -321,7 +351,7 @@ static int debug_frame(MYSQL_THD thd, unsigned int number,
                                                "SQL"_LEX_CSTRING;
   to->line= frame->line;
   to->own_rights= frame->own_rights;
-  to->source_visible= is_source_visible(thd, frame);
+  to->source_visible= sp_debug_source_visible(thd, frame);
   to->variables= to->source_visible ? Debug_variables(frame).count() : 0;
   return 0;
 }
@@ -363,10 +393,10 @@ static int debug_variable(MYSQL_THD thd, unsigned int number,
 {
   Debug_value value;
   Debug_error_handler errors;
-  const Sp_debug_frame *frame= find_frame(thd, number);
+  Sp_debug_frame *frame= find_frame(thd, number);
 
   free_root(&thd->debug_event_root, MYF(0));
-  if (!frame || !is_source_visible(thd, frame))
+  if (!frame || !sp_debug_source_visible(thd, frame))
     return 1;
 
   thd->push_internal_handler(&errors);
@@ -384,12 +414,12 @@ static int debug_return_value(MYSQL_THD thd,
                               struct mariadb_audit_debug_value *to)
 {
   Debug_error_handler errors;
-  const Sp_debug_frame *frame= thd->debug_frame;
+  Sp_debug_frame *frame= thd->debug_frame;
 
   free_root(&thd->debug_event_root, MYF(0));
   /* A RETURN which failed has set something, but that is not returned */
   if (!frame || !frame->ctx->return_value() || thd->is_error() ||
-      !is_source_visible(thd, frame))
+      !sp_debug_source_visible(thd, frame))
     return 1;
 
   to->name.str= NULL;
@@ -468,9 +498,9 @@ static int debug_set_variable(MYSQL_THD thd, unsigned int number,
 {
   Debug_value value;
   Debug_error_handler errors;
-  const Sp_debug_frame *frame= find_frame(thd, number);
+  Sp_debug_frame *frame= find_frame(thd, number);
 
-  if (!frame || !frame->own_rights || !is_source_visible(thd, frame))
+  if (!frame || !frame->own_rights || !sp_debug_source_visible(thd, frame))
     return 1;
 
   thd->push_internal_handler(&errors);
@@ -493,8 +523,8 @@ static int cmp_line(const void *a, const void *b)
 static unsigned int debug_lines(MYSQL_THD thd, unsigned int number,
                                 unsigned int *to, unsigned int size)
 {
-  const Sp_debug_frame *frame= find_frame(thd, number);
-  if (!frame || !is_source_visible(thd, frame))
+  Sp_debug_frame *frame= find_frame(thd, number);
+  if (!frame || !sp_debug_source_visible(thd, frame))
     return 0;
 
   const uint instructions= frame->sp->instructions();
