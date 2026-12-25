@@ -1670,6 +1670,9 @@ dispatch_command_return dispatch_command(enum enum_server_command command,
   thd->lex->sql_command= SQLCOM_END; /* to avoid confusing VIEW detectors */
   thd->reset_kill_query();
 
+  if (mysql_audit_debug_agreed(thd) && mysql_audit_debug_installed())
+    mysql_audit_debug_acquire(thd);
+
   DEBUG_SYNC(thd,"dispatch_command_before_set_time");
 
   thd->set_time();
@@ -1752,6 +1755,8 @@ dispatch_command_return dispatch_command(enum enum_server_command command,
     /* Restore original charset from client authentication packet.*/
     if(thd->org_charset)
       thd->update_charset(thd->org_charset,thd->org_charset,thd->org_charset);
+    if (mysql_audit_debug_enabled(thd))
+      mysql_audit_debug_reset(thd);
     my_ok(thd, 0, 0, 0);
     break;
   }
@@ -2533,6 +2538,8 @@ resume:
     before next lex::start() call.
   */
   thd->lex->limit_rows_examined_cnt= ULONGLONG_MAX;
+  if (mysql_audit_debug_enabled(thd))
+    mysql_audit_debug_release(thd);
   DBUG_RETURN(error?DISPATCH_COMMAND_CLOSE_CONNECTION: DISPATCH_COMMAND_SUCCESS);
 }
 

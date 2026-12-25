@@ -176,6 +176,9 @@ static int min_maria_plugin_interface_version=
                    MARIA_PLUGIN_INTERFACE_VERSION & ~0xFF;
 #endif
 
+/* The structures of 0x0303 have not changed since */
+#define MIN_AUDIT_INTERFACE_VERSION 0x0303
+
 /* Note that 'int version' must be the first field of every plugin
    sub-structure (plugin->info).
 */
@@ -186,7 +189,7 @@ static int min_plugin_info_interface_version[MYSQL_MAX_PLUGIN_TYPE_NUM]=
   MYSQL_FTPARSER_INTERFACE_VERSION,
   MYSQL_DAEMON_INTERFACE_VERSION,
   MYSQL_INFORMATION_SCHEMA_INTERFACE_VERSION,
-  MYSQL_AUDIT_INTERFACE_VERSION,
+  MIN_AUDIT_INTERFACE_VERSION,
   MYSQL_REPLICATION_INTERFACE_VERSION,
   MIN_AUTHENTICATION_INTERFACE_VERSION,
   MariaDB_PASSWORD_VALIDATION_INTERFACE_VERSION,

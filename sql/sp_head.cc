@@ -1181,6 +1181,8 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   Object_creation_ctx *UNINIT_VAR(saved_creation_ctx);
   Diagnostics_area *da= thd->get_stmt_da();
   Warning_info sp_wi(da->warning_info_id(), false, true);
+  Sp_debug_frame &frame= m_debug_frame;
+  const bool debugged= mysql_audit_debug_enabled(thd);
 
   /* this 7*STACK_MIN_SIZE is a complex matter with a long history (see it!) */
   if (check_stack_overrun(thd, 7 * STACK_MIN_SIZE, (uchar*)&old_packet))
@@ -1310,6 +1312,17 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   thd->profiling.discard_current_query();
 #endif
   sp_instr *i;
+  if (debugged)
+  {
+    frame.sp= this;
+    frame.ctx= ctx;
+    frame.line= 0;
+    frame.caller= thd->debug_frame;
+    frame.depth= frame.caller ? frame.caller->depth + 1 : 0;
+    frame.in_event= false;
+    thd->debug_frame= &frame;
+    mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_ENTER);
+  }
   DEBUG_SYNC(thd, "sp_head_execute_before_loop");
   do
   {
@@ -1332,6 +1345,12 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
 #endif
       thd->spcont->quit_func= TRUE;
       break;
+    }
+
+    if (debugged && i->m_stmt_lineno)
+    {
+      frame.line= i->m_stmt_lineno;
+      mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_STATEMENT);
     }
 
     /* Reset number of warnings for this query. */
@@ -1481,6 +1500,9 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
     thd->cleanup_after_query();
     free_root(&execute_mem_root, MYF(0));
 
+    if (debugged && !thd->killed_errno())
+      mysql_audit_debug_condition(thd, i);
+
     /*
       Find and process SQL handlers unless it is a fatal error (fatal
       errors are not catchable by SQL handlers) or the connection has been
@@ -1491,6 +1513,10 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
     {
       err_status= FALSE;
     }
+
+    /* It was a RETURN, and no handler goes on instead */
+    if (debugged && ip == UINT_MAX && !err_status)
+      mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_RETURN);
 
     /* Reset sp_rcontext::end_partial_result_set flag. */
     ctx->end_partial_result_set= FALSE;
@@ -1508,6 +1534,14 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   } while (!err_status && likely(!thd->killed) &&
            likely(!thd->is_fatal_error) &&
            !thd->spcont->pause_state);
+
+  if (debugged)
+  {
+    mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_LEAVE);
+    if (frame.in_event)
+      mysql_audit_debug_return(thd);
+    thd->debug_frame= frame.caller;
+  }
 
 #if defined(ENABLED_PROFILING)
   thd->profiling.finish_current_query();

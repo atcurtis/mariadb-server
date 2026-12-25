@@ -1,0 +1,216 @@
+#
+# Where each statement starts, sql_mode=ORACLE
+#
+INSTALL SONAME 'audit_debug_test';
+SET sql_mode= ORACLE;
+# Expected: 3, 4 (c has no value); 8; 11, 12, 14, 15; 11, 12, 14; 11, 12;
+# 17, 19, 22, 25, 22; 28, the GOTO; 31
+CREATE PROCEDURE p1(p INT)
+AS
+a INT := 1;
+b
+INT := 2;
+c INT;
+BEGIN
+a :=
+p;
+LOOP
+a := a + 1;
+EXIT
+WHEN a > 3;
+CONTINUE WHEN a = 3;
+b := a;
+END LOOP;
+IF a = 1 THEN
+NULL;
+ELSIF
+a = 4
+THEN
+WHILE
+a < 5
+LOOP
+a := a + 1;
+END LOOP;
+END IF;
+GOTO done;
+a := 100;
+<<done>>
+b := 3;
+END//
+SHOW CREATE PROCEDURE p1//
+Procedure	sql_mode	Create Procedure	character_set_client	collation_connection	Database Collation
+p1	PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ORACLE,NO_KEY_OPTIONS,NO_TABLE_OPTIONS,NO_FIELD_OPTIONS,NO_AUTO_CREATE_USER,SIMULTANEOUS_ASSIGNMENT	CREATE DEFINER="root"@"localhost" PROCEDURE "p1"(p INT)
+AS
+a INT := 1;
+b
+INT := 2;
+c INT;
+BEGIN
+a :=
+p;
+LOOP
+a := a + 1;
+EXIT
+WHEN a > 3;
+CONTINUE WHEN a = 3;
+b := a;
+END LOOP;
+IF a = 1 THEN
+NULL;
+ELSIF
+a = 4
+THEN
+WHILE
+a < 5
+LOOP
+a := a + 1;
+END LOOP;
+END IF;
+GOTO done;
+a := 100;
+<<done>>
+b := 3;
+END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# CALL p1(1)
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+VARIABLE PROCEDURE test.p1 line=3 depth=0 local a
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+VARIABLE PROCEDURE test.p1 line=4 depth=0 local b
+VARIABLE PROCEDURE test.p1 line=4 depth=0 local c
+STATEMENT PROCEDURE test.p1 line=8 depth=0
+VARIABLE PROCEDURE test.p1 line=8 depth=0 local a
+STATEMENT PROCEDURE test.p1 line=11 depth=0
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local a
+STATEMENT PROCEDURE test.p1 line=12 depth=0
+STATEMENT PROCEDURE test.p1 line=14 depth=0
+STATEMENT PROCEDURE test.p1 line=15 depth=0
+VARIABLE PROCEDURE test.p1 line=15 depth=0 local b
+STATEMENT PROCEDURE test.p1 line=11 depth=0
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local a
+STATEMENT PROCEDURE test.p1 line=12 depth=0
+STATEMENT PROCEDURE test.p1 line=14 depth=0
+STATEMENT PROCEDURE test.p1 line=11 depth=0
+VARIABLE PROCEDURE test.p1 line=11 depth=0 local a
+STATEMENT PROCEDURE test.p1 line=12 depth=0
+STATEMENT PROCEDURE test.p1 line=17 depth=0
+STATEMENT PROCEDURE test.p1 line=19 depth=0
+STATEMENT PROCEDURE test.p1 line=22 depth=0
+STATEMENT PROCEDURE test.p1 line=25 depth=0
+VARIABLE PROCEDURE test.p1 line=25 depth=0 local a
+STATEMENT PROCEDURE test.p1 line=22 depth=0
+STATEMENT PROCEDURE test.p1 line=28 depth=0
+STATEMENT PROCEDURE test.p1 line=31 depth=0
+VARIABLE PROCEDURE test.p1 line=31 depth=0 local b
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# A package. Expected: 2, 14; 4, 6; 10. The lines are those of SHOW CREATE PACKAGE BODY
+CREATE PACKAGE pkg AS
+PROCEDURE one;
+FUNCTION two(a INT) RETURN INT;
+END//
+CREATE PACKAGE BODY pkg AS
+v INT := 7;
+PROCEDURE one AS
+x INT := 1;
+BEGIN
+x := two(x);
+END;
+FUNCTION two(a INT) RETURN INT AS
+BEGIN
+RETURN
+a + v;
+END;
+BEGIN
+v := 8;
+END//
+SHOW CREATE PACKAGE BODY pkg//
+Package body	sql_mode	Create Package Body	character_set_client	collation_connection	Database Collation
+pkg	PIPES_AS_CONCAT,ANSI_QUOTES,IGNORE_SPACE,ORACLE,NO_KEY_OPTIONS,NO_TABLE_OPTIONS,NO_FIELD_OPTIONS,NO_AUTO_CREATE_USER,SIMULTANEOUS_ASSIGNMENT	CREATE DEFINER="root"@"localhost" PACKAGE BODY "pkg" AS
+v INT := 7;
+PROCEDURE one AS
+x INT := 1;
+BEGIN
+x := two(x);
+END;
+FUNCTION two(a INT) RETURN INT AS
+BEGIN
+RETURN
+a + v;
+END;
+BEGIN
+v := 8;
+END	latin1	latin1_swedish_ci	utf8mb4_uca1400_ai_ci
+# CALL pkg.one
+# events:
+ENTER PACKAGE BODY test.pkg depth=0
+STATEMENT PACKAGE BODY test.pkg line=2 depth=0
+VARIABLE PACKAGE BODY test.pkg line=2 depth=0 local v
+STATEMENT PACKAGE BODY test.pkg line=14 depth=0
+VARIABLE PACKAGE BODY test.pkg line=14 depth=0 local v
+LEAVE PACKAGE BODY test.pkg depth=0
+ENTER PROCEDURE test.pkg.one package=pkg depth=0
+STATEMENT PROCEDURE test.pkg.one package=pkg line=4 depth=0
+VARIABLE PROCEDURE test.pkg.one package=pkg line=4 depth=0 local x
+STATEMENT PROCEDURE test.pkg.one package=pkg line=6 depth=0
+ENTER FUNCTION test.pkg.two package=pkg depth=1
+STATEMENT FUNCTION test.pkg.two package=pkg line=10 depth=1
+RETURN FUNCTION test.pkg.two package=pkg line=10 depth=1
+LEAVE FUNCTION test.pkg.two package=pkg depth=1
+VARIABLE PROCEDURE test.pkg.one package=pkg line=6 depth=0 local x
+LEAVE PROCEDURE test.pkg.one package=pkg depth=0
+# end
+# A recursive call has the lines of the package body too
+CREATE PACKAGE rec AS
+PROCEDURE one(n INT);
+END//
+CREATE PACKAGE BODY rec AS
+PROCEDURE other AS
+BEGIN
+NULL;
+END;
+PROCEDURE one(n INT) AS
+x INT := n;
+BEGIN
+IF n > 0 THEN
+one(n - 1);
+END IF;
+x := 0;
+END;
+END//
+SET max_sp_recursion_depth= 2//
+# CALL rec.one(2)
+# events:
+ENTER PACKAGE BODY test.rec depth=0
+LEAVE PACKAGE BODY test.rec depth=0
+ENTER PROCEDURE test.rec.one package=rec depth=0
+STATEMENT PROCEDURE test.rec.one package=rec line=7 depth=0
+VARIABLE PROCEDURE test.rec.one package=rec line=7 depth=0 local x
+STATEMENT PROCEDURE test.rec.one package=rec line=9 depth=0
+STATEMENT PROCEDURE test.rec.one package=rec line=10 depth=0
+ENTER PROCEDURE test.rec.one package=rec depth=1
+STATEMENT PROCEDURE test.rec.one package=rec line=7 depth=1
+VARIABLE PROCEDURE test.rec.one package=rec line=7 depth=1 local x
+STATEMENT PROCEDURE test.rec.one package=rec line=9 depth=1
+STATEMENT PROCEDURE test.rec.one package=rec line=10 depth=1
+ENTER PROCEDURE test.rec.one package=rec depth=2
+STATEMENT PROCEDURE test.rec.one package=rec line=7 depth=2
+VARIABLE PROCEDURE test.rec.one package=rec line=7 depth=2 local x
+STATEMENT PROCEDURE test.rec.one package=rec line=9 depth=2
+STATEMENT PROCEDURE test.rec.one package=rec line=12 depth=2
+VARIABLE PROCEDURE test.rec.one package=rec line=12 depth=2 local x
+LEAVE PROCEDURE test.rec.one package=rec depth=2
+STATEMENT PROCEDURE test.rec.one package=rec line=12 depth=1
+VARIABLE PROCEDURE test.rec.one package=rec line=12 depth=1 local x
+LEAVE PROCEDURE test.rec.one package=rec depth=1
+STATEMENT PROCEDURE test.rec.one package=rec line=12 depth=0
+VARIABLE PROCEDURE test.rec.one package=rec line=12 depth=0 local x
+LEAVE PROCEDURE test.rec.one package=rec depth=0
+# end
+SET max_sp_recursion_depth= DEFAULT//
+DROP PACKAGE rec//
+DROP PACKAGE pkg;
+DROP PROCEDURE p1;
+SET sql_mode= DEFAULT;
+UNINSTALL SONAME 'audit_debug_test';

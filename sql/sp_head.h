@@ -131,6 +131,29 @@ public:
 };
 
 
+/**
+  A routine being executed. Each sp_head has one, as it is executed once at a
+  time: a recursive call has another sp_head. THD::debug_frame is the
+  innermost. They are only kept for a session which has a plugin of the audit
+  debug class.
+*/
+struct Sp_debug_frame
+{
+  sp_head *sp;
+  const sp_rcontext *ctx;
+  uint line;                ///< where the current statement starts, or 0
+  uint depth;               ///< how many routines are being executed below it
+  Sp_debug_frame *caller;
+  /**
+    THD::debug_event is about this routine, since its first event. What it had
+    before the union then is in caller_event, and is put back at the end
+  */
+  bool in_event;
+  alignas(mariadb_event_debug)
+  char caller_event[offsetof(mariadb_event_debug, condition)];
+};
+
+
 class sp_head :private Query_arena,
                public Database_qualified_name,
                public Sql_alloc
@@ -193,6 +216,7 @@ public:
 
   sp_package *m_parent;
   const Sp_handler *m_handler;
+  Sp_debug_frame m_debug_frame;         ///< while it is executed
   uint m_flags;                 // Boolean attributes of a stored routine
   bool is_table_function() const { return m_flags & IS_TABLE_FUNCTION; }
 
