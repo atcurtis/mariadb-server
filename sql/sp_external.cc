@@ -116,6 +116,7 @@ static plugin_ref lock_language(THD *thd, const LEX_CSTRING *name)
 
 
 char *psm_fenced_languages;
+READ_ONLY_SYSVAR char *psm_deny_not_fenced_languages;
 
 /* The server's side of psm_fence_service: this is not a fence process */
 
@@ -201,32 +202,109 @@ thread_local const st_mysql_psmlanguage *psm_library_caller= NULL;
 
 
 /*
-  Whether a language is in psm_fenced, a list of names separated by commas.
-  Case does not matter, and spaces around a name are ignored.
+  The next name of psm_fenced or psm_deny_not_fenced, lists of names
+  separated by commas, without the spaces around it; false at the end
 */
 
-static bool psm_in_fenced_list(const char *name)
+static bool psm_next_name(const char **list, LEX_CSTRING *name)
+{
+  const char *p= *list;
+  if (!p || !*p)
+    return false;
+  const char *end= strchr(p, ',');
+  if (!end)
+    end= p + strlen(p);
+  *list= *end ? end + 1 : end;
+  while (p < end && my_isspace(system_charset_info, *p))
+    p++;
+  while (end > p && my_isspace(system_charset_info, end[-1]))
+    end--;
+  *name= { p, (size_t) (end - p) };
+  return true;
+}
+
+
+static bool psm_same_name(const char *a, const LEX_CSTRING &b)
+{
+  return strlen(a) == b.length &&
+         !my_strnncoll(system_charset_info, (const uchar *) a, b.length,
+                       (const uchar *) b.str, b.length);
+}
+
+
+/* Whether a name of psm_fenced is a plugin's: that of its language */
+
+static bool psm_is_language(plugin_ref plugin, const LEX_CSTRING &name)
+{
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  return psm_same_name(descriptor->language ? descriptor->language :
+                                              plugin_name(plugin)->str, name);
+}
+
+
+/*
+  For psm_deny_not_fenced its own name counts too: LANGUAGE takes either, so
+  a list with only that name must not let the language run in the server
+*/
+
+static bool psm_is_language_or_plugin(plugin_ref plugin,
+                                      const LEX_CSTRING &name)
+{
+  return psm_is_language(plugin, name) ||
+         psm_same_name(plugin_name(plugin)->str, name);
+}
+
+
+static bool psm_in_list(const char *const *list, plugin_ref plugin,
+                        bool (*is_name)(plugin_ref, const LEX_CSTRING &))
 {
   bool found= false;
-  size_t name_length= strlen(name);
+  LEX_CSTRING name;
   mysql_mutex_lock(&LOCK_global_system_variables);
-  for (const char *p= psm_fenced_languages; p && *p && !found; )
-  {
-    const char *end= strchr(p, ',');
-    if (!end)
-      end= p + strlen(p);
-    const char *next= *end ? end + 1 : end;
-    while (p < end && my_isspace(system_charset_info, *p))
-      p++;
-    while (end > p && my_isspace(system_charset_info, end[-1]))
-      end--;
-    found= (size_t) (end - p) == name_length &&
-           !my_strnncoll(system_charset_info, (const uchar *) p, name_length,
-                         (const uchar *) name, name_length);
-    p= next;
-  }
+  for (const char *p= *list; !found && psm_next_name(&p, &name); )
+    found= is_name(plugin, name);
   mysql_mutex_unlock(&LOCK_global_system_variables);
   return found;
+}
+
+
+static bool psm_is_denied_language(plugin_ref plugin)
+{
+  return psm_in_list(&psm_deny_not_fenced_languages, plugin,
+                     psm_is_language_or_plugin);
+}
+
+
+/* For psm_deny_not_fenced_check(): stops at the plugin of a name */
+
+static my_bool psm_has_name(THD *, plugin_ref plugin, void *name)
+{
+  return psm_is_language_or_plugin(plugin, *(const LEX_CSTRING *) name);
+}
+
+
+/*
+  At the server's start: a name in psm_deny_not_fenced which is no plugin
+  or language, as a misspelt one, denies nothing, so the error log says so
+*/
+
+void psm_deny_not_fenced_check()
+{
+  LEX_CSTRING name;
+  bool any= false;
+  for (const char *p= psm_deny_not_fenced_languages; psm_next_name(&p, &name); )
+  {
+    if (!name.length)
+      continue;
+    any= true;
+    if (!plugin_foreach(NULL, psm_has_name, MariaDB_PSM_PLUGIN, &name))
+      sql_print_warning("psm_deny_not_fenced: '%.*s' is no installed "
+                        "plugin or its language", (int) name.length, name.str);
+  }
+  if (any && !psm_fence_available())
+    sql_print_warning("psm_deny_not_fenced: fenced routines are not "
+                      "available, so calls of the languages it names fail");
 }
 
 
@@ -237,7 +315,8 @@ static bool psm_in_fenced_list(const char *name)
   for the routine to say what its language can't do. While fenced routines
   are not available (psm_fence_available()), psm_fenced counts for nothing:
   only a routine which says FENCED, or whose language must be, is fenced,
-  and its call fails.
+  and its call fails. A language in psm_deny_not_fenced never runs in the
+  server: its routines are fenced, or it is an error.
 */
 
 static bool psm_is_fenced(const st_sp_chistics &chistics, plugin_ref plugin,
@@ -263,16 +342,45 @@ static bool psm_is_fenced(const st_sp_chistics &chistics, plugin_ref plugin,
                "a language which is only run fenced");
       return true;
     }
+    if (psm_is_denied_language(plugin))
+      goto denied;
     *fenced= false;
     return false;
   case SP_FENCE_DEFAULT:
     break;
   }
+  if (psm_is_denied_language(plugin))
+  {
+    if (!fence)
+      goto denied;
+    *fenced= true;
+    return false;
+  }
   *fenced= (fence & PSM_FLAGS_FENCE_REQUIRED) ||
            ((fence & PSM_FLAGS_FENCE_SUPPORTED) && psm_fence_available() &&
-            psm_in_fenced_list(descriptor->language ? descriptor->language :
-                               plugin_name(plugin)->str));
+            psm_in_list(&psm_fenced_languages, plugin, psm_is_language));
   return false;
+
+denied:
+  my_error(ER_OPTION_PREVENTS_STATEMENT, MYF(0), "--psm-deny-not-fenced");
+  return true;
+}
+
+
+/*
+  Whether psm_deny_not_fenced refuses each call of a routine: it says NOT
+  FENCED, or says neither and its language can't be fenced. Not of a
+  language which must be fenced, where NOT FENCED is an error at CREATE.
+*/
+
+static bool psm_is_denied(const st_sp_chistics &chistics, plugin_ref plugin)
+{
+  ulong fence= ((const st_mysql_psmlanguage *) plugin_decl(plugin)->info)->
+                 psm_flags & PSM_FLAGS_FENCE_MASK;
+  return !(fence & PSM_FLAGS_FENCE_REQUIRED) &&
+         (chistics.fence == SP_NOT_FENCED ||
+          (chistics.fence == SP_FENCE_DEFAULT && !fence)) &&
+         psm_is_denied_language(plugin);
 }
 
 
@@ -1069,10 +1177,18 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
   if (!plugin)
     return true;
   Psm_language_in_process language(plugin);
-  bool fenced;
-  if (psm_is_fenced(chistics, plugin, &fenced) ||
+  bool fenced= false;
+  /* Created all the same, for a dump or a replica: its call is an error */
+  bool denied= psm_is_denied(chistics, plugin);
+  if ((!denied && psm_is_fenced(chistics, plugin, &fenced)) ||
       (chistics.libraries.length && psm_check_using(thd, sp, plugin)))
     return true;
+  if (denied)
+    push_warning_printf(thd, Sql_condition::WARN_LEVEL_WARN,
+                        ER_OPTION_PREVENTS_STATEMENT,
+                        "The routine can't be called: LANGUAGE %s may not run "
+                        "in the server (--psm-deny-not-fenced)",
+                        chistics.language.str);
   const sp_instr_external *instr= external_instr(sp);
   if (!instr || !instr->m_inline)
     return false;
@@ -1081,6 +1197,8 @@ bool check_external_routine_create(THD *thd, const sp_head *sp)
     my_error(ER_SP_EXTERNAL_NO_INLINE, MYF(0), chistics.language.str);
     return true;
   }
+  if (denied)                           // not to compile it in the server
+    return false;
   /*
     Fenced code is compiled in the session's fence process to check it,
     never in the server. While fenced routines are not available it isn't

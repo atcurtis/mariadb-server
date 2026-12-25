@@ -81,6 +81,9 @@ public:
 
 /* psm_fenced: the languages whose routines are fenced by default */
 extern char *psm_fenced_languages;
+/* psm_deny_not_fenced: the languages which may not run in the server */
+extern char *psm_deny_not_fenced_languages;
+void psm_deny_not_fenced_check();
 extern char *opt_psm_cache_dir;
 extern char *opt_psm_library_dir;
 void psm_library_init();

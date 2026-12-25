@@ -1424,6 +1424,14 @@ static Sys_var_charptr Sys_psm_fenced(
        GLOBAL_VAR(psm_fenced_languages), CMD_LINE(REQUIRED_ARG),
        DEFAULT(""), NO_MUTEX_GUARD, NOT_IN_BINLOG);
 
+static Sys_var_charptr Sys_psm_deny_not_fenced(
+       "psm_deny_not_fenced", "The languages of external routines which may "
+       "not run in the server: their names, or those of their plugins, "
+       "separated by commas. Their routines run fenced, or not at all: the "
+       "call of one which says NOT FENCED is an error",
+       READ_ONLY GLOBAL_VAR(psm_deny_not_fenced_languages),
+       CMD_LINE(REQUIRED_ARG), DEFAULT(""));
+
 static Sys_var_charptr Sys_psm_cache_dir(
        "psm_cache_dir", "The directory in which each language plugin keeps "
        "a directory of its own for what it makes of its libraries; by "

@@ -1,0 +1,35 @@
+# What the server says at its start of psm_deny_not_fenced: names which are
+# no language or plugin, as a misspelt one denies nothing; and that no
+# routine of its languages can run while fenced routines are not available
+--source include/have_psm_fence.inc
+if (!$PSM_EXAMPLE_SO)
+{
+  --skip Needs the psm_example plugin
+}
+call mtr.add_suppression("psm_deny_not_fenced");
+--let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err
+
+--echo # Nothing when it isn't set
+SELECT @@psm_deny_not_fenced;
+--let SEARCH_PATTERN= psm_deny_not_fenced
+--source include/search_pattern_in_file.inc
+
+--echo # A misspelt name; not a language's name, nor a plugin's
+--let $restart_noprint= 1
+--let $restart_parameters= --plugin-load-add=$PSM_EXAMPLE_SO --psm-deny-not-fenced=Deep_Thougth,deep_thought,Deep_Session,Deep_Alias,
+--source include/restart_mysqld.inc
+--let SEARCH_PATTERN= psm_deny_not_fenced: 'Deep_Thougth' is no installed plugin or its language
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= psm_deny_not_fenced: '(deep_thought|Deep_Session|Deep_Alias|)' is no
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= psm_deny_not_fenced: fenced routines are not available
+--source include/search_pattern_in_file.inc
+
+--echo # Without fenced routines
+--let $restart_parameters= --plugin-load-add=$PSM_EXAMPLE_SO --skip-psm-fence --psm-deny-not-fenced=Deep_Thought
+--source include/restart_mysqld.inc
+--let SEARCH_PATTERN= psm_deny_not_fenced: fenced routines are not available, so calls of the languages it names fail
+--source include/search_pattern_in_file.inc
+
+--let $restart_parameters=
+--source include/restart_mysqld.inc

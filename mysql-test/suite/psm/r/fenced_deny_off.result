@@ -1,0 +1,56 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+call mtr.add_suppression("psm_deny_not_fenced");
+SELECT @@psm_fence, @@psm_deny_not_fenced;
+@@psm_fence	@@psm_deny_not_fenced
+0	Deep_Thought,deep_alias
+CREATE FUNCTION f() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'answer';
+CREATE FUNCTION f_yes() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'answer';
+CREATE FUNCTION f_no() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'answer';
+Warnings:
+Warning	1290	The routine can't be called: LANGUAGE Deep_Thought may not run in the server (--psm-deny-not-fenced)
+SET @fenced= @@psm_fenced;
+SET GLOBAL psm_fenced= '';
+SELECT f();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+SET GLOBAL psm_fenced= 'Deep_Thought';
+SELECT f();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+SET GLOBAL psm_fenced= @fenced;
+SELECT f_yes();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+SELECT f_no();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+# Code after AS isn't checked at CREATE, and isn't run
+CREATE FUNCTION f_code() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought AS $$an error$$;
+SELECT f_code();
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+# A plugin's name denies it too, as LANGUAGE takes that name: the
+# language of Deep_Alias is Deep_Session
+INSTALL PLUGIN Deep_Alias SONAME 'psm_example.so';
+CREATE FUNCTION f_alias() RETURNS TEXT NO SQL
+LANGUAGE Deep_Alias EXTERNAL NAME 'alias';
+Warnings:
+Warning	1290	The routine can't be called: LANGUAGE Deep_Alias may not run in the server (--psm-deny-not-fenced)
+SELECT f_alias();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+CREATE FUNCTION f_session() RETURNS TEXT NO SQL
+LANGUAGE Deep_Session EXTERNAL NAME 'alias';
+Warnings:
+Warning	1290	The routine can't be called: LANGUAGE Deep_Session may not run in the server (--psm-deny-not-fenced)
+SELECT f_session();
+ERROR HY000: The MariaDB server is running with the --psm-deny-not-fenced option so it cannot execute this statement
+DROP FUNCTION f_alias;
+DROP FUNCTION f_session;
+UNINSTALL PLUGIN Deep_Alias;
+# CREATE LIBRARY runs the language, so it fails
+CREATE LIBRARY l1 LANGUAGE Deep_Thought AS $$x$$;
+ERROR HY000: The MariaDB server is running with the --skip-psm-fence option so it cannot execute this statement
+DROP FUNCTION f;
+DROP FUNCTION f_yes;
+DROP FUNCTION f_no;
+DROP FUNCTION f_code;
+UNINSTALL PLUGIN Deep_Thought;
