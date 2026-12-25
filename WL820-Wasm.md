@@ -61,7 +61,22 @@ world text-tools {
 }
 ```
 
-`src/lib.rs`, in a crate of the type `cdylib` which needs `wit-bindgen`:
+`Cargo.toml`:
+
+```toml
+[package]
+name = "text_tools"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.64.1"
+```
+
+`src/lib.rs`:
 
 ```rust
 wit_bindgen::generate!({ world: "text-tools" });
@@ -97,8 +112,9 @@ impl Guest for TextTools {
 export!(TextTools);
 ```
 
-`cargo build --release --target wasm32-wasip2` makes the component. Copy it
-into `psm_library_dir` for `CREATE LIBRARY`.
+`cargo build --release --target wasm32-wasip2` makes the component,
+`target/wasm32-wasip2/release/text_tools.wasm`. Copy it into
+`psm_library_dir` for `CREATE LIBRARY`.
 
 ```sql
 CREATE FUNCTION divide(a INT, b INT) RETURNS INT NO SQL
@@ -108,8 +124,9 @@ CREATE FUNCTION words(t TEXT) RETURNS TABLE(word TEXT, times INT) NO SQL
 SELECT * FROM TABLE(words('to be or not to be')) AS w;
 ```
 
-(This example has not been compiled yet: the tests have components in the
-text format, so that they need no toolchain.)
+(Tested as it is here, with Rust 1.101.0 and `wit-bindgen` 0.64.1. The
+server's own tests have components in the text format, so that they need no
+toolchain.)
 
 ## The routine
 
