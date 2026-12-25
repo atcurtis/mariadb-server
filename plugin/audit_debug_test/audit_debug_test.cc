@@ -22,6 +22,7 @@
 #include <my_global.h>
 #include <stdio.h>
 #include <string.h>
+#include <map>
 #include <mutex>
 #include <set>
 #include <mysql/plugin.h>
@@ -34,6 +35,11 @@ static FILE *trace_file;
 static std::mutex LOCK_trace;
 /* The sessions which wait, under LOCK_trace */
 static std::set<unsigned long> paused;
+/*
+  What each session had the trace set to at its last event, under LOCK_trace:
+  the variable can't be read during RAISE and LOG. To set it is an event too
+*/
+static std::map<unsigned long, bool> traced;
 static const struct mariadb_audit_debug_services *services;
 
 /* Turning the trace on empties the log */
@@ -66,6 +72,28 @@ static MYSQL_THDVAR_STR(set, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
 static MYSQL_THDVAR_UINT(pause, PLUGIN_VAR_RQCMDARG,
                          "A line to wait at", NULL, NULL, 0, 0, UINT_MAX, 1);
 
+/* Lines for the error log, of each level */
+static int log_check(MYSQL_THD thd, struct st_mysql_sys_var *, void *save,
+                     struct st_mysql_value *value)
+{
+  char buff[80];
+  int length= sizeof(buff);
+  const char *text= value->val_str(value, buff, &length);
+  if (text)
+    text= thd_strmake(thd, text, length);
+  *static_cast<const char **>(save)= text;
+  if (!text)
+    return 0;
+  my_printf_error(1105, "%s, a note", ME_ERROR_LOG_ONLY | ME_NOTE, text);
+  my_printf_error(1105, "%s, a warning", ME_ERROR_LOG_ONLY | ME_WARNING, text);
+  my_printf_error(1105, "%s, an error", ME_ERROR_LOG_ONLY, text);
+  return 0;
+}
+
+static MYSQL_THDVAR_STR(log, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
+                        "A text for the error log, now and, as a note, in the "
+                        "event of each statement", log_check, NULL, NULL);
+
 static my_bool resume;
 
 /* Whatever it is set to, those which wait go on */
@@ -91,6 +119,7 @@ static struct st_mysql_sys_var *system_variables[]=
   MYSQL_SYSVAR(set),
   MYSQL_SYSVAR(pause),
   MYSQL_SYSVAR(resume),
+  MYSQL_SYSVAR(log),
   NULL
 };
 
@@ -251,10 +280,22 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
   const struct mariadb_event_debug *event=
     static_cast<const struct mariadb_event_debug *>(data);
 
+  /* The server may hold any lock, and THDVAR can take one */
+  const bool only_note= event->event_subclass == MARIADB_AUDIT_DEBUG_RAISE ||
+                        event->event_subclass == MARIADB_AUDIT_DEBUG_LOG;
+  bool trace= !only_note && THDVAR(thd, trace);
+
   LOCK_trace.lock();
+  if (only_note)
+  {
+    std::map<unsigned long, bool>::iterator it= traced.find(event->thread_id);
+    trace= it != traced.end() ? it->second : THDVAR((MYSQL_THD) NULL, trace);
+  }
+  else
+    traced[event->thread_id]= trace;
   if (event->may_block)
     services= event->services;
-  if (trace_file && THDVAR(thd, trace))
+  if (trace_file && trace)
   {
     switch (event->event_subclass)
     {
@@ -309,6 +350,17 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
               (int) event->variable.length, event->variable.str);
       break;
     }
+    case MARIADB_AUDIT_DEBUG_LOG:
+    {
+      static const char *levels[]= { "note", "warning", "error" };
+      fprintf(trace_file, "LOG");
+      if (event->routine_type)
+        print_routine(event);
+      fprintf(trace_file, " line=%u %s %.*s\n", event->line,
+              levels[event->level],
+              (int) event->message.length, event->message.str);
+      break;
+    }
     case MARIADB_AUDIT_DEBUG_RESET:
       fprintf(trace_file, "RESET\n");
       break;
@@ -316,6 +368,9 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
       fprintf(trace_file, "STATEMENT");
       print_routine(event);
       fprintf(trace_file, " line=%u depth=%u\n", event->line, event->depth);
+      if (THDVAR(thd, log))
+        my_printf_error(1105, "%s, in an event", ME_ERROR_LOG_ONLY | ME_NOTE,
+                        THDVAR(thd, log));
       if (THDVAR(thd, set))
         set_variable(thd, event->line, THDVAR(thd, set));
       if (THDVAR(thd, variables))

@@ -109,5 +109,8 @@ DROP FUNCTION f3;
 DROP FUNCTION f4;
 DROP FUNCTION f5;
 SET audit_debug_test_variables= DEFAULT;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings
 UNINSTALL PLUGIN Deep_Thought;

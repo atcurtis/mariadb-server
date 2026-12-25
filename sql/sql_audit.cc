@@ -153,6 +153,10 @@ void mysql_audit_release(THD *thd)
   
   if (!thd || !(thd->audit_class_plugins.elements))
     return;
+
+  /* What happens from here on must not be told to a plugin which is gone */
+  const bool save_busy= thd->debug_event_busy;
+  thd->debug_event_busy= true;
   
   plugins= (plugin_ref*) thd->audit_class_plugins.buffer;
   plugins_last= plugins + thd->audit_class_plugins.elements;
@@ -176,6 +180,7 @@ void mysql_audit_release(THD *thd)
   reset_dynamic(&thd->audit_class_plugins);
   bzero(thd->audit_class_mask, sizeof(thd->audit_class_mask));
   thd->audit_plugin_version= -1;
+  thd->debug_event_busy= save_busy;
 }
 
 
@@ -410,6 +415,31 @@ static my_bool plugins_dispatch(THD *thd, plugin_ref plugin, void *arg)
 
 
 /**
+  Distributes an audit event to the plug-ins which a session holds already
+
+  This takes no lock, and so can be used where the server has any of them.
+
+  @param[in] thd
+  @param[in] event_class
+  @param[in] event
+*/
+
+static void mysql_audit_notify_acquired(THD *thd, uint event_class,
+                                        const void *event)
+{
+  struct st_mysql_event_generic event_generic;
+  event_generic.event_class= event_class;
+  event_generic.event= event;
+  set_audit_mask(event_generic.event_class_mask, event_class);
+
+  plugin_ref *plugins= (plugin_ref*) thd->audit_class_plugins.buffer;
+  plugin_ref *plugins_last= plugins + thd->audit_class_plugins.elements;
+  for (; plugins < plugins_last; plugins++)
+    plugins_dispatch(thd, *plugins, &event_generic);
+}
+
+
+/**
   Distributes an audit event to plug-ins
 
   @param[in] thd
@@ -433,16 +463,8 @@ void mysql_audit_notify(THD *thd, uint event_class, const void *event)
   }
   else
   {
-    plugin_ref *plugins, *plugins_last;
-
     mysql_audit_acquire_plugins(thd, event_generic.event_class_mask);
-
-    /* Use the cached set of audit plugins */
-    plugins= (plugin_ref*) thd->audit_class_plugins.buffer;
-    plugins_last= plugins + thd->audit_class_plugins.elements;
-
-    for (; plugins < plugins_last; plugins++)
-      plugins_dispatch(thd, *plugins, &event_generic);
+    mysql_audit_notify_acquired(thd, event_class, event);
   }
 }
 
@@ -493,7 +515,12 @@ static void debug_set_may_block(mariadb_event_debug *event)
 
 static void debug_end(THD *thd)
 {
-  mysql_audit_notify(thd, MARIADB_AUDIT_DEBUG_CLASS, &thd->debug_event);
+  const uint type= thd->debug_event.event_subclass;
+  if (type == MARIADB_AUDIT_DEBUG_RAISE || type == MARIADB_AUDIT_DEBUG_LOG)
+    mysql_audit_notify_acquired(thd, MARIADB_AUDIT_DEBUG_CLASS,
+                                &thd->debug_event);
+  else
+    mysql_audit_notify(thd, MARIADB_AUDIT_DEBUG_CLASS, &thd->debug_event);
   free_root(&thd->debug_event_root, MYF(0));
   thd->debug_event_busy= false;
 }
@@ -656,6 +683,36 @@ void mysql_audit_debug_reset(THD *thd)
 {
   if (debug_begin(thd, MARIADB_AUDIT_DEBUG_RESET))
     debug_end(thd);
+}
+
+
+/** LOG, for a line of the error log */
+
+void mysql_audit_debug_log(THD *thd, enum loglevel level,
+                           const char *message, size_t length)
+{
+  if (mariadb_event_debug *event= debug_begin(thd, MARIADB_AUDIT_DEBUG_LOG))
+  {
+    event->level= level == ERROR_LEVEL ? MARIADB_AUDIT_DEBUG_ERROR :
+                  level == WARNING_LEVEL ? MARIADB_AUDIT_DEBUG_WARNING :
+                                           MARIADB_AUDIT_DEBUG_NOTE;
+    event->message.str= message;
+    event->message.length= length;
+    debug_end(thd);
+  }
+}
+
+
+/**
+  Hold the plugins of the debug class, when a command begins: RAISE and LOG
+  only go to those which the session holds
+*/
+
+void mysql_audit_debug_acquire(THD *thd)
+{
+  unsigned long mask[MYSQL_AUDIT_CLASS_MASK_SIZE];
+  set_audit_mask(mask, MARIADB_AUDIT_DEBUG_CLASS);
+  mysql_audit_acquire_plugins(thd, mask);
 }
 
 

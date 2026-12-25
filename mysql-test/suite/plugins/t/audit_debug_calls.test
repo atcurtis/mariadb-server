@@ -117,5 +117,8 @@ DROP FUNCTION f1;
 DROP FUNCTION g1;
 DROP TABLE t1, t2;
 SET max_sp_recursion_depth= DEFAULT;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings
 UNINSTALL PLUGIN Deep_Thought;

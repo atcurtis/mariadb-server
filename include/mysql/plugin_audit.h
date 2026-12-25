@@ -188,6 +188,12 @@ struct mysql_event_table
   RESET occurs when a client has reset its connection. The session variables,
   those of plugins too, have their defaults again.
 
+  LOG occurs when the session has written a line to the error log. The server
+  may hold any of its locks then, and also for RAISE: a plugin must only take
+  note of these two, and call nothing. THDVAR() of the session can take a lock
+  as well, so whatever decides if a session is of interest has to be known to
+  the plugin already.
+
   The event is only valid during the call. A session has one event at a time:
   what a plugin does during an event raises no other.
 */

@@ -71,6 +71,9 @@ extern void mysql_audit_debug_local(THD *thd, const sp_rcontext *ctx,
                                     const LEX_CSTRING *key,
                                     const LEX_CSTRING *field);
 extern void mysql_audit_debug_reset(THD *thd);
+extern void mysql_audit_debug_log(THD *thd, enum loglevel level,
+                                  const char *message, size_t length);
+extern void mysql_audit_debug_acquire(THD *thd);
 
 #else
 static inline void mysql_audit_notify(THD *thd, uint event_class,
@@ -86,6 +89,7 @@ static inline void mysql_audit_notify(THD *thd, uint event_class,
 #define mysql_audit_debug_variable(thd, kind, name) do { } while (0)
 #define mysql_audit_debug_local(thd, ctx, name, key, field) do { } while (0)
 #define mysql_audit_debug_reset(thd) do { } while (0)
+#define mysql_audit_debug_acquire(thd) do { } while (0)
 #endif
 extern my_bool mysql_audit_release_required(THD *thd);
 extern void mysql_audit_release(THD *thd);

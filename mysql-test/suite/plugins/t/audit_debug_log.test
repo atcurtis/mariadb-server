@@ -1,0 +1,71 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # Lines of the error log, as the audit debug class tells them
+--echo #
+--disable_query_log
+CALL mtr.add_suppression('said here, a');
+CALL mtr.add_suppression('no_such_library');
+--enable_query_log
+INSTALL SONAME 'audit_debug_test';
+
+--delimiter //
+let $statement= SET audit_debug_test_log= 'said here'//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # What the plugin logs in an event is logged, and tells nothing
+CREATE PROCEDURE p1()
+  SET @r= 1//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_log= NULL//
+--delimiter ;
+
+--let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err
+--let SEARCH_PATTERN= \[Note\] .*said here, a note
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= \[Warning\] .*said here, a warning
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= \[ERROR\] .*said here, an error
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= said here, in an event
+--source include/search_pattern_in_file.inc
+
+--echo # An error which is raised while the server has its lock for plugins, as
+--echo # the first thing which a connection does
+SET GLOBAL audit_debug_test_trace= ON;
+connect (con1,localhost,root,,test);
+--replace_regex /'[^']*no_such_library[^']*' .*/LIBRARY/
+--error ER_CANT_OPEN_LIBRARY
+INSTALL SONAME 'no_such_library';
+connection default;
+SET GLOBAL audit_debug_test_trace= OFF;
+let $datadir= `SELECT @@datadir`;
+--echo # events:
+--exec grep -c "RAISE.*no_such_library" $datadir/audit_debug_test.log
+disconnect con1;
+
+--echo # The plugin goes and comes back while it listens
+SET audit_debug_test_trace= ON;
+# It is busy as long as a connection is still ending
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.plugins
+  WHERE plugin_name = 'AUDIT_DEBUG_TEST';
+--source include/wait_condition.inc
+CALL p1();
+INSTALL SONAME 'audit_debug_test';
+--delimiter //
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+--delimiter ;
+
+DROP PROCEDURE p1;
+# It is busy as long as a connection is still ending
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

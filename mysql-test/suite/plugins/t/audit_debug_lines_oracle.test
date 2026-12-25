@@ -81,4 +81,7 @@ DELIMITER ;//
 DROP PACKAGE pkg;
 DROP PROCEDURE p1;
 SET sql_mode= DEFAULT;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

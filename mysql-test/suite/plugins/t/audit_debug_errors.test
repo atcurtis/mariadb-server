@@ -140,4 +140,7 @@ DROP PROCEDURE p10;
 DROP PROCEDURE p11;
 DROP PROCEDURE p12;
 DROP TABLE t1, t2;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

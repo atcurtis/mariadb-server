@@ -1,0 +1,50 @@
+#
+# Lines of the error log, as the audit debug class tells them
+#
+INSTALL SONAME 'audit_debug_test';
+# SET audit_debug_test_log= 'said here'
+# events:
+LOG line=0 note mariadbd: said here, a note
+LOG line=0 warning mariadbd: said here, a warning
+LOG line=0 error mariadbd: said here, an error
+# end
+# What the plugin logs in an event is logged, and tells nothing
+CREATE PROCEDURE p1()
+SET @r= 1//
+# CALL p1()
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=2 depth=0
+VARIABLE PROCEDURE test.p1 line=2 depth=0 user r
+LEAVE PROCEDURE test.p1 depth=0
+# end
+SET audit_debug_test_log= NULL//
+FOUND 1 /\[Note\] .*said here, a note/ in mysqld.1.err
+FOUND 1 /\[Warning\] .*said here, a warning/ in mysqld.1.err
+FOUND 1 /\[ERROR\] .*said here, an error/ in mysqld.1.err
+FOUND 1 /said here, in an event/ in mysqld.1.err
+# An error which is raised while the server has its lock for plugins, as
+# the first thing which a connection does
+SET GLOBAL audit_debug_test_trace= ON;
+connect  con1,localhost,root,,test;
+INSTALL SONAME 'no_such_library';
+ERROR HY000: Can't open shared library LIBRARY
+connection default;
+SET GLOBAL audit_debug_test_trace= OFF;
+# events:
+1
+disconnect con1;
+# The plugin goes and comes back while it listens
+SET audit_debug_test_trace= ON;
+UNINSTALL SONAME 'audit_debug_test';
+CALL p1();
+INSTALL SONAME 'audit_debug_test';
+# CALL p1()
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=2 depth=0
+VARIABLE PROCEDURE test.p1 line=2 depth=0 user r
+LEAVE PROCEDURE test.p1 depth=0
+# end
+DROP PROCEDURE p1;
+UNINSTALL SONAME 'audit_debug_test';

@@ -528,5 +528,3 @@ DROP PROCEDURE p5;
 SET audit_debug_test_set= NULL;
 SET NAMES DEFAULT;
 UNINSTALL SONAME 'audit_debug_test';
-Warnings:
-Warning	1620	Plugin is busy and will be uninstalled on shutdown

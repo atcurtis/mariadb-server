@@ -1670,6 +1670,9 @@ dispatch_command_return dispatch_command(enum enum_server_command command,
   thd->lex->sql_command= SQLCOM_END; /* to avoid confusing VIEW detectors */
   thd->reset_kill_query();
 
+  if (mysql_audit_debug_enabled())
+    mysql_audit_debug_acquire(thd);
+
   DEBUG_SYNC(thd,"dispatch_command_before_set_time");
 
   thd->set_time();

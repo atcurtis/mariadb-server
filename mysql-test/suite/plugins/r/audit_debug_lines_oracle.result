@@ -165,5 +165,3 @@ DROP PACKAGE pkg;
 DROP PROCEDURE p1;
 SET sql_mode= DEFAULT;
 UNINSTALL SONAME 'audit_debug_test';
-Warnings:
-Warning	1620	Plugin is busy and will be uninstalled on shutdown

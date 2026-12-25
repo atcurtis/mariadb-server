@@ -12033,6 +12033,12 @@ int vprint_msg_to_log(enum loglevel level, const char *format, va_list args)
   print_buffer_to_nt_eventlog(level, buff, length, sizeof(buff));
 #endif
 
+  if (mysql_audit_debug_enabled() && mysqld_server_initialized)
+  {
+    if (THD *thd= current_thd)
+      mysql_audit_debug_log(thd, level, buff, MY_MIN(length, sizeof(buff) - 1));
+  }
+
   DBUG_RETURN(0);
 }
 #endif /* EMBEDDED_LIBRARY */

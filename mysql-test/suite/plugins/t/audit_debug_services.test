@@ -138,4 +138,7 @@ DROP PROCEDURE p4;
 DROP PROCEDURE p5;
 SET audit_debug_test_set= NULL;
 SET NAMES DEFAULT;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

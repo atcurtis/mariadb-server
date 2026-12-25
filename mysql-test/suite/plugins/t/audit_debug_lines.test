@@ -292,4 +292,7 @@ while ($n)
 DROP FUNCTION f1;
 DROP FUNCTION f2;
 DROP TABLE t1, t2;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

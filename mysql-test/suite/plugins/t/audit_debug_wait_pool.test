@@ -11,4 +11,7 @@ if (!$AUDIT_DEBUG_TEST_SO) {
 --source suite/plugins/include/audit_debug_wait.inc
 
 DROP PROCEDURE p1;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

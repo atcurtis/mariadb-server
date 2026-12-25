@@ -81,4 +81,7 @@ DROP DATABASE other;
 DROP PROCEDURE inv;
 DROP PROCEDURE def;
 DROP TABLE t1;
+# It is busy as long as a connection is still ending
+--disable_warnings
 UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

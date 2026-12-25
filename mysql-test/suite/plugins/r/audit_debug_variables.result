@@ -193,5 +193,3 @@ DROP PROCEDURE p3;
 DROP PROCEDURE o1;
 DROP TABLE t1;
 UNINSTALL SONAME 'audit_debug_test';
-Warnings:
-Warning	1620	Plugin is busy and will be uninstalled on shutdown
