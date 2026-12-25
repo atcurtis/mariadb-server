@@ -615,6 +615,11 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
   DBUG_ENTER("sp_rcontext::handle_sql_condition");
 
   Diagnostics_area *da= thd->get_stmt_da();
+
+  /* As after nearly every instruction */
+  if (likely(!thd->is_error()) && !da->current_statement_warn_count())
+    DBUG_RETURN(false);
+
   const Sql_condition *found_condition= NULL;
   sp_instr_hpush_jump *handler_entry=
     find_condition_handler(thd, cur_spi, &found_condition);
