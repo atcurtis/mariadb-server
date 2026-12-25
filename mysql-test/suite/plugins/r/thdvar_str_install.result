@@ -1,0 +1,17 @@
+#
+# INSTALL of a plugin with a session variable of type string which has no
+# PLUGIN_VAR_MEMALLOC: the server took it for a global one, and crashed
+#
+INSTALL PLUGIN example SONAME 'ha_example';
+SELECT @@GLOBAL.example_str_thdvar, @@SESSION.example_str_thdvar;
+@@GLOBAL.example_str_thdvar	@@SESSION.example_str_thdvar
+from the file	from the file
+SET example_str_thdvar= 'another';
+ERROR HY000: Variable 'example_str_thdvar' is a read only variable
+connect  con1,localhost,root,,;
+SELECT @@example_str_thdvar;
+@@example_str_thdvar
+from the file
+disconnect con1;
+connection default;
+UNINSTALL PLUGIN example;

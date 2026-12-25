@@ -55,6 +55,7 @@ example_double_thdvar	8.500000
 example_double_var	8.500000
 example_enum_var	e1
 example_int_var	-1
+example_str_thdvar	a string
 example_ulong_var	500
 example_varopt_default	5
 select @@session.example_int_var;
