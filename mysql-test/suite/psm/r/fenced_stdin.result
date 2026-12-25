@@ -1,0 +1,52 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 5;
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.hang() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'hang';
+CREATE FUNCTION test.watch_stdin(path TEXT) RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'watch_stdin';
+CREATE FUNCTION test.read_stdin() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'read_stdin';
+# It ends while a routine runs, though a process started later goes on
+connect  con1,localhost,root;
+SELECT test.watch_stdin('VARDIR/tmp/fenced_stdin');
+test.watch_stdin('VARDIR/tmp/fenced_stdin')
+1
+connect  con2,localhost,root;
+SELECT test.pid() INTO @pid;
+connection con1;
+SELECT test.hang();
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+stdin ended: yes
+the process still runs its routine: yes
+connection con2;
+SELECT test.pid() = @pid AS same_process;
+same_process
+1
+# A routine which reads it waits, until a KILL
+connection con1;
+SELECT test.read_stdin();
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+SELECT test.pid() > 0 AS next_call;
+next_call
+1
+# Both are killed after psm_fence_kill_timeout: not after the test
+gone: yes
+disconnect con1;
+disconnect con2;
+connection default;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+DROP FUNCTION test.pid;
+DROP FUNCTION test.hang;
+DROP FUNCTION test.watch_stdin;
+DROP FUNCTION test.read_stdin;
+UNINSTALL PLUGIN Deep_Thought;

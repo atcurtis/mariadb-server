@@ -516,14 +516,23 @@ int main(int argc, char **argv)
   setproctitle_init(argc, argv, environ);
 #endif
   fmp_argv0_length= strlen(argv[0]);
+  bool leader= argc == 2 && !strcmp(argv[1], "--leader");
+  /*
+    The leader's socket is its stdin, which even a program that starts it for
+    the server, as sudo, leaves open. It uses it as fd 3, and keeps fd 0 too:
+    neither number is free then for a socket or pipe made for a child, whose
+    own these two become (spawn() in fmp_leader.cc).
+  */
+  if (leader && dup2(0, 3) < 0)
+    return 1;
   close_inherited();
   MY_INIT(argv[0]);
-  if (argc == 2 && !strcmp(argv[1], "--leader"))
+  if (leader)
     return fmp_leader();
   if (argc != 3)
   {
-    fprintf(stderr, "usage: mariadbfmp --leader | LIBRARY PLUGIN, with a "
-            "socket on fd 3\n");
+    fprintf(stderr, "usage: mariadbfmp --leader, with a socket on fd 0 | "
+            "LIBRARY PLUGIN, with one on fd 3\n");
     return 2;
   }
   return fmp_run(argv[1], argv[2]);

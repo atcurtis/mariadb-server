@@ -1,0 +1,98 @@
+# The stdin of a fence process: nothing comes on it, and it ends when the
+# process is to shut down, also while a routine runs, so that a thread of a
+# language can wait for that
+# It reads /proc for the processes
+--source suite/psm/include/have_proc.inc
+# The view protocol can't wrap the KILLed SELECT
+--source include/no_view_protocol.inc
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/have_deep_thought.inc
+--source include/count_sessions.inc
+call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");
+
+SET @kill_timeout= @@psm_fence_kill_timeout;
+SET GLOBAL psm_fence_kill_timeout= 5;
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.hang() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'hang';
+CREATE FUNCTION test.watch_stdin(path TEXT) RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'watch_stdin';
+CREATE FUNCTION test.read_stdin() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'read_stdin';
+--let FENCE_FILE= $MYSQLTEST_VARDIR/tmp/fenced_stdin
+
+--echo # It ends while a routine runs, though a process started later goes on
+connect (con1,localhost,root);
+let $id= `SELECT CONNECTION_ID()`;
+--let FENCE_PID= `SELECT test.pid()`
+--replace_result $MYSQLTEST_VARDIR VARDIR
+eval SELECT test.watch_stdin('$FENCE_FILE');
+connect (con2,localhost,root);
+SELECT test.pid() INTO @pid;
+connection con1;
+send SELECT test.hang();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE id = $id AND info = 'SELECT test.hang()' AND time_ms > 500;
+--source include/wait_condition.inc
+--error 1
+--file_exists $FENCE_FILE
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+--perl
+my $seen= 0;
+for (1..100)
+{
+  last if $seen= -e $ENV{FENCE_FILE};
+  select(undef, undef, undef, 0.05);
+}
+my $state= '';
+if (open(my $s, '<', "/proc/$ENV{FENCE_PID}/stat")) { $state= $1 if <$s> =~ /\) (\S)/; }
+print "stdin ended: ", ($seen ? "yes" : "no"), "\n";
+print "the process still runs its routine: ",
+      ($state ne '' && $state ne 'Z' ? "yes" : "no"), "\n";
+EOF
+--error 0,1
+--remove_file $FENCE_FILE
+connection con2;
+SELECT test.pid() = @pid AS same_process;
+
+--echo # A routine which reads it waits, until a KILL
+connection con1;
+--let FENCE_PID2= `SELECT test.pid()`
+send SELECT test.read_stdin();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE id = $id AND info = 'SELECT test.read_stdin()' AND time_ms > 1000;
+--source include/wait_condition.inc
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+SELECT test.pid() > 0 AS next_call;
+--echo # Both are killed after psm_fence_kill_timeout: not after the test
+--perl
+for (1..200)
+{
+  last unless -e "/proc/$ENV{FENCE_PID}" || -e "/proc/$ENV{FENCE_PID2}";
+  select(undef, undef, undef, 0.1);
+}
+print "gone: ", (-e "/proc/$ENV{FENCE_PID}" || -e "/proc/$ENV{FENCE_PID2}" ?
+                 "no" : "yes"), "\n";
+EOF
+
+disconnect con1;
+disconnect con2;
+connection default;
+SET GLOBAL psm_fence_kill_timeout= @kill_timeout;
+DROP FUNCTION test.pid;
+DROP FUNCTION test.hang;
+DROP FUNCTION test.watch_stdin;
+DROP FUNCTION test.read_stdin;
+--source include/wait_until_count_sessions.inc
+UNINSTALL PLUGIN Deep_Thought;
