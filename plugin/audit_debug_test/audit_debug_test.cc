@@ -94,6 +94,27 @@ static MYSQL_THDVAR_STR(log, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
                         "A text for the error log, now and, as a note, in the "
                         "event of each statement", log_check, NULL, NULL);
 
+/* A note says if the session with this number has this cookie */
+static int check_cookie(MYSQL_THD, struct st_mysql_sys_var *, void *save,
+                        struct st_mysql_value *value)
+{
+  char buff[80];
+  int length= sizeof(buff);
+  const char *text= value->val_str(value, buff, &length);
+  const char *cookie= text ? strchr(text, ':') : NULL;
+  *static_cast<const char **>(save)= NULL;
+  if (cookie++)
+    my_printf_error(1105, "%s", ME_NOTE,
+                    services->check_cookie(strtoul(text, NULL, 10), cookie,
+                                           text + length - cookie) ?
+                    "refused" : "agreed");
+  return 0;
+}
+
+static MYSQL_THDVAR_STR(cookie, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
+                        "session:cookie, to ask if it has that",
+                        check_cookie, NULL, NULL);
+
 static my_bool resume;
 
 /* Whatever it is set to, those which wait go on */
@@ -120,6 +141,7 @@ static struct st_mysql_sys_var *system_variables[]=
   MYSQL_SYSVAR(pause),
   MYSQL_SYSVAR(resume),
   MYSQL_SYSVAR(log),
+  MYSQL_SYSVAR(cookie),
   NULL
 };
 
@@ -396,8 +418,9 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
 }
 
 
-static int init(void *)
+static int init(void *arg)
 {
+  services= static_cast<const struct mariadb_audit_debug_services *>(arg);
   if (!(trace_file= fopen(LOG_NAME, "w")))
     return 1;
   return 0;

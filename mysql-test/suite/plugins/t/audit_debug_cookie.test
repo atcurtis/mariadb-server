@@ -1,0 +1,96 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # debug_dap_cookie: the user of a session agrees to be watched
+--echo #
+SELECT @@debug_dap_cookie = '' AS none;
+--error ER_LOCAL_VARIABLE
+SET GLOBAL debug_dap_cookie= 'all';
+--error ER_INCORRECT_GLOBAL_LOCAL_VAR
+SELECT @@GLOBAL.debug_dap_cookie;
+--error ER_SET_STATEMENT_NOT_SUPPORTED
+SET STATEMENT debug_dap_cookie= 'x' FOR SELECT 1;
+
+--echo # It is set before there is a plugin, by a session which does nothing then
+connect (con1,localhost,root,,test);
+let $id= `SELECT CONNECTION_ID()`;
+SET debug_dap_cookie= 'secret one';
+SELECT @@debug_dap_cookie;
+connection default;
+SELECT @@debug_dap_cookie = '' AS none;
+INSTALL SONAME 'audit_debug_test';
+--disable_query_log
+eval SET audit_debug_test_cookie= '$id:secret one';
+eval SET audit_debug_test_cookie= '$id:secret two';
+eval SET audit_debug_test_cookie= '$id:secret';
+eval SET audit_debug_test_cookie= '$id:';
+SET audit_debug_test_cookie= '99999999:secret one';
+--echo # A session without one
+let $own= `SELECT CONNECTION_ID()`;
+eval SET audit_debug_test_cookie= '$own:';
+eval SET audit_debug_test_cookie= '$own:secret one';
+--enable_query_log
+
+--echo # It is still there for a plugin which is installed again
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.plugins
+  WHERE plugin_name = 'AUDIT_DEBUG_TEST';
+--source include/wait_condition.inc
+INSTALL SONAME 'audit_debug_test';
+--disable_query_log
+eval SET audit_debug_test_cookie= '$id:secret one';
+--enable_query_log
+
+--echo # A routine can't agree for the user, nor see what the user has set
+connection con1;
+--delimiter //
+CREATE PROCEDURE p1()
+  SET debug_dap_cookie= 'mine'//
+CREATE PROCEDURE p2()
+  SELECT @@debug_dap_cookie = '' AS hidden//
+CREATE FUNCTION f1() RETURNS TEXT
+  RETURN @@debug_dap_cookie//
+--delimiter ;
+--error ER_SP_BADSTATEMENT
+CALL p1();
+CALL p2();
+SELECT f1() = '' AS hidden;
+SELECT @@debug_dap_cookie;
+
+--echo # The user takes it back
+SET debug_dap_cookie= NULL;
+connection default;
+--disable_query_log
+eval SET audit_debug_test_cookie= '$id:secret one';
+connection con1;
+SET debug_dap_cookie= 'again';
+connection default;
+eval SET audit_debug_test_cookie= '$id:again';
+connection con1;
+SET debug_dap_cookie= DEFAULT;
+connection default;
+eval SET audit_debug_test_cookie= '$id:again';
+--enable_query_log
+
+--echo # And it is gone when the connection is reset, or has another user
+connection con1;
+SET debug_dap_cookie= 'again';
+reset_connection;
+SELECT @@debug_dap_cookie = '' AS none;
+SET debug_dap_cookie= 'again';
+change_user root,,test;
+SELECT @@debug_dap_cookie = '' AS none;
+
+connection default;
+disconnect con1;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP FUNCTION f1;
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

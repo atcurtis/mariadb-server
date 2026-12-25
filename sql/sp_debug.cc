@@ -609,8 +609,28 @@ static int debug_wake(unsigned long thread_id)
 }
 
 
+static int debug_check_cookie(unsigned long thread_id, const char *cookie,
+                              size_t length)
+{
+  THD *thd= find_thread_by_id(thread_id);
+  if (!thd)
+    return 1;
+  bool differs= !length || thd->debug_dap_cookie.length != length;
+  if (!differs)
+  {
+    /* It takes as long wherever the first difference is */
+    volatile uchar diff= 0;
+    for (size_t i= 0; i < length; i++)
+      diff= diff | (uchar) (cookie[i] ^ thd->debug_dap_cookie.str[i]);
+    differs= diff != 0;
+  }
+  mysql_mutex_unlock(&thd->LOCK_thd_kill);
+  return differs;
+}
+
+
 const struct mariadb_audit_debug_services sp_debug_services=
 {
   debug_frame, debug_variable, debug_set_variable, debug_lines, debug_wait,
-  debug_wake, debug_return_value
+  debug_wake, debug_return_value, debug_check_cookie
 };

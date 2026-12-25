@@ -1,0 +1,88 @@
+#
+# debug_dap_cookie: the user of a session agrees to be watched
+#
+SELECT @@debug_dap_cookie = '' AS none;
+none
+1
+SET GLOBAL debug_dap_cookie= 'all';
+ERROR HY000: Variable 'debug_dap_cookie' is a SESSION variable and can't be used with SET GLOBAL
+SELECT @@GLOBAL.debug_dap_cookie;
+ERROR HY000: Variable 'debug_dap_cookie' is a SESSION variable
+SET STATEMENT debug_dap_cookie= 'x' FOR SELECT 1;
+ERROR 42000: The system variable debug_dap_cookie cannot be set in SET STATEMENT.
+# It is set before there is a plugin, by a session which does nothing then
+connect  con1,localhost,root,,test;
+SET debug_dap_cookie= 'secret one';
+SELECT @@debug_dap_cookie;
+@@debug_dap_cookie
+secret one
+connection default;
+SELECT @@debug_dap_cookie = '' AS none;
+none
+1
+INSTALL SONAME 'audit_debug_test';
+Warnings:
+Note	1105	agreed
+Warnings:
+Note	1105	refused
+Warnings:
+Note	1105	refused
+Warnings:
+Note	1105	refused
+Warnings:
+Note	1105	refused
+# A session without one
+Warnings:
+Note	1105	refused
+Warnings:
+Note	1105	refused
+# It is still there for a plugin which is installed again
+UNINSTALL SONAME 'audit_debug_test';
+INSTALL SONAME 'audit_debug_test';
+Warnings:
+Note	1105	agreed
+# A routine can't agree for the user, nor see what the user has set
+connection con1;
+CREATE PROCEDURE p1()
+SET debug_dap_cookie= 'mine'//
+CREATE PROCEDURE p2()
+SELECT @@debug_dap_cookie = '' AS hidden//
+CREATE FUNCTION f1() RETURNS TEXT
+RETURN @@debug_dap_cookie//
+CALL p1();
+ERROR 0A000: SET debug_dap_cookie is not allowed in stored procedures
+CALL p2();
+hidden
+1
+SELECT f1() = '' AS hidden;
+hidden
+1
+SELECT @@debug_dap_cookie;
+@@debug_dap_cookie
+secret one
+# The user takes it back
+SET debug_dap_cookie= NULL;
+connection default;
+Warnings:
+Note	1105	refused
+Warnings:
+Note	1105	agreed
+Warnings:
+Note	1105	refused
+# And it is gone when the connection is reset, or has another user
+connection con1;
+SET debug_dap_cookie= 'again';
+SELECT @@debug_dap_cookie = '' AS none;
+none
+1
+SET debug_dap_cookie= 'again';
+change_user root,,test;
+SELECT @@debug_dap_cookie = '' AS none;
+none
+1
+connection default;
+disconnect con1;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP FUNCTION f1;
+UNINSTALL SONAME 'audit_debug_test';

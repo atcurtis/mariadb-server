@@ -270,7 +270,9 @@ enum mariadb_audit_debug_wait
 
 /*
   What a plugin can do during an event which has may_block, in the thread
-  which it is called in. Only wake() is for other threads, at any time.
+  which it is called in. Only wake() and check_cookie() are for other threads,
+  at any time. The init() of a plugin of this class gets a pointer to these as
+  its argument.
 
   Frame 0 is the routine which the event is about, 1 its caller, and so on. A
   path is the number of a variable, then the number of a field or an element
@@ -312,6 +314,15 @@ struct mariadb_audit_debug_services
     It has no name, and is valid as long as that of variable()
   */
   int (*return_value)(MYSQL_THD thd, struct mariadb_audit_debug_value *to);
+  /*
+    Has the user of a session agreed to be watched by whoever knows this? That
+    is so when the session has set debug_dap_cookie to it, whether or not the
+    plugin was there then. Returns 0 if it has, and 1 if it has another or
+    none, or if there is no such session. For any thread at any time. VARIABLE
+    tells when a session sets it again, and RESET when it has none any more.
+  */
+  int (*check_cookie)(unsigned long thread_id, const char *cookie,
+                      size_t length);
 };
 
 /* What does not apply to an event is NULL or 0 */

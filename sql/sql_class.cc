@@ -1583,6 +1583,25 @@ void THD::init_for_queries()
 */
 
 
+#ifndef EMBEDDED_LIBRARY
+bool THD::set_debug_dap_cookie(const LEX_CSTRING &cookie)
+{
+  char *str= NULL;
+  if (cookie.length &&
+      !(str= my_strndup(PSI_INSTRUMENT_ME, cookie.str, cookie.length,
+                        MYF(MY_WME))))
+    return true;
+  mysql_mutex_lock(&LOCK_thd_kill);
+  char *old= const_cast<char *>(debug_dap_cookie.str);
+  debug_dap_cookie.str= str;
+  debug_dap_cookie.length= cookie.length;
+  mysql_mutex_unlock(&LOCK_thd_kill);
+  my_free(old);
+  return false;
+}
+#endif
+
+
 void THD::change_user(void)
 {
 #ifdef WITH_WSREP
@@ -1600,6 +1619,10 @@ void THD::change_user(void)
     cleanup();
   cleanup_done= 0;
   reset_killed();
+#ifndef EMBEDDED_LIBRARY
+  /* The next user has not agreed to anything */
+  set_debug_dap_cookie(null_clex_str);
+#endif
   /* Clear errors from the previous THD */
   my_errno= 0;
   if (mysys_var)
@@ -1896,6 +1919,9 @@ THD::~THD()
   DBUG_ENTER("~THD()");
   /* Make sure threads are not available via server_threads.  */
   assert_not_linked();
+#ifndef EMBEDDED_LIBRARY
+  my_free(const_cast<char *>(debug_dap_cookie.str));
+#endif
   if (m_psi)
     PSI_CALL_set_thread_THD(m_psi, 0);
 

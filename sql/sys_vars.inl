@@ -1925,6 +1925,70 @@ public:
 };
 #endif /* defined(ENABLED_DEBUG_SYNC) */
 
+#ifndef EMBEDDED_LIBRARY
+/**
+  The class for @@debug_dap_cookie: the user of a session agrees to be watched
+  by whoever knows it. A routine must not do that for the user, nor get to know
+  it
+*/
+class Sys_var_debug_dap_cookie: public sys_var
+{
+public:
+  Sys_var_debug_dap_cookie(const char *name_arg, const char *comment,
+                           int flag_args)
+    : sys_var(&all_sys_vars, name_arg, comment, flag_args, 0, NO_GETOPT,
+              NO_ARG, SHOW_CHAR, 0, NULL, VARIABLE_NOT_IN_BINLOG,
+              NULL, NULL, NULL)
+  {
+    SYSVAR_ASSERT(scope() == ONLY_SESSION);
+    option.var_type|= GET_STR;
+  }
+  static bool in_routine(THD *thd)
+  { return thd->debug_frame || thd->in_sub_stmt; }
+  bool do_check(THD *thd, set_var *var) override
+  {
+    char buff[STRING_BUFFER_USUAL_SIZE];
+    String str(buff, sizeof(buff), system_charset_info), *res;
+    if (!(res= var->value->val_str(&str)))
+    {
+      var->save_result.string_value= empty_lex_str;
+      return thd->is_error();
+    }
+    return thd->convert_string(&var->save_result.string_value,
+                               system_charset_info, res->ptr(), res->length(),
+                               res->charset());
+  }
+  bool session_update(THD *thd, set_var *var) override
+  {
+    if (in_routine(thd))
+    {
+      my_error(ER_SP_BADSTATEMENT, MYF(0), "SET debug_dap_cookie");
+      return true;
+    }
+    LEX_CSTRING cookie= { var->save_result.string_value.str,
+                          var->save_result.string_value.length };
+    return thd->set_debug_dap_cookie(cookie);
+  }
+  bool global_update(THD *thd, set_var *var) override
+  {
+    DBUG_ASSERT(FALSE);
+    return true;
+  }
+  void session_save_default(THD *thd, set_var *var) override
+  { var->save_result.string_value= empty_lex_str; }
+  void global_save_default(THD *thd, set_var *var) override
+  { DBUG_ASSERT(FALSE); }
+  const uchar *session_value_ptr(THD *thd, const LEX_CSTRING *base) const
+    override
+  {
+    return (const uchar *) (thd->debug_dap_cookie.str && !in_routine(thd) ?
+                            thd->debug_dap_cookie.str : "");
+  }
+  const uchar *default_value_ptr(THD *thd) const override
+  { return (const uchar *) ""; }
+};
+#endif /* EMBEDDED_LIBRARY */
+
 
 /**
   The class for bit variables - a variant of boolean that stores the value

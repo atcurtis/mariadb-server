@@ -5017,6 +5017,15 @@ static Sys_var_debug_sync Sys_debug_sync(
        DEFAULT(0), NO_MUTEX_GUARD, NOT_IN_BINLOG, ON_CHECK(check_has_super));
 #endif /* defined(ENABLED_DEBUG_SYNC) */
 
+#ifndef EMBEDDED_LIBRARY
+static Sys_var_debug_dap_cookie Sys_debug_dap_cookie(
+       "debug_dap_cookie",
+       "A text of your own choice. Who knows it can watch, pause and change "
+       "the stored routines of this session, with a plugin for debugging. "
+       "Empty if nobody can",
+       NO_SET_STMT sys_var::ONLY_SESSION);
+#endif
+
 static bool fix_autocommit(sys_var *self, THD *thd, enum_var_type type)
 {
   if (type == OPT_GLOBAL)

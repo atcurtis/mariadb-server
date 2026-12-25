@@ -1,0 +1,31 @@
+#
+# Only for a session, empty until it is set
+#
+--source include/not_embedded.inc
+
+SELECT @@debug_dap_cookie = '', @@SESSION.debug_dap_cookie = '';
+SELECT variable_value = '' FROM information_schema.session_variables
+  WHERE variable_name = 'debug_dap_cookie';
+--error ER_INCORRECT_GLOBAL_LOCAL_VAR
+SELECT @@GLOBAL.debug_dap_cookie;
+--error ER_LOCAL_VARIABLE
+SET GLOBAL debug_dap_cookie= 'a';
+SHOW GLOBAL VARIABLES LIKE 'debug_dap_cookie';
+
+SET SESSION debug_dap_cookie= 'a text';
+SELECT @@debug_dap_cookie;
+SHOW VARIABLES LIKE 'debug_dap_cookie';
+SET debug_dap_cookie= CONCAT('a', 1);
+SELECT @@debug_dap_cookie;
+SET NAMES latin1;
+SET debug_dap_cookie= _latin1 0xE9;
+SELECT HEX(CONVERT(@@debug_dap_cookie USING utf8mb4));
+SET NAMES utf8mb4;
+SET debug_dap_cookie= DEFAULT;
+SELECT @@debug_dap_cookie = '';
+SET debug_dap_cookie= 'a';
+SET debug_dap_cookie= '';
+SELECT @@debug_dap_cookie = '';
+SET debug_dap_cookie= 'a';
+SET debug_dap_cookie= NULL;
+SELECT @@debug_dap_cookie = '';

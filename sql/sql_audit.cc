@@ -293,7 +293,11 @@ int initialize_audit_plugin(void *plugin_)
     return 1;
   }
 
-  if (plugin->plugin->init && plugin->plugin->init(NULL))
+  /* Those of the debug class can have a thread which needs the services */
+  void *services= data->class_mask[0] & MARIADB_AUDIT_DEBUG_CLASSMASK ?
+                  const_cast<mariadb_audit_debug_services *>(&sp_debug_services) :
+                  NULL;
+  if (plugin->plugin->init && plugin->plugin->init(services))
   {
     sql_print_error("Plugin '%s' init function returned error.",
                     plugin->name.str);
