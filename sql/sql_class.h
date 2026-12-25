@@ -4637,6 +4637,9 @@ public:
   */
   unsigned long audit_class_mask[MYSQL_AUDIT_CLASS_MASK_SIZE];
   int audit_plugin_version;
+  /** @@debug_dap_cookie. Only this thread changes it, under LOCK_thd_kill */
+  LEX_CSTRING debug_dap_cookie= {NULL, 0};
+  bool set_debug_dap_cookie(const LEX_CSTRING &cookie);
 #endif
 
 #if defined(ENABLED_DEBUG_SYNC)
