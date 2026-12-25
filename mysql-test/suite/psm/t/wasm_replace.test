@@ -1,0 +1,45 @@
+#
+# A library replaced while another session makes its missing compiled file
+# again: the new one stays
+#
+--source include/not_embedded.inc
+--source include/have_psmwasm_plugin.inc
+
+let $cache= `SELECT @@psm_cache_dir`;
+
+# f() is 1, and takes some seconds to compile
+--disable_query_log
+SET @slow= CONCAT('(component (core module $m (func (export "f") (result i32)
+  (local i32) ',
+  REPEAT('(local.set 0(i32.xor(local.get 0)(i32.load8_u(local.get 0))))',
+         200000),
+  '(i32.const 1)) (memory 1)) (core instance $i (instantiate $m))
+  (func (export "f") (result s32) (canon lift (core func $i "f"))))');
+EXECUTE IMMEDIATE CONCAT('CREATE LIBRARY l LANGUAGE Wasm AS ', QUOTE(@slow));
+--enable_query_log
+CREATE FUNCTION f() RETURNS INT NO SQL
+  LANGUAGE Wasm USING (l) EXTERNAL NAME 'f';
+
+--remove_file $cache/wasm/test.l
+--connect (con1,localhost,root,,)
+let $id= `SELECT CONNECTION_ID()`;
+--echo # This session compiles the old one
+--send SELECT f() IN (1, 2)
+--connection default
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.PROCESSLIST
+  WHERE ID = $id AND INFO LIKE 'SELECT f()%' AND TIME_MS > 200;
+--source include/wait_condition.inc
+CREATE OR REPLACE LIBRARY l LANGUAGE Wasm AS $$(component
+  (core module $m (func (export "f") (result i32) (i32.const 2)))
+  (core instance $i (instantiate $m))
+  (func (export "f") (result s32) (canon lift (core func $i "f"))))$$;
+SELECT f();
+--connection con1
+--reap
+--echo # Both have the new one from now on
+SELECT f();
+--disconnect con1
+--connection default
+SELECT f();
+
+--source suite/psm/include/wasm_cleanup.inc

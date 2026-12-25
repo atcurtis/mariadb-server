@@ -1,0 +1,25 @@
+CREATE FUNCTION f() RETURNS INT NO SQL
+LANGUAGE Wasm USING (l) EXTERNAL NAME 'f';
+connect  con1,localhost,root,,;
+# This session compiles the old one
+SELECT f() IN (1, 2);
+connection default;
+CREATE OR REPLACE LIBRARY l LANGUAGE Wasm AS $$(component
+(core module $m (func (export "f") (result i32) (i32.const 2)))
+(core instance $i (instantiate $m))
+(func (export "f") (result s32) (canon lift (core func $i "f"))))$$;
+SELECT f();
+f()
+2
+connection con1;
+f() IN (1, 2)
+1
+# Both have the new one from now on
+SELECT f();
+f()
+2
+disconnect con1;
+connection default;
+SELECT f();
+f()
+2

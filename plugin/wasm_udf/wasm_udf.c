@@ -371,14 +371,6 @@ static struct wasm_session *session_of(MYSQL_THD thd)
 }
 
 
-static my_bool same_file(const struct stat *a, const struct stat *b)
-{
-  return a->st_dev == b->st_dev && a->st_ino == b->st_ino &&
-         a->st_size == b->st_size && a->st_mtim.tv_sec == b->st_mtim.tv_sec &&
-         a->st_mtim.tv_nsec == b->st_mtim.tv_nsec;
-}
-
-
 /*
   A library as it is now. One that was replaced since the session last used
   it is opened again, and its data is lost with the old instance.
@@ -396,7 +388,7 @@ static struct wasm_library *open_library(MYSQL_THD thd,
   for (library= session->libraries; library; library= library->next)
     if (library->path && !strcmp(library->path, path))
     {
-      if (!stat(path, &file) && same_file(&file, &library->file))
+      if (!stat(path, &file) && wasm_same_file(&file, &library->file))
         return library;
       forget_library(session, library);
       break;

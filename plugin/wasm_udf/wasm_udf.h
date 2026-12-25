@@ -53,6 +53,8 @@ int wasm_failed(wasmtime_error_t *error, const char *what);
 #define WASM_PATH_LENGTH (2 * FN_REFLEN)
 /* The library's file in the cache; non-zero with an error if too long */
 int wasm_library_path(const struct st_mysql_psm_using *library, char *path);
+/* If two looks at a name in the cache found the same file */
+my_bool wasm_same_file(const struct stat *a, const struct stat *b);
 /*
   The compiled component in the file at path, which is made again if it is
   missing or no file of this Wasmtime; file is set to what fstat() would say
