@@ -1,0 +1,98 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE LIBRARY l LANGUAGE Deep_Thought AS $$one$$;
+CREATE FUNCTION loaded() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'loaded_version';
+SET @loaded= loaded();
+CREATE FUNCTION asked() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library_version:test.l';
+CREATE FUNCTION used() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (l) EXTERNAL NAME 'library_versions';
+CREATE FUNCTION used_inline() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (l) AS $$library_versions$$;
+# The same wherever a language learns it
+SET @one= asked();
+SELECT @one RLIKE '^[0-9a-f]{32}$' AS is_a_hash, @loaded = @one AS loaded,
+used() = @one AS used, used_inline() = @one AS used_inline;
+is_a_hash	loaded	used	used_inline
+1	1	1	1
+# In a fence process and in the server
+CREATE FUNCTION in_fence() RETURNS TEXT NO SQL LANGUAGE Deep_Thought FENCED
+USING (l) EXTERNAL NAME 'library_versions';
+CREATE FUNCTION in_server() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+NOT FENCED USING (l) EXTERNAL NAME 'library_versions';
+SELECT @fenced = @one AS fenced, in_server() = @one AS not_fenced;
+fenced	not_fenced
+1	1
+# In a session with another time zone and character set
+connect  other, localhost, root,, test;
+SET time_zone= '+09:00', NAMES latin1;
+SELECT used() = asked() AS same;
+same
+1
+disconnect other;
+connection default;
+as_here
+1
+# Another definition has another version, and an old one its old one
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$two$$;
+SET @loaded= loaded(), @two= asked();
+SELECT @two <> @one AS other, @loaded = @two AS loaded, used() = @two AS used,
+used_inline() = @two AS used_inline;
+other	loaded	used	used_inline
+1	1	1	1
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$one$$;
+SELECT asked() = @one AS as_at_first, used() = @one AS used;
+as_at_first	used
+1	1
+SELECT loaded() = @one AS loaded;
+loaded
+1
+# What doesn't change the definition doesn't change the version
+OPTIMIZE LIBRARY l;
+Library	Op	Msg_type	Msg_text
+test.l	optimize	status	OK
+SELECT loaded() = @one AS loaded;
+loaded
+1
+ALTER LIBRARY l COMMENT 'a comment';
+SELECT asked() = @one AS asked, used() = @one AS used;
+asked	used
+1	1
+# Text outside ASCII, given in two character sets
+SET NAMES utf8mb4;
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$é$$;
+SET @loaded= loaded(), @e= asked();
+SELECT @loaded = @e AS loaded, used() = @e AS used;
+loaded	used
+1	1
+FLUSH TABLES;
+SELECT asked() = @e AS read_again;
+read_again
+1
+connect  other, localhost, root,, test;
+SET NAMES latin1;
+disconnect other;
+connection default;
+other_session
+1
+# A file's name is not the same text as code
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS 'version.x';
+SET @code= asked();
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought EXTERNAL NAME 'version.x';
+SET @loaded= loaded(), @file= asked();
+SELECT @file <> @code AS other, @loaded = @file AS loaded,
+used() = @file AS used;
+other	loaded	used
+1	1	1
+# A library dropped since has none
+DROP LIBRARY l;
+SELECT used() = '' AS none, asked() = '' AS missing;
+none	missing
+1	1
+DROP FUNCTION loaded;
+DROP FUNCTION asked;
+DROP FUNCTION used;
+DROP FUNCTION used_inline;
+DROP FUNCTION in_fence;
+DROP FUNCTION in_server;
+UNINSTALL PLUGIN Deep_Thought;

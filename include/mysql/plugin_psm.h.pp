@@ -865,6 +865,8 @@ struct st_mysql_psm_using
   size_t name_length;
   const char *alias;
   size_t alias_length;
+  const char *version;
+  size_t version_length;
 };
 enum enum_psm_library_op
 {
@@ -879,6 +881,8 @@ struct st_mysql_psm_library
   char external;
   const char *body;
   size_t body_length;
+  const char *version;
+  size_t version_length;
 };
 struct st_mysql_psmlanguage
 {

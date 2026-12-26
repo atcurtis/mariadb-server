@@ -40,7 +40,7 @@
 #include <string>
 #include <mutex>
 
-#define PSM_FENCE_PROTOCOL_VERSION 5
+#define PSM_FENCE_PROTOCOL_VERSION 6
 
 /*
   The messages, and their bodies. A variable is bytes, an option as on a
@@ -66,11 +66,11 @@
   FIND, COMPILE  bytes the name or code, uint32 count, then for each
                  parameter bytes name, uint32 mode, bytes type, then uint32
                  count, and for each library of USING bytes db, bytes name,
-                 bytes alias
+                 bytes alias, bytes version
                  reply: uint64 handle
   LOAD_LIBRARY   uint8 op (enum_psm_library_op), bytes db, bytes name,
                  uint8 external, bytes body (the code, or the full path of
-                 the file)
+                 the file), bytes version
   EXECUTE        uint64 handle, uint8
                  is_function, uint8 no_sql, bytes routine_name, uint64
                  connection_id, uint32 session_status(), uint32 count, then
@@ -109,9 +109,9 @@
   LIBRARY        bytes db, bytes name: psm_library() of the plugin, while
                  FIND, COMPILE or LOAD_LIBRARY waits (LOAD_LIBRARY has no
                  call)
-                 reply: result 0, uint8 external, bytes body; or result 1
-                 for a library which doesn't exist; or -1 after an error,
-                 which the server keeps
+                 reply: result 0, uint8 external, bytes body, bytes version;
+                 or result 1 for a library which doesn't exist; or -1 after
+                 an error, which the server keeps
   The fmp leader (mariadbfmp --leader), on its own channel, forks the fence
   processes and waits for them; the server asks it, one request at a time,
   and each gets a REPLY:
