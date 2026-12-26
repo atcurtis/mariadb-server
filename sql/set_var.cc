@@ -750,7 +750,7 @@ sys_var *intern_find_sys_var(const char *str, size_t length)
   sys_var *var;
 
   /*
-    This function is only called from the sql_plugin.cc.
+    This function is only called from sql_plugin.cc and sp_debug.cc.
     A lock on LOCK_system_variable_hash should be held
   */
   var= (sys_var*) my_hash_search(&system_variable_hash,

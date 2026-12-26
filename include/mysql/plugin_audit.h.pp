@@ -831,6 +831,11 @@ struct mariadb_audit_debug_services
   int (*return_value)(THD* thd, struct mariadb_audit_debug_value *to);
   int (*check_cookie)(unsigned long long thread_id, const char *cookie,
                       size_t length);
+  int (*other_variable)(THD* thd, int kind, const char *name,
+                        size_t length, struct mariadb_audit_debug_value *to);
+  unsigned int (*variable_names)(THD* thd, int kind,
+                                 MYSQL_CONST_LEX_STRING *to,
+                                 unsigned int size);
 };
 struct mariadb_event_debug
 {

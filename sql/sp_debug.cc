@@ -13,7 +13,7 @@
    along with this program; if not, write to the Free Software
    Foundation, Inc., 31 Milk Street, # 960789, Boston, MA 02196 USA */
 
-#include "mariadb.h"
+#include "sql_plugin.h"                         // SHOW_SYS
 #include "sql_priv.h"
 #include "sql_class.h"
 #include "sql_audit.h"
@@ -27,6 +27,7 @@
 #include "sp_pcontext.h"
 #include "sql_type_composite.h"
 #include "field_composite.h"
+#include "sys_vars_shared.h"
 #include "sp_debug.h"
 
 /*
@@ -632,9 +633,164 @@ static int debug_check_cookie(unsigned long long thread_id,
 }
 
 
+/** The cookie is not told: who asks may not be who the user gave it to */
+
+static bool is_cookie(const LEX_CSTRING &name)
+{
+  return !strcmp(name.str, "debug_dap_cookie");
+}
+
+
+static int debug_other_variable(MYSQL_THD thd, int kind, const char *name,
+                                size_t length,
+                                struct mariadb_audit_debug_value *to)
+{
+  Debug_error_handler errors;
+  bool res= true;
+
+  free_root(&thd->debug_event_root, MYF(0));
+  if (!length || length > NAME_LEN)
+    return 1;
+  to->children= 0;
+  to->is_null= 0;
+  to->type= to->value= empty_clex_str;
+
+  thd->push_internal_handler(&errors);
+  if (kind == MARIADB_AUDIT_DEBUG_USER)
+  {
+    LEX_CSTRING key= { name, length };
+    if (user_var_entry *entry= get_variable(&thd->user_vars, &key, false))
+    {
+      StringBuffer<MAX_FIELD_WIDTH> buf;
+      /* A text is a blob with a character set there */
+      const Type_handler *handler= entry->type_handler();
+      const Name type= handler == &type_handler_long_blob &&
+                       entry->charset() && entry->charset() != &my_charset_bin ?
+                       Name(STRING_WITH_LEN("longtext")) : handler->name();
+      bool is_null;
+      String *str= entry->val_str(&is_null, &buf, NOT_FIXED_DEC);
+      to->is_null= is_null;
+      res= (!is_null && !str) ||
+           copy_text(thd, &to->name, entry->name.str, entry->name.length,
+                     system_charset_info) ||
+           copy_text(thd, &to->type, type.ptr(), type.length(),
+                     system_charset_info) ||
+           (!is_null && copy_text(thd, &to->value, str->ptr(), str->length(),
+                                  str->charset()));
+    }
+  }
+  else if (kind == MARIADB_AUDIT_DEBUG_SESSION ||
+           kind == MARIADB_AUDIT_DEBUG_GLOBAL)
+  {
+    const enum_var_type scope= kind == MARIADB_AUDIT_DEBUG_GLOBAL ?
+                               OPT_GLOBAL : OPT_SESSION;
+    /* Some variables make their text there, once for each time */
+    MEM_ROOT *mem_root= thd->mem_root;
+    thd->mem_root= &thd->debug_event_root;
+    /* This keeps a plugin with its variables */
+    mysql_prlock_rdlock(&LOCK_system_variables_hash);
+    sys_var *var= intern_find_sys_var(name, length);
+    if (var && !var->check_type(scope) && !is_cookie(var->name))
+    {
+      char buff[SHOW_VAR_FUNC_BUFF_SIZE];
+      SHOW_VAR show= { var->name.str, var, SHOW_SYS };
+      const CHARSET_INFO *cs= system_charset_info;
+      size_t text_length;
+      /*
+        Only a global value can change under us, e.g. a ptr/size pair. As for
+        the session tracker, a plugin's session variable may be copied from
+        the global ones, and one only of the session may take the lock
+      */
+      const bool lock= scope == OPT_GLOBAL || var->cast_pluginvar() ||
+                       var->scope() != sys_var::SESSION;
+      if (lock)
+        mysql_mutex_lock(&LOCK_global_system_variables);
+      const char *text= get_one_variable(thd, &show,
+                                         lock ? scope : SHOW_OPT_SESSION_NO_LOCK,
+                                         SHOW_SYS, NULL, &cs, buff,
+                                         &text_length);
+      res= copy_text(thd, &to->name, var->name.str, var->name.length,
+                     system_charset_info) ||
+           copy_text(thd, &to->value, text, text_length, cs);
+      if (lock)
+        mysql_mutex_unlock(&LOCK_global_system_variables);
+    }
+    mysql_prlock_unlock(&LOCK_system_variables_hash);
+    thd->mem_root= mem_root;
+  }
+  thd->pop_internal_handler();
+  return res;
+}
+
+
+static int cmp_name(const void *a, const void *b)
+{
+  const LEX_CSTRING *x= static_cast<const LEX_CSTRING *>(a);
+  const LEX_CSTRING *y= static_cast<const LEX_CSTRING *>(b);
+  int res= memcmp(x->str, y->str, MY_MIN(x->length, y->length));
+  return res ? res : (x->length > y->length) - (x->length < y->length);
+}
+
+
+static unsigned int debug_variable_names(MYSQL_THD thd, int kind,
+                                         MYSQL_CONST_LEX_STRING *to,
+                                         unsigned int size)
+{
+  MEM_ROOT *root= &thd->debug_event_root;
+  LEX_CSTRING *names= NULL;
+  uint count= 0;
+
+  free_root(root, MYF(0));
+  if (kind == MARIADB_AUDIT_DEBUG_USER)
+  {
+    const uint records= thd->user_vars.records;
+    if (!(names= (LEX_CSTRING *) alloc_root(root, (records + 1) *
+                                              sizeof(*names))))
+      return 0;
+    for (uint i= 0; i < records; i++)
+      names[count++]= reinterpret_cast<user_var_entry *>
+                      (my_hash_element(&thd->user_vars, i))->name;
+  }
+  else if (kind == MARIADB_AUDIT_DEBUG_SESSION ||
+           kind == MARIADB_AUDIT_DEBUG_GLOBAL)
+  {
+    const enum_var_type scope= kind == MARIADB_AUDIT_DEBUG_GLOBAL ?
+                               OPT_GLOBAL : OPT_SESSION;
+    MEM_ROOT *mem_root= thd->mem_root;
+    thd->mem_root= root;
+    mysql_prlock_rdlock(&LOCK_system_variables_hash);
+    uint all= 0;
+    SHOW_VAR *vars= enumerate_sys_vars(thd, false, scope);
+    while (vars && vars[all].name)
+      all++;
+    if (vars && (names= (LEX_CSTRING *) alloc_root(root, (all + 1) *
+                                                    sizeof(*names))))
+      for (uint i= 0; i < all; i++)
+      {
+        sys_var *var= reinterpret_cast<sys_var *>(vars[i].value);
+        /* The plugin which has it can go when the lock is released */
+        if (!var->check_type(scope) && !is_cookie(var->name) &&
+            (names[count].str= strmake_root(root, var->name.str,
+                                            var->name.length)))
+          names[count++].length= var->name.length;
+      }
+    mysql_prlock_unlock(&LOCK_system_variables_hash);
+    thd->mem_root= mem_root;
+  }
+  if (count)
+  {
+    my_qsort(names, count, sizeof(*names), cmp_name);
+    memcpy(to, names, MY_MIN(count, size) * sizeof(*names));
+  }
+  return count;
+}
+
+
+
 const struct mariadb_audit_debug_services sp_debug_services=
 {
   MARIADB_AUDIT_DEBUG_SERVICES_VERSION,
   debug_frame, debug_variable, debug_set_variable, debug_lines, debug_source,
-  debug_wait, debug_wake, debug_return_value, debug_check_cookie
+  debug_wait, debug_wake, debug_return_value, debug_check_cookie,
+  debug_other_variable, debug_variable_names
 };

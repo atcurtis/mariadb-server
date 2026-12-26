@@ -1,0 +1,53 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # An audit plugin can read variables which are not a routine's
+--echo #
+INSTALL SONAME 'audit_debug_test';
+SET NAMES utf8mb4;
+let $max_connections= `SELECT @@global.max_connections`;
+SET GLOBAL max_connections= 123;
+
+--delimiter //
+CREATE PROCEDURE p1()
+BEGIN
+  DO 1;
+  SHOW WARNINGS;
+END//
+
+--echo # User variables: a text, numbers, NULL, and one which is not there
+SET @t= 'crème', @i= -5, @u= 18446744073709551615, @d= 1.50, @r= 2.5e0,
+    @n= NULL, @b= x'FF0022', @`a b`= 1//
+SET audit_debug_test_show= 'user:t user:T user:i user:u user:d user:r user:n user:b user:zz user: local:t'//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # System variables: of the session, global, and those with one of both
+SET div_precision_increment= 7//
+SET audit_debug_test_show= 'session:div_precision_increment global:div_precision_increment session:autocommit global:max_connections session:max_connections global:insert_id session:insert_id session:zz session: global:'//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET div_precision_increment= DEFAULT//
+
+--echo # One of a plugin
+SET audit_debug_test_show= 'session:audit_debug_test_trace global:audit_debug_test_resume'//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # The cookie is not told
+SET audit_debug_test_show= 'session:debug_dap_cookie session:DEBUG_DAP_COOKIE global:debug_dap_cookie'//
+let $statement= CALL p1()//
+--source suite/plugins/include/audit_debug_trace.inc
+--delimiter ;
+
+DROP PROCEDURE p1;
+--disable_query_log
+eval SET GLOBAL max_connections= $max_connections;
+SET debug_dap_cookie= DEFAULT;
+--enable_query_log
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

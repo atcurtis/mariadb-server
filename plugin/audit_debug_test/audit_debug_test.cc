@@ -25,6 +25,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <string>
 #include <mysql/plugin.h>
 #include <mysql/plugin_audit.h>
 
@@ -71,6 +72,13 @@ static MYSQL_THDVAR_STR(set, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
                         "line:frame:name=value, for each time that a "
                         "statement at that line begins. The name can have "
                         "parts, as r.a, and NULL is a value",
+                        NULL, NULL, NULL);
+
+static MYSQL_THDVAR_STR(show, PLUGIN_VAR_RQCMDARG | PLUGIN_VAR_MEMALLOC,
+                        "Variables to write at each statement, which are not "
+                        "the routine's: user:x, session:x or global:x, with a "
+                        "space between them. Without a name, how many there "
+                        "are, and if they are in order",
                         NULL, NULL, NULL);
 
 static MYSQL_THDVAR_UINT(pause, PLUGIN_VAR_RQCMDARG,
@@ -143,6 +151,7 @@ static struct st_mysql_sys_var *system_variables[]=
   MYSQL_SYSVAR(variables),
   MYSQL_SYSVAR(source),
   MYSQL_SYSVAR(set),
+  MYSQL_SYSVAR(show),
   MYSQL_SYSVAR(pause),
   MYSQL_SYSVAR(resume),
   MYSQL_SYSVAR(log),
@@ -315,6 +324,66 @@ static void set_variable(MYSQL_THD thd, unsigned int at, const char *what)
 }
 
 
+/* What audit_debug_test_show asks for */
+static void show_others(MYSQL_THD thd, const char *what)
+{
+  static const char *kinds[]= { "local", "user", "session", "global" };
+  while (*what)
+  {
+    size_t length= strcspn(what, " "), colon= strcspn(what, ":");
+    const char *name= what + colon + 1;
+    int kind= 0;
+    while (kind < 3 && strncmp(kinds[kind], what, colon))
+      kind++;
+    fprintf(trace_file, "  show %.*s =", (int) length, what);
+    if (colon + 1 < length)
+    {
+      struct mariadb_audit_debug_value value;
+      if (services->other_variable(thd, kind, name, length - colon - 1,
+                                   &value))
+        fprintf(trace_file, " none\n");
+      else if (value.is_null)
+        fprintf(trace_file, " %.*s NULL\n", (int) value.type.length,
+                value.type.str);
+      else
+        fprintf(trace_file, " %.*s '%.*s'\n", (int) value.type.length,
+                value.type.str, (int) value.value.length, value.value.str);
+    }
+    else
+    {
+      static MYSQL_CONST_LEX_STRING names[5000];
+      unsigned int n= services->variable_names(thd, kind, names, 5000);
+      bool sorted= true, cookie= false;
+      for (unsigned int i= 0; i < n && i < 5000; i++)
+      {
+        sorted= sorted && (!i || strcmp(names[i - 1].str, names[i].str) < 0);
+        cookie= cookie || !strcmp(names[i].str, "debug_dap_cookie");
+      }
+      if (n < 10)
+        fprintf(trace_file, " %u", n);
+      else
+        fprintf(trace_file, " many");
+      fprintf(trace_file, "%s%s, first of 1: %u", sorted ? " sorted" : "",
+              cookie ? " with the cookie" : "",
+              services->variable_names(thd, kind, names, 1) == n);
+      /* A name is valid until the next call */
+      unsigned int unreadable= 0;
+      for (unsigned int i= 0; i < n && i < 5000; i++)
+      {
+        struct mariadb_audit_debug_value value;
+        services->variable_names(thd, kind, names, 5000);
+        std::string one(names[i].str, names[i].length);
+        unreadable+= services->other_variable(thd, kind, one.data(),
+                                              one.length(), &value);
+      }
+      fprintf(trace_file, ", unreadable: %u\n", unreadable);
+    }
+    what+= length;
+    what+= strspn(what, " ");
+  }
+}
+
+
 /* Let the session wait until audit_debug_test_resume or a KILL */
 static void wait_here(MYSQL_THD thd, unsigned long long thread_id)
 {
@@ -447,6 +516,8 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
                         THDVAR(thd, log));
       if (THDVAR(thd, set))
         set_variable(thd, event->line, THDVAR(thd, set));
+      if (THDVAR(thd, show))
+        show_others(thd, THDVAR(thd, show));
       if (THDVAR(thd, variables))
         print_frames(thd);
       break;

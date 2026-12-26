@@ -1,0 +1,109 @@
+#
+# An audit plugin can read variables which are not a routine's
+#
+INSTALL SONAME 'audit_debug_test';
+SET NAMES utf8mb4;
+SET GLOBAL max_connections= 123;
+CREATE PROCEDURE p1()
+BEGIN
+DO 1;
+SHOW WARNINGS;
+END//
+# User variables: a text, numbers, NULL, and one which is not there
+SET @t= 'crème', @i= -5, @u= 18446744073709551615, @d= 1.50, @r= 2.5e0,
+@n= NULL, @b= x'FF0022', @`a b`= 1//
+SET audit_debug_test_show= 'user:t user:T user:i user:u user:d user:r user:n user:b user:zz user: local:t'//
+# CALL p1()
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+  show user:t = longtext 'crème'
+  show user:T = longtext 'crème'
+  show user:i = bigint '-5'
+  show user:u = bigint unsigned '18446744073709551615'
+  show user:d = decimal '1.50'
+  show user:r = double '2.5'
+  show user:n = longblob NULL
+  show user:b = longblob '?'
+  show user:zz = none
+  show user: = 8 sorted, first of 1: 1, unreadable: 0
+  show local:t = none
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+  show user:t = longtext 'crème'
+  show user:T = longtext 'crème'
+  show user:i = bigint '-5'
+  show user:u = bigint unsigned '18446744073709551615'
+  show user:d = decimal '1.50'
+  show user:r = double '2.5'
+  show user:n = longblob NULL
+  show user:b = longblob '?'
+  show user:zz = none
+  show user: = 8 sorted, first of 1: 1, unreadable: 0
+  show local:t = none
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# System variables: of the session, global, and those with one of both
+SET div_precision_increment= 7//
+SET audit_debug_test_show= 'session:div_precision_increment global:div_precision_increment session:autocommit global:max_connections session:max_connections global:insert_id session:insert_id session:zz session: global:'//
+# CALL p1()
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+  show session:div_precision_increment =  '7'
+  show global:div_precision_increment =  '4'
+  show session:autocommit =  'ON'
+  show global:max_connections =  '123'
+  show session:max_connections = none
+  show global:insert_id = none
+  show session:insert_id =  '0'
+  show session:zz = none
+  show session: = many sorted, first of 1: 1, unreadable: 0
+  show global: = many sorted, first of 1: 1, unreadable: 0
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+  show session:div_precision_increment =  '7'
+  show global:div_precision_increment =  '4'
+  show session:autocommit =  'ON'
+  show global:max_connections =  '123'
+  show session:max_connections = none
+  show global:insert_id = none
+  show session:insert_id =  '0'
+  show session:zz = none
+  show session: = many sorted, first of 1: 1, unreadable: 0
+  show global: = many sorted, first of 1: 1, unreadable: 0
+LEAVE PROCEDURE test.p1 depth=0
+# end
+SET div_precision_increment= DEFAULT//
+# One of a plugin
+SET audit_debug_test_show= 'session:audit_debug_test_trace global:audit_debug_test_resume'//
+# CALL p1()
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+  show session:audit_debug_test_trace =  'ON'
+  show global:audit_debug_test_resume =  'OFF'
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+  show session:audit_debug_test_trace =  'ON'
+  show global:audit_debug_test_resume =  'OFF'
+LEAVE PROCEDURE test.p1 depth=0
+# end
+# The cookie is not told
+SET audit_debug_test_show= 'session:debug_dap_cookie session:DEBUG_DAP_COOKIE global:debug_dap_cookie'//
+# CALL p1()
+Level	Code	Message
+# events:
+ENTER PROCEDURE test.p1 depth=0
+STATEMENT PROCEDURE test.p1 line=3 depth=0
+  show session:debug_dap_cookie = none
+  show session:DEBUG_DAP_COOKIE = none
+  show global:debug_dap_cookie = none
+STATEMENT PROCEDURE test.p1 line=4 depth=0
+  show session:debug_dap_cookie = none
+  show session:DEBUG_DAP_COOKIE = none
+  show global:debug_dap_cookie = none
+LEAVE PROCEDURE test.p1 depth=0
+# end
+DROP PROCEDURE p1;
+UNINSTALL SONAME 'audit_debug_test';

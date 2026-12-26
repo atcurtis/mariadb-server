@@ -275,7 +275,7 @@ enum mariadb_audit_debug_wait
   MARIADB_AUDIT_DEBUG_KILLED
 };
 
-#define MARIADB_AUDIT_DEBUG_SERVICES_VERSION 0x0100
+#define MARIADB_AUDIT_DEBUG_SERVICES_VERSION 0x0101
 
 /*
   What a plugin can do during an event which has may_block, in the thread
@@ -346,6 +346,21 @@ struct mariadb_audit_debug_services
   */
   int (*check_cookie)(unsigned long long thread_id, const char *cookie,
                       size_t length);
+  /*
+    A variable which is not a routine's, by its name without @; kind is a
+    mariadb_audit_debug_variable. The value of a system variable is the text
+    which SHOW VARIABLES gives, and it has no type. Returns 1 if there is
+    none.
+  */
+  int (*other_variable)(MYSQL_THD thd, int kind, const char *name,
+                        size_t length, struct mariadb_audit_debug_value *to);
+  /*
+    The names of all of them, in order. Returns how many there are, which can
+    be more than size. They are valid as long as what variable() gives.
+  */
+  unsigned int (*variable_names)(MYSQL_THD thd, int kind,
+                                 MYSQL_CONST_LEX_STRING *to,
+                                 unsigned int size);
 };
 
 /*
