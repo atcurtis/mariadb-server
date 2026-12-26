@@ -113,6 +113,8 @@ static int test_library_dir(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
 static int test_libraries(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_library_log(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context);
+static int test_loaded_version(MYSQL_PSM_ROUTINE handle,
+                               MYSQL_PSM_CONTEXT context);
 static int test_bytes(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_utf8mb4(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 static int test_signature(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
@@ -164,6 +166,7 @@ static const struct
   {"cache_dir", test_cache_dir},
   {"library_dir", test_library_dir},
   {"library_log", test_library_log},
+  {"loaded_version", test_loaded_version},
   {"bytes", test_bytes},
   {"utf8mb4", test_utf8mb4},
   {"signature", test_signature},
@@ -282,6 +285,44 @@ static int describe_library(MYSQL_THD thd, const char *db, size_t db_length,
 
 
 /*
+  For "library_versions": the versions of USING, in order, joined by ", ".
+  For "library_version:db.name": what psm_library() says is that one's, ""
+  if it doesn't exist. NULL after an error.
+*/
+static char *describe_versions(MYSQL_THD thd, const char *what,
+                               size_t what_length,
+                               const struct st_mysql_psm_using *libs,
+                               int lib_count)
+{
+  size_t length= 1;
+  char *text, *to;
+  int i;
+  if (what_length > 16 && what[15] == ':')
+  {
+    struct st_mysql_psm_library library;
+    const char *db= what + 16, *dot= memchr(db, '.', what_length - 16);
+    int rc= dot ? psm_library(thd, db, dot - db, dot + 1,
+                              what + what_length - dot - 1, &library) : -1;
+    if (rc < 0 ||
+        !(text= calloc(1, rc ? 1 : library.version_length + 1)))
+      return NULL;
+    if (!rc)
+      memcpy(text, library.version, library.version_length);
+    return text;
+  }
+  for (i= 0; i < lib_count; i++)
+    length+= libs[i].version_length + 2;
+  if (!(text= to= malloc(length)))
+    return NULL;
+  *to= 0;
+  for (i= 0; i < lib_count; i++)
+    to+= sprintf(to, "%s%.*s", i ? ", " : "", (int) libs[i].version_length,
+                 libs[i].version);
+  return text;
+}
+
+
+/*
   For "libraries": each library of USING, in order, as "alias=" and what
   describe_library() says, joined by ", ". For "library:db.name": what it
   says of that one, which needn't be in USING. NULL after an error.
@@ -297,6 +338,11 @@ static char *describe_libraries(MYSQL_THD thd, const char *what,
   if (!text)
     return NULL;
   *text= 0;
+  if (what_length > 8 && !memcmp(what, "library_", 8))
+  {
+    free(text);
+    return describe_versions(thd, what, what_length, libs, lib_count);
+  }
   if (what_length > 8 && !memcmp(what, "library:", 8))
   {
     const char *db= what + 8, *dot;
@@ -328,7 +374,9 @@ err:
 static int is_libraries(const char *name, size_t name_length)
 {
   return (name_length == 9 && !memcmp(name, "libraries", 9)) ||
-         (name_length > 8 && !memcmp(name, "library:", 8));
+         (name_length > 8 && !memcmp(name, "library:", 8)) ||
+         (name_length == 16 && !memcmp(name, "library_versions", 16)) ||
+         (name_length > 16 && !memcmp(name, "library_version:", 16));
 }
 
 
@@ -938,6 +986,8 @@ static int test_libraries(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context)
 
 static char library_log[4096];
 static size_t library_log_length= 0;
+/* The version load_library() was given last, for loaded_version() */
+static char loaded_version[65];
 
 /* Deep_Thought_fail_optimize: PSM_LIBRARY_OPTIMIZE fails, for the tests */
 static my_bool fail_optimize= 0;
@@ -949,6 +999,8 @@ static int simple_psm_load_library(MYSQL_THD thd __attribute__((unused)),
   static const char *ops[]= { "create", "optimize", "drop" };
   size_t room= sizeof(library_log) - library_log_length;
   int length;
+  snprintf(loaded_version, sizeof(loaded_version), "%.*s",
+           (int) library->version_length, library->version);
   if (op == PSM_LIBRARY_DROP)
     length= snprintf(library_log + library_log_length, room, "%s%s %.*s.%.*s",
                      library_log_length ? "; " : "", ops[op],
@@ -986,6 +1038,17 @@ static int simple_psm_load_library(MYSQL_THD thd __attribute__((unused)),
                     MYF(ME_WARNING), (int) library->name_length,
                     library->name);
   return 0;
+}
+
+
+static int test_loaded_version(MYSQL_PSM_ROUTINE handle
+                               __attribute__((unused)),
+                               MYSQL_PSM_CONTEXT context)
+{
+  int rc= context->cb->store_string(context, -1, loaded_version,
+                                    strlen(loaded_version), NULL);
+  loaded_version[0]= 0;
+  return rc;
 }
 
 

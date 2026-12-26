@@ -232,7 +232,8 @@ static bool read_using(Psm_fence_reader *r,
   for (st_mysql_psm_using &l : *libs)
   {
     if (r->bytes(&l.db, &l.db_length) || r->bytes(&l.name, &l.name_length) ||
-        r->bytes(&l.alias, &l.alias_length))
+        r->bytes(&l.alias, &l.alias_length) ||
+        r->bytes(&l.version, &l.version_length))
       return true;
   }
   return false;
@@ -361,7 +362,8 @@ static void serve(Fmp_message &m)
     if (r.u8(&op) || op > PSM_LIBRARY_DROP ||
         r.bytes(&library.db, &library.db_length) ||
         r.bytes(&library.name, &library.name_length) || r.u8(&external) ||
-        r.bytes(&library.body, &library.body_length))
+        r.bytes(&library.body, &library.body_length) ||
+        r.bytes(&library.version, &library.version_length))
       break;
     library.external= (char) external;
     if (!fmp_language->load_library)

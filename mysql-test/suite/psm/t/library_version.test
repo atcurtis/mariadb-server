@@ -1,0 +1,112 @@
+#
+# The version of a library: it says whether what a language made of a library
+# is of its present definition. It is of the definition alone.
+#
+--source include/not_embedded.inc
+--source include/have_deep_thought.inc
+# Reading loaded_version() empties it: a statement runs once
+--disable_ps2_protocol
+
+CREATE LIBRARY l LANGUAGE Deep_Thought AS $$one$$;
+CREATE FUNCTION loaded() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'loaded_version';
+SET @loaded= loaded();
+CREATE FUNCTION asked() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought EXTERNAL NAME 'library_version:test.l';
+CREATE FUNCTION used() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (l) EXTERNAL NAME 'library_versions';
+CREATE FUNCTION used_inline() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  USING (l) AS $$library_versions$$;
+
+--echo # The same wherever a language learns it
+SET @one= asked();
+SELECT @one RLIKE '^[0-9a-f]{32}$' AS is_a_hash, @loaded = @one AS loaded,
+       used() = @one AS used, used_inline() = @one AS used_inline;
+
+--echo # In a fence process and in the server
+CREATE FUNCTION in_fence() RETURNS TEXT NO SQL LANGUAGE Deep_Thought FENCED
+  USING (l) EXTERNAL NAME 'library_versions';
+CREATE FUNCTION in_server() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+  NOT FENCED USING (l) EXTERNAL NAME 'library_versions';
+if (`SELECT @@psm_fence`)
+{
+--disable_query_log
+SET @fenced= in_fence();
+--enable_query_log
+}
+if (!`SELECT @@psm_fence`)
+{
+--disable_query_log
+SET @fenced= @one;
+--enable_query_log
+}
+SELECT @fenced = @one AS fenced, in_server() = @one AS not_fenced;
+
+--echo # In a session with another time zone and character set
+connect (other, localhost, root,, test);
+SET time_zone= '+09:00', NAMES latin1;
+SELECT used() = asked() AS same;
+--let $other= `SELECT used()`
+disconnect other;
+connection default;
+--disable_query_log
+eval SELECT '$other' = @one AS as_here;
+--enable_query_log
+
+--echo # Another definition has another version, and an old one its old one
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$two$$;
+SET @loaded= loaded(), @two= asked();
+SELECT @two <> @one AS other, @loaded = @two AS loaded, used() = @two AS used,
+       used_inline() = @two AS used_inline;
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$one$$;
+SELECT asked() = @one AS as_at_first, used() = @one AS used;
+SELECT loaded() = @one AS loaded;
+
+--echo # What doesn't change the definition doesn't change the version
+OPTIMIZE LIBRARY l;
+SELECT loaded() = @one AS loaded;
+ALTER LIBRARY l COMMENT 'a comment';
+SELECT asked() = @one AS asked, used() = @one AS used;
+
+--echo # Text outside ASCII, given in two character sets
+SET NAMES utf8mb4;
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$é$$;
+SET @loaded= loaded(), @e= asked();
+SELECT @loaded = @e AS loaded, used() = @e AS used;
+FLUSH TABLES;
+SELECT asked() = @e AS read_again;
+connect (other, localhost, root,, test);
+SET NAMES latin1;
+--let $other= `SELECT used()`
+disconnect other;
+connection default;
+--disable_query_log
+eval SELECT '$other' = @e AS other_session;
+--enable_query_log
+
+--echo # A file's name is not the same text as code
+perl;
+  use File::Path qw(mkpath);
+  my $dir= "$ENV{MYSQLTEST_VARDIR}/psm_lib";
+  mkpath($dir);
+  open(my $f, '>', "$dir/version.x") or die; print $f "x"; close $f;
+EOF
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS 'version.x';
+SET @code= asked();
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought EXTERNAL NAME 'version.x';
+SET @loaded= loaded(), @file= asked();
+SELECT @file <> @code AS other, @loaded = @file AS loaded,
+       used() = @file AS used;
+--remove_file $MYSQLTEST_VARDIR/psm_lib/version.x
+
+--echo # A library dropped since has none
+DROP LIBRARY l;
+SELECT used() = '' AS none, asked() = '' AS missing;
+
+DROP FUNCTION loaded;
+DROP FUNCTION asked;
+DROP FUNCTION used;
+DROP FUNCTION used_inline;
+DROP FUNCTION in_fence;
+DROP FUNCTION in_server;
+UNINSTALL PLUGIN Deep_Thought;

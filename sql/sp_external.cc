@@ -489,6 +489,9 @@ static st_mysql_psm_param *psm_routine_params(THD *thd, sp_head *sp,
 }
 
 
+static int psm_using_libraries(THD *thd, const sp_head *sp,
+                               st_mysql_psm_using **list);
+
 /* compile() of the language, with an error set if it failed */
 
 static bool psm_compile(THD *thd, Psm_language *language,
@@ -497,7 +500,7 @@ static bool psm_compile(THD *thd, Psm_language *language,
                         int count)
 {
   st_mysql_psm_using *libs;
-  int lib_count= psm_using_list(thd, sp->chistics().libraries, &libs);
+  int lib_count= psm_using_libraries(thd, sp, &libs);
   if (lib_count < 0)
     return true;
   if (!language->compile(thd, handle, code.str, code.length, params, count,
@@ -745,6 +748,27 @@ static bool psm_library_failed(THD *thd, const LEX_CSTRING &db,
 
 
 /*
+  The version of a library: a hash of its definition, that is, of its code
+  or its EXTERNAL NAME. sp_head is a session's own, so no lock is needed.
+*/
+
+const char *sp_instr_external::version() const
+{
+  if (!m_version[0])
+  {
+    static const char kinds[]= { 'E', 'A' };
+    uchar digest[32];           // SHA-256
+    my_sha256_multi(digest, &kinds[m_inline], (size_t) 1,
+                    m_name.str, m_name.length, NullS);
+    octet2hex(m_version, digest, (sizeof(m_version) - 1) / 2);
+    for (char *c= m_version; *c; c++)
+      *c= my_tolower(&my_charset_latin1, *c);
+  }
+  return m_version;
+}
+
+
+/*
   The language's load_library for a library: in the server or in the
   session's fence process, as its routines would run by default. CREATE
   gives the new definition, OPTIMIZE the stored one.
@@ -767,6 +791,8 @@ static bool psm_library_of(const sp_head *sp, st_mysql_psm_library *library,
   library->external= instr && !instr->m_inline;
   library->body= instr ? instr->m_name.str : "";
   library->body_length= instr ? instr->m_name.length : 0;
+  library->version= instr ? instr->version() : "";
+  library->version_length= strlen(library->version);
   if (library->external)
   {
     if (psm_library_file(instr->m_name, path))
@@ -890,6 +916,39 @@ int psm_using_list(THD *thd, const LEX_CSTRING &libraries,
     {
       my_error(ER_SP_PROC_TABLE_CORRUPT, MYF(0), "libraries", 0);
       return -1;
+    }
+    entry->version= "";
+    entry->version_length= 0;
+  }
+  return count;
+}
+
+
+/*
+  USING for a language's find() or compile(): with the libraries' versions.
+  One which doesn't exist has none. No privilege is checked: the language
+  gets the library itself from psm_library(), which does.
+*/
+
+static int psm_using_libraries(THD *thd, const sp_head *sp,
+                               st_mysql_psm_using **list)
+{
+  int count= psm_using_list(thd, sp->chistics().libraries, list);
+  for (int i= 0; i < count; i++)
+  {
+    st_mysql_psm_using *entry= *list + i;
+    LEX_CSTRING db= { entry->db, entry->db_length };
+    LEX_CSTRING name= { entry->name, entry->name_length };
+    Database_qualified_name qname(Lex_ident_db(db), name);
+    sp_head *library= sp_handler_library.sp_find_routine(thd, &qname, false);
+    const sp_instr_external *instr= library ? external_instr(library) : NULL;
+    if (thd->is_error())
+      return -1;
+    if (instr)
+    {
+      if (!(entry->version= thd->strdup(instr->version())))
+        return -1;
+      entry->version_length= strlen(entry->version);
     }
   }
   return count;
@@ -1031,6 +1090,8 @@ void psm_drop_library(THD *thd, const LEX_CSTRING &db,
   library.external= 0;
   library.body= NULL;
   library.body_length= 0;
+  library.version= "";
+  library.version_length= 0;
 
   if (!(plugin= lock_language(thd, &language)))
   {
@@ -2050,8 +2111,7 @@ static bool psm_find_again(THD *thd, Psm_routine *routine,
     if (owner->is_inline ?
         psm_compile(thd, owner->impl, &owner->handle, code, sp, params,
                     count) :
-        ((lib_count= psm_using_list(thd, sp->chistics().libraries,
-                                    &libs)) < 0 ||
+        ((lib_count= psm_using_libraries(thd, sp, &libs)) < 0 ||
          owner->impl->find(thd, &owner->handle, code.str, code.length,
                            params, count, libs, lib_count)))
       return true;
@@ -2187,9 +2247,7 @@ static Psm_routine *psm_find_routine(THD *thd, const LEX_CSTRING &language,
     if (!routine->owner &&
         (is_inline ? psm_compile(thd, routine->impl,
                                  &routine->handle, code, sp, params, count)
-                   : ((lib_count= psm_using_list(thd,
-                                                 sp->chistics().libraries,
-                                                 &libs)) < 0 ||
+                   : ((lib_count= psm_using_libraries(thd, sp, &libs)) < 0 ||
                       routine->impl->find(thd, &routine->handle,
                                           code.str, code.length,
                                           params, count, libs, lib_count))))

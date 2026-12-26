@@ -55,8 +55,8 @@ public:
   /* The SQL connections the call opened, which the server closes after it */
   std::vector<uint64> opened;
   /*
-    The bodies psm_library() gave, which last as long as the call: a deque,
-    as a vector which grows would move them
+    The bodies and versions psm_library() gave, which last as long as the
+    call: a deque, as a vector which grows would move them
   */
   std::deque<std::string> libraries;
 };
@@ -695,9 +695,10 @@ int fmp_ask_library(const char *db, size_t db_length, const char *name,
   if (rc == 0)
   {
     uint8 external;
-    const char *text;
-    size_t length;
-    if (r->u8(&external) || r->bytes(&text, &length))
+    const char *text, *version;
+    size_t length, version_length;
+    if (r->u8(&external) || r->bytes(&text, &length) ||
+        r->bytes(&version, &version_length))
       rc= -1;
     else
     {
@@ -709,6 +710,9 @@ int fmp_ask_library(const char *db, size_t db_length, const char *name,
       library->external= (char) external;
       library->body= call->libraries.back().data();
       library->body_length= length;
+      call->libraries.emplace_back(version, version_length);
+      library->version= call->libraries.back().data();
+      library->version_length= version_length;
     }
   }
   delete r;

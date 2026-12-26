@@ -176,6 +176,7 @@ static bool answer_library(Fence *f, uint64 call_id, Psm_fence_reader *r)
   {
     w.u8(0);
     w.bytes(library_answer, strlen(library_answer));
+    w.bytes("v1", 2);
   }
   return f->channel->send(PSM_FENCE_REPLY, call_id, w);
 }
@@ -307,6 +308,7 @@ static uint64 find(Fence *f, uint64 id, const char *name,
     w.bytes("test", 4);
     w.bytes(lib, strlen(lib));
     w.bytes(lib, strlen(lib));
+    w.bytes("v1", 2);
   }
   if (request(f, type, w, &reply))
     reply.rc= -998;
@@ -358,6 +360,7 @@ static bool load_library(Fence *f, uint64 id, enum_psm_library_op op,
   w.bytes(name, strlen(name));
   w.u8(0);                      /* not external */
   w.bytes(code, strlen(code));
+  w.bytes("v1", 2);
   return request(f, PSM_FENCE_LOAD_LIBRARY, w, reply);
 }
 
