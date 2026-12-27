@@ -87,7 +87,7 @@ while ($n)
 {
   let DAMAGE= $n;
   perl;
-    my $file= "$ENV{CACHE}/wasm/test.geo";
+    my ($file)= glob("$ENV{CACHE}/wasm/test.geo.*");
     if ($ENV{DAMAGE} == 1) {
       unlink($file) or die;
     } else {

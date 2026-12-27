@@ -9,7 +9,9 @@ perl;
   my $seen= "$ENV{MYSQLTEST_VARDIR}/tmp/wasm_library_$name.seen";
   my $was= '';
   if (open(my $f, '<', $seen)) { $was= <$f>; close($f); }
-  my @s= stat("$dir/test.$name");
+  my @files= glob("$dir/test.$name.*");
+  print "$name: ", scalar(@files), " files\n" if @files > 1;
+  my @s= @files ? stat($files[0]) : ();
   if (!@s) {
     print "$name: no file\n";
     unlink($seen);

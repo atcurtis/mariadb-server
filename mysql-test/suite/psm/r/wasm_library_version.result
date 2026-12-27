@@ -1,0 +1,49 @@
+CREATE FUNCTION f() RETURNS INT NO SQL
+LANGUAGE Wasm USING (l) EXTERNAL NAME 'f';
+SELECT f();
+f()
+1
+SELECT f();
+f()
+2
+files: 1
+# The old file is there again, by its own name
+SELECT f();
+f()
+2
+connect  other, localhost, root,,;
+SELECT f();
+f()
+2
+# And as it was named before versions
+connection default;
+SELECT f();
+f()
+2
+connection other;
+SELECT f();
+f()
+2
+disconnect other;
+connection default;
+# A load removes the files of other versions
+SELECT f();
+f()
+3
+files: 1
+SELECT f();
+f()
+1
+files: 1
+# A session makes the file of the version it needs, where another
+# version's is
+SELECT f();
+f()
+4
+files: 1
+# DROP removes all of them; a file alone makes no library
+DROP LIBRARY l;
+files: 0
+SELECT f();
+ERROR HY000: Wasm: library test.l does not exist
+DROP FUNCTION f;
