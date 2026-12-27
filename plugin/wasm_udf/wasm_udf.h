@@ -49,20 +49,23 @@ int wasm_failed(wasmtime_error_t *error, const char *what);
 
 /* wasm_library.c */
 
-/* <psm_cache_dir>/wasm/<db>.<name>, the names encoded, fits in this */
+/* <psm_cache_dir>/wasm/<db>.<name>.<version>, names encoded, fits in this */
 #define WASM_PATH_LENGTH (2 * FN_REFLEN)
 /* The library's file in the cache; non-zero with an error if too long */
 int wasm_library_path(const struct st_mysql_psm_using *library, char *path);
+/* If two such paths are of one library, of whatever versions */
+my_bool wasm_same_library(const char *a, const char *b);
 /* If two looks at a name in the cache found the same file */
 my_bool wasm_same_file(const struct stat *a, const struct stat *b);
 /*
   The compiled component in the file at path, which is made again if it is
   missing or no file of this Wasmtime; file is set to what fstat() would say
-  of it, or of one older. NULL after an error.
+  of it, or of one older, and path to its name if the library is of another
+  version by now. NULL after an error.
 */
 wasmtime_component_t *wasm_library_open(MYSQL_THD thd,
                                         const struct st_mysql_psm_using *library,
-                                        const char *path, struct stat *file);
+                                        char *path, struct stat *file);
 
 /* load_library() of the descriptor */
 int wasm_load_library(MYSQL_THD thd, enum enum_psm_library_op op,

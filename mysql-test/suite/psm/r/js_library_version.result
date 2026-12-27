@@ -1,0 +1,74 @@
+CREATE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a1';$$;
+CREATE LIBRARY b LANGUAGE JavaScript AS $$import { v } from 'a';
+export const w = 'b1 ' + v;$$;
+CREATE FUNCTION fa() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.v; $$;
+CREATE FUNCTION fb() RETURNS TEXT LANGUAGE JavaScript USING (b)
+AS $$ return b.w; $$;
+SELECT fa(), fb();
+fa()	fb()
+a1	b1 a1
+CREATE OR REPLACE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a2';$$;
+SELECT fa(), fb();
+fa()	fb()
+a2	b1 a2
+# The old copy is there again: a library of USING
+SELECT fa();
+fa()
+a2
+a: main index.js; index.js (new); copies 1
+# One which another imports
+SELECT fb();
+fb()
+b1 a2
+a: main index.js; index.js (changed); copies 1
+# Both in one statement
+SELECT fb(), fa();
+fb()	fa()
+b1 a2	a2
+# A copy made before copies had a version
+SELECT fa();
+fa()
+a2
+# The definition the old copy is of: it is used
+CREATE OR REPLACE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a1';$$;
+a: main index.js; index.js (changed); copies 2
+SELECT fa(), fb();
+fa()	fb()
+a1	b1 a1
+a: main index.js; index.js (same); copies 2
+# A library which is no more, with a copy
+DROP LIBRARY a;
+SELECT fa();
+ERROR HY000: JavaScript: ReferenceError: LIBRARY test.a does not exist
+SELECT fb();
+ERROR HY000: JavaScript: ReferenceError: LIBRARY test.a does not exist
+#
+# A library which another imports needs EXECUTE, copy or not
+#
+CREATE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a3';$$;
+CREATE USER u@localhost;
+GRANT EXECUTE ON LIBRARY test.b TO u@localhost;
+CREATE FUNCTION fi() RETURNS TEXT LANGUAGE JavaScript USING (b)
+SQL SECURITY INVOKER AS $$ return b.w; $$;
+GRANT EXECUTE ON FUNCTION test.fi TO u@localhost;
+SELECT fi();
+fi()
+b1 a3
+connect  other, localhost, u,,;
+SELECT fi();
+ERROR 42000: execute command denied to user 'u'@'localhost' for routine 'test.a'
+connection default;
+GRANT EXECUTE ON LIBRARY test.a TO u@localhost;
+connection other;
+SELECT fi();
+fi()
+b1 a3
+disconnect other;
+connection default;
+DROP USER u@localhost;
+DROP FUNCTION fa;
+DROP FUNCTION fb;
+DROP FUNCTION fi;
+DROP LIBRARY a;
+DROP LIBRARY b;

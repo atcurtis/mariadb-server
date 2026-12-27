@@ -46,20 +46,24 @@ import java.util.stream.Stream;
                           holding cache/<copy>
     cache/<copy>/         <db>.<name>.<YYYYMMDD-HHMMSS>.<nanoseconds>
       lib/NNN-<jar>       its jars, in class path order
+      version             the version of the definition it is of
       lock.<pid>          a process which uses the copy
       zombie.<pid>        the copy is to go, once it has no locks
 
   The names are encoded, so that neither has a '.' or a '/'. A load writes
   a new copy and replaces the link by a rename, so that a reader, in this
   process or another, has the old copy or the new one; a failed load
-  leaves the old one, and one which finds the same jars keeps it. The copy
+  leaves the old one, and one of the same version which finds the same jars
+  keeps it. Another cache directory can have a copy which a load here didn't
+  reach: its version tells that it is of an older definition. The copy
   the link left becomes a zombie, and goes when no process holds a lock on
   it; a lock of a process which is gone does not count. A reader takes its
   lock before it looks for a zombie, and the one making a zombie writes it
   before it looks for locks, so that one of them sees the other.
 */
 public final class LibraryStore {
-    static final String LIBS = "libs", CACHE = "cache", LIB = "lib";
+    static final String LIBS = "libs", CACHE = "cache", LIB = "lib",
+                        VERSION = "version";
 
     private static final DateTimeFormatter TIME =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
@@ -130,9 +134,21 @@ public final class LibraryStore {
         }
     }
 
-    /* The copy in use, null when there is none */
-    public String current(String db, String name) {
-        return resolve(key(db, name));
+    /* The copy in use, null when there is none of that version */
+    public String current(String db, String name, String version) {
+        String copy = resolve(key(db, name));
+        return copy != null && hasVersion(copy, version) ? copy : null;
+    }
+
+    /* Whether a copy is of that version; one made before versions has none */
+    private boolean hasVersion(String copy, String version) {
+        try {
+            return version.equals(new String(
+                    Files.readAllBytes(copyDir(copy).resolve(VERSION)),
+                    StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /* The jars of a copy, in class path order */
@@ -151,10 +167,11 @@ public final class LibraryStore {
 
     /*
       The copy in use, which this process holds until release(): null when
-      the library has none. One which became a zombie meanwhile is let go,
+      the library has none of that version. One which became a zombie meanwhile is let go,
       as the link names a newer one.
     */
-    public String hold(String db, String name) throws LibraryException {
+    public String hold(String db, String name, String version)
+            throws LibraryException {
         String key = key(db, name);
         for (int tries = 0; tries < 8; tries++) {
             String copy = resolve(key);
@@ -168,9 +185,12 @@ public final class LibraryStore {
                 throw new LibraryException("can not use the copy " + copy
                         + " of the library: " + e, e);
             }
-            if (!hasZombie(copy))
+            boolean zombie = hasZombie(copy);
+            if (!zombie && hasVersion(copy, version))
                 return copy;
             release(copy);
+            if (!zombie)
+                return null;
         }
         throw new LibraryException("the library " + db + "." + name
                 + " is loaded again and again meanwhile");
@@ -322,14 +342,15 @@ public final class LibraryStore {
 
     /*
       Copies the jars, in order, into a new copy and makes it the one in use,
-      unless the copy in use has the same jars. The one it had goes when
+      unless the copy in use has that version and the same jars. The one it had goes when
       nothing uses it. Returns the copy.
     */
-    public String install(String db, String name, List<Path> jars)
-            throws LibraryException {
+    public String install(String db, String name, String version,
+                          List<Path> jars) throws LibraryException {
         String key = key(db, name);
         String current = resolve(key);
-        if (current != null && sameJars(current, jars))
+        if (current != null && hasVersion(current, version)
+                && sameJars(current, jars))
             return current;
 
         Instant now = Instant.now();
@@ -345,6 +366,8 @@ public final class LibraryStore {
                 Files.copy(jar, lib.resolve(String.format("%03d-%s", i,
                         jar.getFileName().toString())));
             }
+            Files.write(tmp.resolve(VERSION),
+                        version.getBytes(StandardCharsets.UTF_8));
             Files.createFile(tmp.resolve("lock." + pid));
             for (;;) {
                 try {

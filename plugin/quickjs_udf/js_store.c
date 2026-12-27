@@ -21,6 +21,7 @@
     libs/<db>.<name>      a symbolic link to ../cache/<copy>
     cache/<copy>/         <db>.<name>.<YYYYMMDD-HHMMSS>.<nanoseconds>
       main                the name of the library's module
+      version             the version of the definition it is of
       files/...           its files
       lock.<pid>          a process which uses the copy
       zombie.<pid>        the copy is to go, once it has no locks
@@ -28,6 +29,8 @@
   The names are encoded, so that neither has a '.' or a '/'. A load
   writes a new copy and switches the link to it by a rename, so that a
   reader, in this process or another, has the old copy or the new one.
+  Another cache directory can have a copy which a load here didn't reach:
+  its version tells that it is of an older definition.
   The copy the link left becomes a zombie, and goes when no process holds
   a lock on it; a lock of a process which is gone does not count. A
   reader takes its lock before it looks for a zombie, and the one making
@@ -337,6 +340,22 @@ static int use_copy(const char *copy)
 }
 
 
+/* Whether a copy is of that version; one made before versions has none */
+static int has_version(const char *copy, const char *version)
+{
+  char path[JS_PATH_LENGTH], *text;
+  size_t length;
+  int same;
+
+  if (path_of(path, sizeof(path), "cache", copy, "version") ||
+      !(text= js_read_file(path, &length)))
+    return 0;
+  same= !strcmp(text, version);
+  free(text);
+  return same;
+}
+
+
 /* The end of a use; the last removes the lock, and a zombie may go then */
 static void unuse_copy(const char *copy)
 {
@@ -367,15 +386,17 @@ static void unuse_copy(const char *copy)
 }
 
 
-int js_store_hold(struct js_session *session, const char *key, char *dir,
-                  size_t size)
+int js_store_hold(struct js_session *session, const char *key,
+                  const char *version, char *dir, size_t size)
 {
   struct js_holds *holds= session->holds;
   char copy[COPY_LENGTH];
   int i, tries;
 
-  for (i= 0; holds && i < holds->count; i++)
-    if (!strcmp(holds->hold[i].key, key))
+  /* The last one first: an outer call can hold an older version */
+  for (i= holds ? holds->count - 1 : -1; i >= 0; i--)
+    if (!strcmp(holds->hold[i].key, key) &&
+        (!version || has_version(holds->hold[i].copy, version)))
       return path_of(dir, size, "cache", holds->hold[i].copy, NULL) ? -1 : 0;
 
   if (!holds)
@@ -412,6 +433,11 @@ int js_store_hold(struct js_session *session, const char *key, char *dir,
       unuse_copy(copy);
       continue;
     }
+    if (version && !has_version(copy, version))
+    {
+      unuse_copy(copy);
+      return 1;
+    }
     strcpy(holds->hold[holds->count].key, key);
     strcpy(holds->hold[holds->count].copy, copy);
     holds->count++;
@@ -419,6 +445,18 @@ int js_store_hold(struct js_session *session, const char *key, char *dir,
   }
   errno= EAGAIN;
   return -1;
+}
+
+
+int js_store_holds(struct js_session *session, const char *key)
+{
+  struct js_holds *holds= session->holds;
+  int i;
+
+  for (i= 0; holds && i < holds->count; i++)
+    if (!strcmp(holds->hold[i].key, key))
+      return 1;
+  return 0;
 }
 
 
@@ -481,8 +519,8 @@ static int same_files(const char *copy, const struct js_file *files,
 }
 
 
-int js_store_install(const char *key, const struct js_file *files, int count,
-                     const char *main)
+int js_store_install(const char *key, const char *version,
+                     const struct js_file *files, int count, const char *main)
 {
   char current[COPY_LENGTH], copy[COPY_LENGTH], tmp[JS_PATH_LENGTH],
        path[JS_PATH_LENGTH], file[JS_PATH_LENGTH], link[JS_PATH_LENGTH];
@@ -494,7 +532,8 @@ int js_store_install(const char *key, const struct js_file *files, int count,
 
   if ((found= resolve(key, current)) < 0 && errno != EINVAL)
     return 1;
-  if (!found && same_files(current, files, count, main))
+  if (!found && has_version(current, version) &&
+      same_files(current, files, count, main))
     return 0;
 
   /* The new copy, with this process's lock, under a name of its own */
@@ -517,7 +556,9 @@ int js_store_install(const char *key, const struct js_file *files, int count,
         write_file(path, files[i].code, files[i].length))
       goto err;
   if (path_of(path, sizeof(path), "cache", tmp_name, "main") ||
-      write_file(path, main, strlen(main)))
+      write_file(path, main, strlen(main)) ||
+      path_of(path, sizeof(path), "cache", tmp_name, "version") ||
+      write_file(path, version, strlen(version)))
     goto err;
   snprintf(file, sizeof(file), "lock.%ld", (long) getpid());
   if (path_of(path, sizeof(path), "cache", tmp_name, file) ||

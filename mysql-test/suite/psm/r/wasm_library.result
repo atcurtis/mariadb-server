@@ -58,6 +58,6 @@ DROP LIBRARY f;
 #
 CREATE DATABASE `d.b`;
 CREATE LIBRARY `d.b`.`é/..` LANGUAGE Wasm AS $$(component)$$;
-d@002eb.@00c3@00a9@002f@002e@002e
+d@002eb.@00c3@00a9@002f@002e@002e.b5758de9ebc5b2884a3875fc8bc5593d
 DROP DATABASE `d.b`;
 done

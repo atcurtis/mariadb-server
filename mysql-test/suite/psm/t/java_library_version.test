@@ -1,0 +1,53 @@
+#
+# A copy of a Java library which is of another definition than the library
+# has now is not used, but loaded again
+#
+--source include/have_psmjava_plugin.inc
+--source suite/psm/include/java_library_files.inc
+let $plugin_dir= java;
+let $library= lv;
+
+CREATE LIBRARY lv LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+CREATE FUNCTION fa() RETURNS TEXT NO SQL LANGUAGE Java USING (lv)
+  EXTERNAL NAME 'PsmLibA.answer';
+SELECT fa();
+let $old_copy= save;
+--source suite/psm/include/library_old_copy.inc
+CREATE OR REPLACE LIBRARY lv LANGUAGE Java EXTERNAL NAME 'psm_lib_c.jar';
+SELECT fa();
+--source suite/psm/include/java_library_tree.inc
+
+--echo # The old copy is there again
+let $old_copy= restore;
+--source suite/psm/include/library_old_copy.inc
+connect (con1, localhost, root,,);
+SELECT fa();
+disconnect con1;
+connection default;
+--source suite/psm/include/java_library_tree.inc
+--echo # A copy made before copies had a version
+let $old_copy= restore_unversioned;
+--source suite/psm/include/library_old_copy.inc
+connect (con2, localhost, root,,);
+SELECT fa();
+disconnect con2;
+connection default;
+--source suite/psm/include/java_library_tree.inc
+
+--echo # A library which is no more, with a copy
+DROP LIBRARY lv;
+let $old_copy= restore;
+--source suite/psm/include/library_old_copy.inc
+connect (con3, localhost, root,,);
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fa();
+disconnect con3;
+connection default;
+
+DROP FUNCTION fa;
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/psm_lib");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/permitted");
+  rmtree("$ENV{MYSQLTEST_VARDIR}/tmp/old_lv");
+EOF

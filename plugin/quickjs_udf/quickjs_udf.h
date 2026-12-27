@@ -49,6 +49,9 @@ struct js_session
     of the server, with psm_library()
   */
   int compiling;
+  /* The libraries of USING of the innermost of them */
+  const struct st_mysql_psm_using *libs;
+  int lib_count;
   /* The copies of libraries it holds until its outermost call returns */
   struct js_holds *holds;
 };
@@ -176,6 +179,8 @@ int js_library_module(const struct st_mysql_psm_using *lib, char *to,
 /* A database or library name as encode() makes it, and the two as a key */
 #define JS_ENCODED_LENGTH (NAME_CHAR_LEN * 2 * 5 + 1)
 #define JS_KEY_LENGTH (2 * JS_ENCODED_LENGTH)
+/* A library's version, zero terminated */
+#define JS_VERSION_LENGTH 65
 /* The longest path of a library's file, as the server's paths */
 #define JS_PATH_LENGTH (2 * FN_REFLEN)
 
@@ -190,19 +195,24 @@ struct js_file
 /* A whole file, zero terminated; NULL with errno set */
 char *js_read_file(const char *path, size_t *length);
 /*
-  The library <key> as a new copy, unless its copy has these files; the
-  copy it had goes when nothing uses it. Non-zero with errno set.
+  The library <key> as a new copy, unless its copy has this version and
+  these files; the copy it had goes when nothing uses it. Non-zero with
+  errno set.
 */
-int js_store_install(const char *key, const struct js_file *files, int count,
+int js_store_install(const char *key, const char *version,
+                     const struct js_file *files, int count,
                      const char *main);
 /* The library <key> is no more */
 void js_store_drop(const char *key);
 /*
   The directory of the copy of the library <key> which the session holds,
-  until js_store_release(): 0, 1 when there is none, -1 with errno set
+  until js_store_release(): 0, 1 when there is none of that version, -1
+  with errno set. With version NULL any does, first the one it holds.
 */
-int js_store_hold(struct js_session *session, const char *key, char *dir,
-                  size_t size);
+int js_store_hold(struct js_session *session, const char *key,
+                  const char *version, char *dir, size_t size);
+/* Whether the session holds a copy of the library <key> */
+int js_store_holds(struct js_session *session, const char *key);
 void js_store_release(struct js_session *session);
 /* Removes the copies no library names and no process uses */
 void js_store_scan(void);

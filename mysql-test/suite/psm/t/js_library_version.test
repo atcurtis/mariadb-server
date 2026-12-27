@@ -1,0 +1,83 @@
+#
+# A copy of a JavaScript library which is of another definition than the
+# library has now is not used, but loaded again
+#
+--source include/have_psmjavascript_plugin.inc
+let $plugin_dir= quickjs;
+
+CREATE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a1';$$;
+CREATE LIBRARY b LANGUAGE JavaScript AS $$import { v } from 'a';
+export const w = 'b1 ' + v;$$;
+CREATE FUNCTION fa() RETURNS TEXT LANGUAGE JavaScript USING (a)
+AS $$ return a.v; $$;
+CREATE FUNCTION fb() RETURNS TEXT LANGUAGE JavaScript USING (b)
+AS $$ return b.w; $$;
+SELECT fa(), fb();
+let $library= a;
+let $old_copy= save;
+--source suite/psm/include/library_old_copy.inc
+CREATE OR REPLACE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a2';$$;
+SELECT fa(), fb();
+
+--echo # The old copy is there again: a library of USING
+let $old_copy= restore;
+--source suite/psm/include/library_old_copy.inc
+SELECT fa();
+--source suite/psm/include/js_library_tree.inc
+--echo # One which another imports
+--source suite/psm/include/library_old_copy.inc
+SELECT fb();
+--source suite/psm/include/js_library_tree.inc
+--echo # Both in one statement
+--source suite/psm/include/library_old_copy.inc
+SELECT fb(), fa();
+--echo # A copy made before copies had a version
+let $old_copy= restore_unversioned;
+--source suite/psm/include/library_old_copy.inc
+SELECT fa();
+--echo # The definition the old copy is of: it is used
+let $old_copy= restore;
+CREATE OR REPLACE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a1';$$;
+--source suite/psm/include/library_old_copy.inc
+--source suite/psm/include/js_library_tree.inc
+SELECT fa(), fb();
+--source suite/psm/include/js_library_tree.inc
+
+--echo # A library which is no more, with a copy
+DROP LIBRARY a;
+--source suite/psm/include/library_old_copy.inc
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fa();
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT fb();
+
+--echo #
+--echo # A library which another imports needs EXECUTE, copy or not
+--echo #
+CREATE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a3';$$;
+CREATE USER u@localhost;
+GRANT EXECUTE ON LIBRARY test.b TO u@localhost;
+CREATE FUNCTION fi() RETURNS TEXT LANGUAGE JavaScript USING (b)
+SQL SECURITY INVOKER AS $$ return b.w; $$;
+GRANT EXECUTE ON FUNCTION test.fi TO u@localhost;
+SELECT fi();
+connect (other, localhost, u,,);
+--error ER_PROCACCESS_DENIED_ERROR
+SELECT fi();
+connection default;
+GRANT EXECUTE ON LIBRARY test.a TO u@localhost;
+connection other;
+SELECT fi();
+disconnect other;
+connection default;
+
+DROP USER u@localhost;
+DROP FUNCTION fa;
+DROP FUNCTION fb;
+DROP FUNCTION fi;
+DROP LIBRARY a;
+DROP LIBRARY b;
+perl;
+  use File::Path qw(rmtree);
+  rmtree("$ENV{MYSQLTEST_VARDIR}/tmp/old_a");
+EOF

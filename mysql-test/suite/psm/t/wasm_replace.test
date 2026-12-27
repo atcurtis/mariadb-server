@@ -20,7 +20,7 @@ EXECUTE IMMEDIATE CONCAT('CREATE LIBRARY l LANGUAGE Wasm AS ', QUOTE(@slow));
 CREATE FUNCTION f() RETURNS INT NO SQL
   LANGUAGE Wasm USING (l) EXTERNAL NAME 'f';
 
---remove_file $cache/wasm/test.l
+--remove_files_wildcard $cache/wasm test.l.*
 --connect (con1,localhost,root,,)
 let $id= `SELECT CONNECTION_ID()`;
 --echo # This session compiles the old one

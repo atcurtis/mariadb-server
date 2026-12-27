@@ -386,23 +386,27 @@ static struct wasm_library *open_library(MYSQL_THD thd,
   if (!session || wasm_library_path(use, path))
     return NULL;
   for (library= session->libraries; library; library= library->next)
-    if (library->path && !strcmp(library->path, path))
+    if (library->path && wasm_same_library(library->path, path))
     {
-      if (!stat(path, &file) && wasm_same_file(&file, &library->file))
+      if (!strcmp(library->path, path) && !stat(path, &file) && wasm_same_file(&file, &library->file))
         return library;
       forget_library(session, library);
       break;
     }
-  if (!(library= calloc(1, sizeof(*library))) ||
-      !(library->path= strdup(path)))
+  if (!(library= calloc(1, sizeof(*library))))
   {
-    free(library);
     wasm_report("out of memory");
     return NULL;
   }
   if (!(library->component= wasm_library_open(thd, use, path,
                                               &library->file)))
   {
+    free_library(library);
+    return NULL;
+  }
+  if (!(library->path= strdup(path)))
+  {
+    wasm_report("out of memory");
     free_library(library);
     return NULL;
   }

@@ -18,17 +18,19 @@
 /*
   Libraries of Wasm: a component in the text format after AS, or a file of
   one, in the binary format, by EXTERNAL NAME. What Wasmtime compiles of it
-  is <psm_cache_dir>/wasm/<db>.<name>, the names encoded so that neither has
-  a '.' or a '/'.
+  is <psm_cache_dir>/wasm/<db>.<name>.<version>, the names encoded so that
+  neither has a '.' or a '/', and the version that of the library's
+  definition: a file of an older one is never taken for it.
 
-  A load writes a file of its own and renames it over the old one. Wasmtime
-  maps the file when it opens it, and what is mapped stays when the name goes
-  to another file, so nothing needs to know who still uses the old one.
+  A load writes a file of its own and renames it over the old one, and
+  removes those of the library's other versions. Wasmtime maps the file when
+  it opens it, and what is mapped stays when the name goes, or goes to another
+  file, so nothing needs to know who still uses the old one.
 
   A session which finds no usable file makes it again, from the library as it
-  read it. Meanwhile another may replace the library, whose file must stay:
-  so each rename is done with the directory locked, and that session's only if
-  the name is still as it found it.
+  read it. Meanwhile another may load the library, whose file must stay: so
+  each rename is done with the directory locked, that session's only if the
+  name is still as it found it, and only files older than the load go.
 
   The files are machine code, which Wasmtime trusts: only the server's user
   can write them, and wasm code sees no files.
@@ -36,12 +38,14 @@
 
 #include "wasm_udf.h"
 #include <mysql/service_psm_library.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <time.h>
 #include <unistd.h>
 
 /* A database or library name as encode() makes it */
@@ -88,10 +92,18 @@ int wasm_library_path(const struct st_mysql_psm_using *library, char *path)
   char db[ENCODED_LENGTH], name[ENCODED_LENGTH];
   if (encode(library->db, library->db_length, db, sizeof(db)) < 0 ||
       encode(library->name, library->name_length, name, sizeof(name)) < 0 ||
-      snprintf(path, WASM_PATH_LENGTH, "%s/wasm/%s.%s", psm_cache_dir(), db,
-               name) >= WASM_PATH_LENGTH)
+      snprintf(path, WASM_PATH_LENGTH, "%s/wasm/%s.%s.%.*s", psm_cache_dir(),
+               db, name, (int) library->version_length, library->version) >=
+      WASM_PATH_LENGTH)
     return wasm_report("the name of the library is too long");
   return 0;
+}
+
+
+my_bool wasm_same_library(const char *a, const char *b)
+{
+  size_t length= (size_t) (strrchr(a, '.') - a);
+  return length == (size_t) (strrchr(b, '.') - b) && !memcmp(a, b, length);
 }
 
 
@@ -226,12 +238,47 @@ compile_library(const struct st_mysql_psm_library *library)
 
 
 /*
+  Removes the files of the library at path which are of another version, or
+  of before versions were in the names, and older than since; all of them,
+  that at path too, if since is NULL
+*/
+static void remove_versions(const char *dir, const char *path,
+                            const struct timespec *since)
+{
+  const char *own= strrchr(path, '/') + 1;
+  size_t length= (size_t) (strrchr(own, '.') - own);
+  struct dirent *entry;
+  DIR *d= opendir(dir);
+
+  if (!d)
+    return;
+  while ((entry= readdir(d)))
+  {
+    const char *name= entry->d_name;
+    struct stat st;
+    if (strncmp(name, own, length) || (name[length] && name[length] != '.') ||
+        (since && !strcmp(name, own)))
+      continue;
+    if (since &&
+        (fstatat(dirfd(d), name, &st, AT_SYMLINK_NOFOLLOW) ||
+         st.st_mtim.tv_sec > since->tv_sec ||
+         (st.st_mtim.tv_sec == since->tv_sec &&
+          st.st_mtim.tv_nsec >= since->tv_nsec)))
+      continue;
+    unlinkat(dirfd(d), name, 0);
+  }
+  closedir(d);
+}
+
+
+/*
   Gives the name path to the file tmp. With found, only if what has the name
   is still that file, or nothing if its st_ino is 0; otherwise tmp is removed,
   which is no error. Non-zero with errno set, and then path is as it was.
+  The library's other versions from before since go.
 */
 static int publish(const char *dir, const char *tmp, const char *path,
-                   const struct stat *found)
+                   const struct stat *found, const struct timespec *since)
 {
   struct stat now;
   int saved= 0, fd= open(dir, O_RDONLY | O_CLOEXEC);
@@ -257,6 +304,8 @@ static int publish(const char *dir, const char *tmp, const char *path,
   }
   if (!saved && rename(tmp, path))
     saved= errno;
+  if (!saved)
+    remove_versions(dir, path, since);
   close(fd);                            /* which unlocks it */
   errno= saved;
   return saved != 0;
@@ -265,10 +314,10 @@ static int publish(const char *dir, const char *tmp, const char *path,
 
 /*
   Non-zero with errno set, and then the file at path is as it was. For found
-  see publish().
+  and since see publish().
 */
 static int write_cache(const char *path, const wasm_byte_vec_t *bytes,
-                       const struct stat *found)
+                       const struct stat *found, const struct timespec *since)
 {
   char dir[WASM_PATH_LENGTH], tmp[WASM_PATH_LENGTH + 32];
   int fd, saved;
@@ -294,7 +343,7 @@ static int write_cache(const char *path, const wasm_byte_vec_t *bytes,
   saved= pos < bytes->size ? (errno ? errno : ENOSPC) : 0;
   if (close(fd) && !saved)
     saved= errno;
-  if (!saved && publish(dir, tmp, path, found))
+  if (!saved && publish(dir, tmp, path, found, since))
     saved= errno;
   if (saved)
     unlink(tmp);
@@ -307,18 +356,20 @@ static int write_cache(const char *path, const wasm_byte_vec_t *bytes,
 static int make_file(const struct st_mysql_psm_library *library,
                      const char *path, const struct stat *found)
 {
-  wasmtime_component_t *component= compile_library(library);
+  wasmtime_component_t *component;
   wasm_byte_vec_t bytes;
+  struct timespec since;
   int failed;
 
-  if (!component)
+  clock_gettime(CLOCK_REALTIME, &since);
+  if (!(component= compile_library(library)))
     return 1;
   failed= wasm_failed(wasmtime_component_serialize(component, &bytes),
                       "compile");
   wasmtime_component_delete(component);
   if (failed)
     return 1;
-  if (write_cache(path, &bytes, found))
+  if (write_cache(path, &bytes, found, &since))
     failed= wasm_report("can not write the library's file in %s: %s",
                         psm_cache_dir(), strerror(errno));
   wasm_byte_vec_delete(&bytes);
@@ -326,11 +377,9 @@ static int make_file(const struct st_mysql_psm_library *library,
 }
 
 
-int wasm_load_library(MYSQL_THD thd __attribute__((unused)),
-                      enum enum_psm_library_op op,
-                      const struct st_mysql_psm_library *library)
+/* wasm_library_path() of what the server gives to load */
+static int source_path(const struct st_mysql_psm_library *library, char *path)
 {
-  char path[WASM_PATH_LENGTH];
   struct st_mysql_psm_using name;
 
   memset(&name, 0, sizeof(name));
@@ -338,11 +387,24 @@ int wasm_load_library(MYSQL_THD thd __attribute__((unused)),
   name.db_length= library->db_length;
   name.name= library->name;
   name.name_length= library->name_length;
-  if (wasm_library_path(&name, path))
+  name.version= library->version;
+  name.version_length= library->version_length;
+  return wasm_library_path(&name, path);
+}
+
+
+int wasm_load_library(MYSQL_THD thd __attribute__((unused)),
+                      enum enum_psm_library_op op,
+                      const struct st_mysql_psm_library *library)
+{
+  char path[WASM_PATH_LENGTH], dir[WASM_PATH_LENGTH];
+
+  if (source_path(library, path))
     return 1;
   if (op == PSM_LIBRARY_DROP)
   {
-    unlink(path);
+    snprintf(dir, sizeof(dir), "%s/wasm", psm_cache_dir());
+    remove_versions(dir, path, NULL);
     return 0;
   }
   return make_file(library, path, NULL);
@@ -351,20 +413,22 @@ int wasm_load_library(MYSQL_THD thd __attribute__((unused)),
 
 wasmtime_component_t *wasm_library_open(MYSQL_THD thd,
                                         const struct st_mysql_psm_using *library,
-                                        const char *path, struct stat *file)
+                                        char *path, struct stat *file)
 {
   int again;
-  for (again= 0;; again= 1)
+  /* More than once if other sessions load the library meanwhile */
+  for (again= 0;; again++)
   {
     wasmtime_component_t *component;
     struct st_mysql_psm_library source;
+    char now[WASM_PATH_LENGTH];
     /*
       The file's own state comes first: if another session replaces the file
       before it is opened, the next look finds a difference
     */
     if (stat(path, file))
     {
-      if (again)
+      if (again == 3)
       {
         wasm_report("can not read the library's file in %s: %s",
                     psm_cache_dir(), strerror(errno));
@@ -397,6 +461,15 @@ wasmtime_component_t *wasm_library_open(MYSQL_THD thd,
       return NULL;
     default:
       return NULL;              /* the server has the error */
+    }
+    if (source_path(&source, now))
+      return NULL;
+    if (strcmp(now, path))
+    {
+      /* Another definition by now than when USING was read */
+      strcpy(path, now);
+      if (stat(path, file))
+        memset(file, 0, sizeof(*file));
     }
     if (make_file(&source, path, file))
       return NULL;

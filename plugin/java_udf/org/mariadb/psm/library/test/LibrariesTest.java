@@ -17,6 +17,7 @@
 package org.mariadb.psm.library.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -51,8 +52,9 @@ public class LibrariesTest {
             new JarOutputStream(out).close();
         }
         assertNull(Libraries.load(0, "test", "l", true,
-                dir.resolve("a.jar").toString()));
-        assertTrue(Libraries.has("test", "l"));
+                dir.resolve("a.jar").toString(), "a"));
+        assertTrue(Libraries.has("test", "l", "a"));
+        assertFalse(Libraries.has("test", "l", "b"));
         assertEquals(0, Libraries.notes().length);
     }
 }

@@ -626,6 +626,8 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
   struct js_session *session= get_session(thd);
   MYSQL_PSM_ROUTINE routine;
   MYSQL_PSM_CONTEXT outer;
+  const struct st_mysql_psm_using *outer_libs;
+  int outer_lib_count;
   JSValue compiled;
   char *source= NULL, *pos, (*modules)[MODULE_NAME_LENGTH]= NULL;
   size_t length;
@@ -673,6 +675,10 @@ static int js_compile(MYSQL_THD thd, MYSQL_PSM_ROUTINE *phandle,
 
   enter(session, session->context, &outer);
   session->compiling++;
+  outer_libs= session->libs;
+  outer_lib_count= session->lib_count;
+  session->libs= libs;
+  session->lib_count= lib_count;
   if (!(routine->ctx= new_context(session)))
     goto end;
 
@@ -760,6 +766,8 @@ end:
     free_routine(routine);
   else
     *phandle= routine;
+  session->libs= outer_libs;
+  session->lib_count= outer_lib_count;
   session->compiling--;
   leave(session, outer);
   return error;

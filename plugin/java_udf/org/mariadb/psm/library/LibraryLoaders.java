@@ -62,21 +62,23 @@ public final class LibraryLoaders {
     private LibraryLoaders() {}
 
     /*
-      A loader for the libraries, each key db + "\0" + name, which release()
-      gives back
+      A loader for the libraries, each key db + "\0" + name + "\0" + version,
+      which release() gives back
     */
     public static synchronized ClassLoader acquire(String[] keys)
             throws LibraryException {
         LibraryStore store = Libraries.store();
-        List<String> list = Arrays.asList(keys.clone());
+        List<String> list = new ArrayList<>();
         String[] copies = new String[keys.length];
         try {
             for (int i = 0; i < keys.length; i++) {
-                String[] dbName = split(keys[i]);
-                copies[i] = store.hold(dbName[0], dbName[1]);
+                String[] parts = split(keys[i]);
+                /* A new version replaces the list's loader: it has a new copy */
+                list.add(parts[0] + "\0" + parts[1]);
+                copies[i] = store.hold(parts[0], parts[1], parts[2]);
                 if (copies[i] == null)
-                    throw new LibraryException("LIBRARY " + dbName[0] + "."
-                            + dbName[1] + " is not loaded");
+                    throw new LibraryException("LIBRARY " + parts[0] + "."
+                            + parts[1] + " is not loaded");
             }
             Entry entry = current.get(list);
             if (entry == null || !Arrays.equals(entry.copies, copies)) {
@@ -123,8 +125,7 @@ public final class LibraryLoaders {
     }
 
     static String[] split(String key) {
-        int at = key.indexOf('\0');
-        return new String[] { key.substring(0, at), key.substring(at + 1) };
+        return key.split("\0", 3);
     }
 
     /*

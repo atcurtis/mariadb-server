@@ -1,0 +1,98 @@
+#
+# A compiled file of a Wasm library which is of another definition than the
+# library has now is not used, and a load leaves one file for each library
+#
+--source include/have_psmwasm_plugin.inc
+
+let CACHE= `SELECT @@psm_cache_dir`;
+let $files= $MYSQLTEST_VARDIR/tmp/wasm_library_files.pl;
+--write_file $files
+# save <n>: the library's one file as number n; restore <n> <own name or
+# not>: that file under its own name, or as it was named before versions;
+# count: how many files the library has
+use File::Copy;
+my ($what, $n, $own)= @ARGV;
+my $dir= "$ENV{CACHE}/wasm";
+my $saved= "$ENV{MYSQLTEST_VARDIR}/tmp/wasm_library_file$n";
+opendir(my $d, $dir) or die;
+my @files= grep { /^test\.l($|\.)/ } readdir($d);
+if ($what eq 'save') {
+  copy("$dir/$files[0]", $saved) or die;
+  open(my $f, '>', "$saved.name") or die;
+  print $f $files[0];
+} elsif ($what eq 'restore') {
+  open(my $f, '<', "$saved.name") or die;
+  my $name= $own ? <$f> : 'test.l';
+  copy($saved, "$dir/$name") or die;
+} else {
+  print "files: ", scalar(@files), "\n";
+}
+EOF
+
+let $head= (component (core module \$m (func (export "f") (result i32) (i32.const;
+let $tail= ))) (core instance \$i (instantiate \$m))
+  (func (export "f") (result s32) (canon lift (core func \$i "f"))));
+--disable_query_log
+eval CREATE LIBRARY l LANGUAGE Wasm AS '$head 1$tail';
+--enable_query_log
+CREATE FUNCTION f() RETURNS INT NO SQL
+  LANGUAGE Wasm USING (l) EXTERNAL NAME 'f';
+SELECT f();
+--exec perl $files save 1
+--disable_query_log
+eval CREATE OR REPLACE LIBRARY l LANGUAGE Wasm AS '$head 2$tail';
+--enable_query_log
+SELECT f();
+--exec perl $files count
+
+--echo # The old file is there again, by its own name
+--exec perl $files restore 1 1
+SELECT f();
+connect (other, localhost, root,,);
+SELECT f();
+--echo # And as it was named before versions
+connection default;
+--exec perl $files restore 1 0
+SELECT f();
+connection other;
+SELECT f();
+disconnect other;
+connection default;
+
+--echo # A load removes the files of other versions
+--disable_query_log
+eval CREATE OR REPLACE LIBRARY l LANGUAGE Wasm AS '$head 3$tail';
+--enable_query_log
+SELECT f();
+--exec perl $files count
+--disable_query_log
+eval CREATE OR REPLACE LIBRARY l LANGUAGE Wasm AS '$head 1$tail';
+--enable_query_log
+SELECT f();
+--exec perl $files count
+
+--echo # A session makes the file of the version it needs, where another
+--echo # version's is
+--exec perl $files save 1
+--disable_query_log
+eval CREATE OR REPLACE LIBRARY l LANGUAGE Wasm AS '$head 4$tail';
+--enable_query_log
+let $path= `SELECT CONCAT(@@psm_cache_dir, '/wasm')`;
+--remove_files_wildcard $path test.l*
+--exec perl $files restore 1 1
+SELECT f();
+--exec perl $files count
+
+--echo # DROP removes all of them; a file alone makes no library
+--exec perl $files restore 1 1
+--exec perl $files restore 1 0
+DROP LIBRARY l;
+--exec perl $files count
+--exec perl $files restore 1 1
+--exec perl $files restore 1 0
+--error ER_ERROR_WHEN_EXECUTING_COMMAND
+SELECT f();
+
+DROP FUNCTION f;
+--remove_files_wildcard $path test.l*
+--remove_files_wildcard $MYSQLTEST_VARDIR/tmp wasm_library_file*

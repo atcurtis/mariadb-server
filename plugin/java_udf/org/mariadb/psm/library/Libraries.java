@@ -136,10 +136,12 @@ public final class Libraries {
 
     /*
       load_library(): body is the jar's full path when external, else the
-      code after AS. Returns null for success, else the error.
+      code after AS, and version that of the definition. Returns null for
+      success, else the error.
     */
     public static synchronized String load(int op, String db, String name,
-                                           boolean external, String body) {
+                                           boolean external, String body,
+                                           String version) {
         notes.clear();
         try {
             if (op == DROP) {
@@ -149,12 +151,12 @@ public final class Libraries {
             if (op == OPTIMIZE) {
                 /* What a load left behind, and what others left, may go */
                 try {
-                    return install(external, db, name, body);
+                    return install(external, db, name, body, version);
                 } finally {
                     store.scan();
                 }
             }
-            return install(external, db, name, body);
+            return install(external, db, name, body, version);
         } catch (LibraryException e) {
             return e.getMessage();
         } catch (RuntimeException e) {
@@ -163,16 +165,17 @@ public final class Libraries {
     }
 
     private static String install(boolean external, String db, String name,
-                                  String body) throws LibraryException {
+                                  String body, String version)
+            throws LibraryException {
         if (!external) {
             List<Path> readOnly = Files.isDirectory(SYSTEM_REPOSITORY)
                     ? Collections.singletonList(SYSTEM_REPOSITORY)
                     : Collections.<Path>emptyList();
-            store.install(db, name, resolver().resolve(body,
+            store.install(db, name, version, resolver().resolve(body,
                     store.artifacts(), readOnly));
             return null;
         }
-        store.install(db, name,
+        store.install(db, name, version,
                 JarLibrary.closure(Paths.get(body), permitted()));
         return null;
     }
@@ -194,8 +197,11 @@ public final class Libraries {
         notes.add(text);
     }
 
-    /* Whether this process has the library: else the server is asked */
-    public static boolean has(String db, String name) {
-        return store.current(db, name) != null;
+    /*
+      Whether there is a copy of the library as it is now, of that version:
+      else the server is asked
+    */
+    public static boolean has(String db, String name, String version) {
+        return store.current(db, name, version) != null;
     }
 }

@@ -229,11 +229,13 @@ answer at once, and the fence process is ended.
 
 `CREATE LIBRARY` compiles a component for the server's machine, from a
 binary `.wasm` file in `psm_library_dir` or the text format after `AS`, and
-keeps the result in `<psm_cache_dir>/wasm/<db>.<name>`. A session opens that
-file, which takes well under a millisecond, and compiles nothing.
+keeps the result in `<psm_cache_dir>/wasm/<db>.<name>.<version>`, where the
+version is that of the library's definition. A session opens that file, which
+takes well under a millisecond, and compiles nothing.
 `OPTIMIZE LIBRARY` compiles the file as it is now, and an error leaves what
 was there. A compiled file which is missing, damaged or of another Wasmtime,
-as after an upgrade, is made again when a routine needs it.
+as after an upgrade, is made again when a routine needs it, and so is one of
+another version of the library. Making one removes those of older versions.
 
 These files are native code which the fence processes run. Nobody but the
 server's user can write them, or should be able to: keep `psm_cache_dir`

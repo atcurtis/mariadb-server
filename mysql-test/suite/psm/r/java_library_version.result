@@ -1,0 +1,35 @@
+CREATE LIBRARY lv LANGUAGE Java EXTERNAL NAME 'psm_lib_a.jar';
+CREATE FUNCTION fa() RETURNS TEXT NO SQL LANGUAGE Java USING (lv)
+EXTERNAL NAME 'PsmLibA.answer';
+SELECT fa();
+fa()
+a:b
+CREATE OR REPLACE LIBRARY lv LANGUAGE Java EXTERNAL NAME 'psm_lib_c.jar';
+SELECT fa();
+fa()
+c
+lv: 000-psm_lib_c.jar (new); copies 1
+# The old copy is there again
+connect  con1, localhost, root,,;
+SELECT fa();
+fa()
+c
+disconnect con1;
+connection default;
+lv: 000-psm_lib_c.jar (changed); copies 2
+# A copy made before copies had a version
+connect  con2, localhost, root,,;
+SELECT fa();
+fa()
+c
+disconnect con2;
+connection default;
+lv: 000-psm_lib_c.jar (changed); copies 2
+# A library which is no more, with a copy
+DROP LIBRARY lv;
+connect  con3, localhost, root,,;
+SELECT fa();
+ERROR HY000: Java: LIBRARY test.lv does not exist
+disconnect con3;
+connection default;
+DROP FUNCTION fa;

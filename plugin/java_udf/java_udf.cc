@@ -167,6 +167,7 @@ static bool find_java_part(JNIEnv *env)
     !(java.load_library= env->GetStaticMethodID(java.libraries, "load",
                                                 "(ILjava/lang/String;"
                                                 "Ljava/lang/String;Z"
+                                                "Ljava/lang/String;"
                                                 "Ljava/lang/String;)"
                                                 "Ljava/lang/String;")) ||
     !(java.library_notes= env->GetStaticMethodID(java.libraries, "notes",
@@ -178,6 +179,7 @@ static bool find_java_part(JNIEnv *env)
     !(java.string= find_class(env, "java/lang/String")) ||
     !(java.has_library= env->GetStaticMethodID(java.libraries, "has",
                                                "(Ljava/lang/String;"
+                                               "Ljava/lang/String;"
                                                "Ljava/lang/String;)Z")) ||
     !(java.loaders= find_class(env, LIBRARY "LibraryLoaders")) ||
     !(java.release_loader= env->GetStaticMethodID(java.loaders, "release",
@@ -325,9 +327,9 @@ static int java_udf_release(MYSQL_THD thd, MYSQL_PSM_ROUTINE handle)
 
 
 /*
-  A library of USING which this process has not loaded, as when it was
-  created in another fence process or before a restart, is asked of the
-  server and loaded. Returns true for an error, which is reported, or with
+  A library of USING without a copy of its version, as when the cache was
+  emptied or the copy is of an older definition, is asked of the server and
+  loaded. Returns true for an error, which is reported, or with
   an exception.
 */
 static bool library_loaded(JNIEnv *env, MYSQL_THD thd,
@@ -335,11 +337,15 @@ static bool library_loaded(JNIEnv *env, MYSQL_THD thd,
                            jstring db, jstring name)
 {
   struct st_mysql_psm_library library;
-  jstring body, failure;
+  jstring body, version, failure;
   std::string message;
 
+  if (!(version= new_java_string_utf8(env, lib->version,
+                                      lib->version_length)))
+    return true;
   jboolean has= env->CallStaticBooleanMethod(java.libraries,
-                                             java.has_library, db, name);
+                                             java.has_library, db, name,
+                                             version);
   if (env->ExceptionCheck())
     return true;
   if (has)
@@ -357,14 +363,17 @@ static bool library_loaded(JNIEnv *env, MYSQL_THD thd,
   default:
     return true;
   }
-  if (!(body= new_java_string_utf8(env, library.body, library.body_length)))
+  if (!(body= new_java_string_utf8(env, library.body,
+                                   library.body_length)) ||
+      !(version= new_java_string_utf8(env, library.version,
+                                      library.version_length)))
     return true;
   failure= (jstring) env->CallStaticObjectMethod(java.libraries,
                                                  java.load_library,
                                                  (jint) PSM_LIBRARY_OPTIMIZE,
                                                  db, name,
                                                  (jboolean) library.external,
-                                                 body);
+                                                 body, version);
   if (env->ExceptionCheck() || !failure)
     return env->ExceptionCheck();
   if (get_utf8_text(env, failure, &message))
@@ -375,7 +384,8 @@ static bool library_loaded(JNIEnv *env, MYSQL_THD thd,
 
 
 /*
-  The libraries of USING, in order, as db + "\0" + name, each loaded here.
+  The libraries of USING, in order, as db + "\0" + name + "\0" + version,
+  each loaded here.
   NULL for an error, which is reported, or with an exception.
 */
 static jobjectArray library_keys(JNIEnv *env, MYSQL_THD thd,
@@ -396,6 +406,8 @@ static jobjectArray library_keys(JNIEnv *env, MYSQL_THD thd,
     key.assign(lib->db, lib->db_length);
     key.push_back('\0');
     key.append(lib->name, lib->name_length);
+    key.push_back('\0');
+    key.append(lib->version, lib->version_length);
     jstring text= new_java_string_utf8(env, key.data(), key.size());
     if (!text)
       return NULL;
@@ -493,7 +505,7 @@ static int java_udf_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
   /* A drop gets some time also in a session which was killed */
   Java_call call(jvm, thd, NULL, op == PSM_LIBRARY_DROP);
   JNIEnv *env= call.env();
-  jstring db, name, body, failure= NULL;
+  jstring db, name, body, version, failure= NULL;
   std::string message;
 
   if (!env)
@@ -505,12 +517,14 @@ static int java_udf_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
       (name= new_java_string_utf8(env, library->name,
                                   library->name_length)) &&
       (body= new_java_string_utf8(env, library->body,
-                                  library->body_length)))
+                                  library->body_length)) &&
+      (version= new_java_string_utf8(env, library->version,
+                                     library->version_length)))
     failure= (jstring) env->CallStaticObjectMethod(java.libraries,
                                                    java.load_library,
                                                    (jint) op, db, name,
                                                    (jboolean) library->external,
-                                                   body);
+                                                   body, version);
   if (env->ExceptionCheck())
     message= get_exception(env);
   else if (failure && get_utf8_text(env, failure, &message))
