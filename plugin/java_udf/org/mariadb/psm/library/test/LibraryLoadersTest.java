@@ -61,11 +61,11 @@ public class LibraryLoadersTest {
             j.putNextEntry(new JarEntry("which.txt"));
             j.write(text.getBytes(StandardCharsets.UTF_8));
         }
-        store.install("test", name, Collections.singletonList(jar));
+        store.install("test", name, "v1", Collections.singletonList(jar));
     }
 
     static String key(String name) {
-        return "test\0" + name;
+        return "test\0" + name + "\0v1";
     }
 
     static String which(ClassLoader loader) throws Exception {
@@ -112,7 +112,7 @@ public class LibraryLoadersTest {
     @Test public void aLoaderHoldsItsCopy() throws Exception {
         library("x", "x");
         Path copy = tmp.getRoot().toPath().resolve("java").resolve("cache")
-                .resolve(store.current("test", "x"));
+                .resolve(store.current("test", "x", "v1"));
         ClassLoader old = LibraryLoaders.acquire(new String[] { key("x") });
         library("x", "x2");
         ClassLoader fresh = LibraryLoaders.acquire(new String[] { key("x") });
@@ -139,8 +139,8 @@ public class LibraryLoadersTest {
             j.putNextEntry(new JarEntry("which.txt"));
             j.write("b".getBytes(StandardCharsets.UTF_8));
         }
-        store.install("test", "p", Collections.singletonList(b));
-        store.install("test", "q", Collections.singletonList(b));
+        store.install("test", "p", "v1", Collections.singletonList(b));
+        store.install("test", "q", "v1", Collections.singletonList(b));
         ClassLoader pq = LibraryLoaders.acquire(new String[] { key("p"), key("q") });
         assertEquals(1, ((java.net.URLClassLoader) pq).getURLs().length);
         LibraryLoaders.release(pq);

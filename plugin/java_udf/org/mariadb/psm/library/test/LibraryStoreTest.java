@@ -76,8 +76,8 @@ public class LibraryStoreTest {
     @Test public void installThenJars() throws Exception {
         LibraryStore s = store();
         Path a = file("a.jar", "a"), b = file("b.jar", "b");
-        String copy = s.install("test", "l", Arrays.asList(a, b));
-        assertEquals(copy, s.current("test", "l"));
+        String copy = s.install("test", "l", "v1", Arrays.asList(a, b));
+        assertEquals(copy, s.current("test", "l", "v1"));
         assertTrue(copy.startsWith("test.l."));
         assertTrue(Files.isSymbolicLink(root().resolve("libs").resolve("test.l")));
         List<Path> jars = s.jars(copy);
@@ -90,29 +90,29 @@ public class LibraryStoreTest {
     @Test public void sameJarsKeepTheCopy() throws Exception {
         LibraryStore s = store();
         Path a = file("a.jar", "a");
-        String first = s.install("test", "l", Arrays.asList(a));
-        assertEquals(first, s.install("test", "l", Arrays.asList(a)));
+        String first = s.install("test", "l", "v1", Arrays.asList(a));
+        assertEquals(first, s.install("test", "l", "v1", Arrays.asList(a)));
     }
 
     @Test public void otherJarsReplaceTheCopy() throws Exception {
         LibraryStore s = store();
-        String first = s.install("test", "l", Arrays.asList(file("a.jar", "a")));
-        String second = s.install("test", "l",
+        String first = s.install("test", "l", "v1", Arrays.asList(file("a.jar", "a")));
+        String second = s.install("test", "l", "v1",
                 Arrays.asList(file("a.jar", "changed")));
         assertNotEquals(first, second);
-        assertEquals(second, s.current("test", "l"));
+        assertEquals(second, s.current("test", "l", "v1"));
         assertFalse(Files.exists(root().resolve("cache").resolve(first)));
     }
 
     @Test public void aHeldCopyStaysUntilReleased() throws Exception {
         LibraryStore s = store();
-        String first = s.install("test", "l", Arrays.asList(file("a.jar", "a")));
-        assertEquals(first, s.hold("test", "l"));
-        String second = s.install("test", "l",
+        String first = s.install("test", "l", "v1", Arrays.asList(file("a.jar", "a")));
+        assertEquals(first, s.hold("test", "l", "v1"));
+        String second = s.install("test", "l", "v1",
                 Arrays.asList(file("a.jar", "changed")));
         Path old = root().resolve("cache").resolve(first);
         assertTrue(Files.exists(old));
-        assertEquals(second, s.hold("test", "l"));
+        assertEquals(second, s.hold("test", "l", "v1"));
         s.release(first);
         assertFalse(Files.exists(old));
         s.release(second);
@@ -121,25 +121,25 @@ public class LibraryStoreTest {
 
     @Test public void shutdownLetsHeldCopiesGo() throws Exception {
         LibraryStore s = store();
-        String first = s.install("test", "l", Arrays.asList(file("a.jar", "a")));
-        s.hold("test", "l");
-        s.install("test", "l", Arrays.asList(file("a.jar", "changed")));
+        String first = s.install("test", "l", "v1", Arrays.asList(file("a.jar", "a")));
+        s.hold("test", "l", "v1");
+        s.install("test", "l", "v1", Arrays.asList(file("a.jar", "changed")));
         s.shutdown();
         assertFalse(Files.exists(root().resolve("cache").resolve(first)));
     }
 
     @Test public void dropRemovesLinkAndCopy() throws Exception {
         LibraryStore s = store();
-        String copy = s.install("test", "l", Arrays.asList(file("a.jar", "a")));
+        String copy = s.install("test", "l", "v1", Arrays.asList(file("a.jar", "a")));
         s.drop("test", "l");
-        assertNull(s.current("test", "l"));
-        assertNull(s.hold("test", "l"));
+        assertNull(s.current("test", "l", "v1"));
+        assertNull(s.hold("test", "l", "v1"));
         assertFalse(Files.exists(root().resolve("cache").resolve(copy)));
     }
 
     @Test public void scanRemovesStraysOfProcessesGone() throws Exception {
         LibraryStore s = store();
-        String copy = s.install("test", "l", Arrays.asList(file("a.jar", "a")));
+        String copy = s.install("test", "l", "v1", Arrays.asList(file("a.jar", "a")));
         Path gone = stray("gone", deadPid()), held = stray("held", 1);
         s.scan();
         assertFalse(Files.exists(gone));
@@ -149,22 +149,44 @@ public class LibraryStoreTest {
 
     @Test public void pseudoLinks() throws Exception {
         LibraryStore s = new LibraryStore(root(), true);
-        String first = s.install("test", "l", Arrays.asList(file("a.jar", "a")));
+        String first = s.install("test", "l", "v1", Arrays.asList(file("a.jar", "a")));
         Path sym = root().resolve("libs").resolve("test.l.sym");
         assertTrue(Files.isRegularFile(sym));
         assertFalse(Files.exists(root().resolve("libs").resolve("test.l")));
-        assertEquals(first, s.current("test", "l"));
-        String second = s.install("test", "l",
+        assertEquals(first, s.current("test", "l", "v1"));
+        String second = s.install("test", "l", "v1",
                 Arrays.asList(file("a.jar", "changed")));
-        assertEquals(second, s.current("test", "l"));
+        assertEquals(second, s.current("test", "l", "v1"));
         assertFalse(Files.exists(root().resolve("cache").resolve(first)));
         s.drop("test", "l");
         assertFalse(Files.exists(sym));
     }
 
+    @Test public void aCopyIsOfOneVersion() throws Exception {
+        LibraryStore s = store();
+        Path a = file("a.jar", "a");
+        String first = s.install("test", "l", "a", Arrays.asList(a));
+        assertNull(s.current("test", "l", "b"));
+        assertNull(s.hold("test", "l", "b"));
+        assertEquals(first, s.current("test", "l", "a"));
+        /* The same jars: only the version tells them apart */
+        String second = s.install("test", "l", "b", Arrays.asList(a));
+        assertNotEquals(first, second);
+        assertNull(s.hold("test", "l", "a"));
+        assertEquals(second, s.hold("test", "l", "b"));
+        s.release(second);
+        /* Nothing held the first, nor does a hold which found another */
+        assertFalse(Files.exists(root().resolve("cache").resolve(first)));
+        assertFalse(Files.exists(root().resolve("cache").resolve(second)
+                .resolve("lock." + ProcessHandle.current().pid())));
+        /* One of before copies had a version */
+        Files.delete(root().resolve("cache").resolve(second).resolve("version"));
+        assertNull(s.current("test", "l", "b"));
+    }
+
     @Test public void noLibrary() throws Exception {
         LibraryStore s = store();
-        assertNull(s.current("test", "never"));
-        assertNull(s.hold("test", "never"));
+        assertNull(s.current("test", "never", "v1"));
+        assertNull(s.hold("test", "never", "v1"));
     }
 }
