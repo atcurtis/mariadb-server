@@ -26,6 +26,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <mysql/plugin.h>
 #include <mysql/plugin_audit.h>
 
@@ -145,6 +146,19 @@ static MYSQL_SYSVAR_BOOL(resume, resume, PLUGIN_VAR_OPCMDARG,
                          "Let the sessions which wait go on",
                          NULL, resume_update, FALSE);
 
+/*
+  A session is let go of by the thread which began its command: the dap plugin
+  keeps what it knows of the command for that thread. A connection which
+  installs the plugin is let go of too, without having been asked
+*/
+static std::map<MYSQL_THD, std::thread::id> asked;   ///< under LOCK_trace
+static unsigned long elsewhere;
+
+static MYSQL_SYSVAR_ULONG(released_elsewhere, elsewhere,
+                          PLUGIN_VAR_READONLY | PLUGIN_VAR_NOCMDOPT,
+                          "How often a session was let go of by another thread",
+                          NULL, NULL, 0, 0, ULONG_MAX, 0);
+
 static struct st_mysql_sys_var *system_variables[]=
 {
   MYSQL_SYSVAR(trace),
@@ -156,6 +170,7 @@ static struct st_mysql_sys_var *system_variables[]=
   MYSQL_SYSVAR(resume),
   MYSQL_SYSVAR(log),
   MYSQL_SYSVAR(cookie),
+  MYSQL_SYSVAR(released_elsewhere),
   NULL
 };
 
@@ -417,6 +432,9 @@ static void notify(MYSQL_THD thd, unsigned int event_class, const void *data)
 
   if (event->event_subclass == MARIADB_AUDIT_DEBUG_ATTACH)
   {
+    LOCK_trace.lock();
+    asked[thd]= std::this_thread::get_id();
+    LOCK_trace.unlock();
     if (!services->check_cookie(event->thread_id, "test", 4))
       *event->attach.wanted= 1;
     return;
@@ -554,9 +572,23 @@ static int deinit(void *)
 }
 
 
+static void release_thd(MYSQL_THD thd)
+{
+  LOCK_trace.lock();
+  auto it= asked.find(thd);
+  if (it != asked.end())
+  {
+    if (it->second != std::this_thread::get_id())
+      elsewhere++;
+    asked.erase(it);
+  }
+  LOCK_trace.unlock();
+}
+
+
 static struct st_mysql_audit descriptor=
 {
-  MYSQL_AUDIT_INTERFACE_VERSION, NULL, notify,
+  MYSQL_AUDIT_INTERFACE_VERSION, release_thd, notify,
   { MARIADB_AUDIT_DEBUG_CLASSMASK }
 };
 

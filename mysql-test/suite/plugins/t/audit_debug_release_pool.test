@@ -1,0 +1,59 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--source include/have_innodb.inc
+--source include/have_pool_of_threads.inc
+
+--echo #
+--echo # In the thread pool a command which waits for the log of InnoDB is
+--echo # resumed by any thread: the plugin is let go of by the one which began it
+--echo #
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;
+
+--disable_query_log
+let $n= 6;
+while ($n)
+{
+  connect (con$n,localhost,root,,);
+  SET debug_dap_cookie= 'test';
+  dec $n;
+}
+let $i= 200;
+while ($i)
+{
+  let $n= 6;
+  while ($n)
+  {
+    connection con$n;
+    send INSERT INTO t1 VALUES ();
+    dec $n;
+  }
+  let $n= 6;
+  while ($n)
+  {
+    connection con$n;
+    reap;
+    dec $n;
+  }
+  dec $i;
+}
+let $n= 6;
+while ($n)
+{
+  disconnect con$n;
+  dec $n;
+}
+--enable_query_log
+
+connection default;
+SELECT COUNT(*) FROM t1;
+SELECT @@audit_debug_test_released_elsewhere;
+
+DROP TABLE t1;
+# It is busy as long as a connection is still ending
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

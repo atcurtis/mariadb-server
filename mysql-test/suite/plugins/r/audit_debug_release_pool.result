@@ -1,0 +1,15 @@
+#
+# In the thread pool a command which waits for the log of InnoDB is
+# resumed by any thread: the plugin is let go of by the one which began it
+#
+INSTALL SONAME 'audit_debug_test';
+CREATE TABLE t1 (a INT AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB;
+connection default;
+SELECT COUNT(*) FROM t1;
+COUNT(*)
+1200
+SELECT @@audit_debug_test_released_elsewhere;
+@@audit_debug_test_released_elsewhere
+0
+DROP TABLE t1;
+UNINSTALL SONAME 'audit_debug_test';

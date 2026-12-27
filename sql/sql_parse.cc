@@ -2394,6 +2394,9 @@ dispatch_end:
   */
   if (!blocking && !error && thd->async_state.pending_ops())
   {
+    /* Another thread can resume it, and the plugin may count on this one */
+    if (mysql_audit_debug_enabled(thd))
+      mysql_audit_debug_release(thd);
     DBUG_RETURN(DISPATCH_COMMAND_WOULDBLOCK);
   }
 
