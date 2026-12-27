@@ -36,6 +36,8 @@
 #include <mysqld_error.h>
 #include <violite.h>
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #ifdef HAVE_BSD_SETPROCTITLE
 #include <bsd/unistd.h>
 extern char **environ;
@@ -467,6 +469,26 @@ static void close_inherited()
 }
 
 
+/*
+  inetd gives a program its socket as stdout and stderr too: what is said
+  there must not go to the server as if it were of the protocol.
+*/
+static void keep_socket_apart()
+{
+  struct stat in, out;
+  int null= -1;
+  if (fstat(0, &in))
+    return;
+  for (int fd= 1; fd <= 2; fd++)
+    if (!fstat(fd, &out) && in.st_dev == out.st_dev &&
+        in.st_ino == out.st_ino &&
+        (null >= 0 || (null= open("/dev/null", O_RDWR)) >= 0))
+      dup2(null, fd);
+  if (null > 2)
+    close(null);
+}
+
+
 size_t fmp_argv0_length;
 
 
@@ -507,9 +529,10 @@ int fmp_run(const char *library, const char *plugin)
 
 
 /*
-  mariadbfmp --leader: the fmp leader, which the server starts, and which
-  forks the fence processes (fmp_leader.cc). mariadbfmp LIBRARY PLUGIN: a
-  fence process started on its own, as the unit test does.
+  mariadbfmp --leader: the fmp leader, which the server starts, or with
+  options the system or the DBA, and which forks the fence processes
+  (fmp_leader.cc). mariadbfmp LIBRARY PLUGIN: a fence process started on its
+  own, as the unit test does.
 */
 int main(int argc, char **argv)
 {
@@ -518,7 +541,17 @@ int main(int argc, char **argv)
   setproctitle_init(argc, argv, environ);
 #endif
   fmp_argv0_length= strlen(argv[0]);
-  bool leader= argc == 2 && !strcmp(argv[1], "--leader");
+  bool leader= false, options= argc > 1 && argv[1][0] == '-';
+  for (int i= 1; options && i < argc; i++)
+    leader|= !strcmp(argv[i], "--leader");
+  if (leader)
+    keep_socket_apart();
+  /* Code which a user of SQL can write is not to run as root */
+  if (psm_fence_is_root(getuid(), geteuid()))
+  {
+    fprintf(stderr, "mariadbfmp: does not run as root\n");
+    return 2;
+  }
   /*
     The leader's socket is its stdin, which even a program that starts it for
     the server, as sudo, leaves open. It uses it as fd 3, and keeps fd 0 too:
@@ -529,12 +562,20 @@ int main(int argc, char **argv)
     return 1;
   close_inherited();
   MY_INIT(argv[0]);
-  if (leader)
-    return fmp_leader();
-  if (argc != 3)
+  if (options)
   {
-    fprintf(stderr, "usage: mariadbfmp --leader, with a socket on fd 0 | "
-            "LIBRARY PLUGIN, with one on fd 3\n");
+    Fmp_leader_options leader_options;
+    int status= fmp_read_options(argc, argv, &leader_options);
+    if (status >= 0)
+      return status;
+    if (leader)
+      return fmp_leader(leader_options);
+  }
+  if (options || argc != 3)
+  {
+    fprintf(stderr, "usage: mariadbfmp --leader [options], with a socket on "
+            "fd 0 | LIBRARY PLUGIN, with one on fd 3; see mariadbfmp "
+            "--help\n");
     return 2;
   }
   return fmp_run(argv[1], argv[2]);

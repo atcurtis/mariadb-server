@@ -27,6 +27,8 @@
   fmp_context.cc  a call: the callbacks of the psm interface, which keep
                   what the routine does and send it with the reply
   fmp_client.cc   the client library in a routine, as in the server
+  fmp_leader.cc   the leader, which starts the others
+  fmp_options.cc  the options of a leader which the server didn't start
 */
 
 #ifndef FMP_INCLUDED
@@ -100,9 +102,28 @@ extern const st_mysql_psmlanguage *fmp_language;
 extern const char *fmp_plugin_name;
 bool fmp_load(const char *library, const char *name);
 
+/* fmp_options.cc: a leader's options */
+struct Fmp_leader_options
+{
+  /*
+    The system or the DBA started it, without --trust-server, maybe as
+    another user than the server's: it doesn't trust the server with what
+    it loads, nor just anyone with a connection. Without it, it is the
+    server's own, and what follows is not used.
+  */
+  bool external= false;
+  std::vector<std::string> languages;   /* empty: all */
+  std::string plugin_dir;
+  std::string cache_dir;                /* empty: what the server says */
+  uid_t allow_uid= (uid_t) -1;
+  bool runs(const std::string &plugin, const std::string &language) const;
+};
+/* -1 if they are read, else the exit status */
+int fmp_read_options(int argc, char **argv, Fmp_leader_options *leader);
+
 /* A fence process on the socket on fd 3; the leader (fmp_leader.cc) */
 int fmp_run(const char *library, const char *plugin);
-int fmp_leader();
+int fmp_leader(const Fmp_leader_options &options);
 /* The length of argv[0], the space a process title has at least */
 extern size_t fmp_argv0_length;
 bool fmp_hello(Psm_fence_reader *r);

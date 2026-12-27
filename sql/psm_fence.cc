@@ -225,7 +225,9 @@ static int start_leader()
   posix_spawnattr_setsigdefault(&attr, &all);
   posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK |
                                   POSIX_SPAWN_SETSIGDEF);
-  char *argv[]= { (char *) "mariadbfmp", (char *) "--leader", NULL };
+  /* It loads what the server says, which others don't */
+  char *argv[]= { (char *) "mariadbfmp", (char *) "--leader",
+                  (char *) "--trust-server", NULL };
   int error= posix_spawn(&leader_pid, psm_fence_program, &actions, &attr,
                          argv, environ);
   posix_spawn_file_actions_destroy(&actions);
@@ -887,6 +889,11 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
   uint64 pid;
   spawn.bytes(process->library.data(), process->library.size());
   spawn.bytes(process->plugin_name.data(), process->plugin_name.size());
+  const char *of= ((const st_mysql_psmlanguage *)
+                   plugin_decl(plugin)->info)->language;
+  if (!of)
+    of= process->plugin_name.c_str();
+  spawn.bytes(of, strlen(of));
   if (ask_leader(PSM_FENCE_SPAWN, spawn, &spawned, &fd, &error) || fd < 0)
   {
     delete process;

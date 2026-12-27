@@ -40,7 +40,7 @@
 #include <string>
 #include <mutex>
 
-#define PSM_FENCE_PROTOCOL_VERSION 6
+#define PSM_FENCE_PROTOCOL_VERSION 7
 
 /*
   The messages, and their bodies. A variable is bytes, an option as on a
@@ -118,10 +118,12 @@
   HELLO          uint32 protocol version: the first request, which shows the
                  leader works
                  reply: uint32 0 if it is the leader's version, else 1
-  SPAWN          bytes library, bytes plugin name
-                 reply: uint32 0, uint64 pid, and then the server's end of
+  SPAWN          bytes library, bytes plugin name, bytes the language's name
+                 reply: uint32 0 (PSM_FENCE_SPAWNED), uint64 pid, and then
+                 the server's end of
                  the new process's socket, passed apart from the message
-                 (psm_fence_receive_fd()); or uint32 1 and no socket
+                 (psm_fence_receive_fd()); or another Psm_fence_spawned and
+                 no socket
   END            uint64 pid, uint32 psm_fence_kill_timeout: the server has
                  let the process go; the leader waits for it, and kills it
                  after the timeout
@@ -167,6 +169,14 @@ enum Psm_fence_msg : uint8
   PSM_FENCE_STATUS,
   PSM_FENCE_LOAD_LIBRARY,
   PSM_FENCE_LIBRARY
+};
+
+/* What SPAWN did */
+enum Psm_fence_spawned : uint32
+{
+  PSM_FENCE_SPAWNED= 0,
+  PSM_FENCE_SPAWN_FAILED,
+  PSM_FENCE_SPAWN_REFUSED       // not a language of this leader
 };
 
 /* The numbers of an argument in EXECUTE */
@@ -311,6 +321,18 @@ int psm_fence_socketpair(int fd[2]);
 */
 bool psm_fence_send_fd(my_socket socket, int fd);
 int psm_fence_receive_fd(my_socket socket);
+
+/*
+  The uid of the process at the other end of a Unix socket, as it was when
+  the two were connected, or made as a pair. Returns true after an error.
+*/
+bool psm_fence_peer_uid(my_socket socket, uid_t *uid);
+
+/* mariadbfmp doesn't run as root: is this it, by the real or effective uid */
+inline bool psm_fence_is_root(uid_t real, uid_t effective)
+{
+  return real == 0 || effective == 0;
+}
 #endif
 
 #endif
