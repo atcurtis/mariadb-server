@@ -99,11 +99,15 @@ static std::string option_name(const std::string &option)
 }
 
 
+struct Psm_leader;
+
 /* One fence process */
 
 class Psm_fence_process
 {
 public:
+  /* The one which started it, and waits for it */
+  Psm_leader *leader;
   pid_t pid;
   Vio *vio;
   Psm_fence_channel *channel;
@@ -122,9 +126,9 @@ public:
   /* No other process has it: a handle is good only in the one which gave it */
   ulonglong serial;
 
-  Psm_fence_process()
-   :pid(0), vio(NULL), channel(NULL), call_id(0), depth(0), dead(false),
-    waiting(NULL), next(NULL), serial(++last_serial) {}
+  explicit Psm_fence_process(Psm_leader *leader_arg)
+   :leader(leader_arg), pid(0), vio(NULL), channel(NULL), call_id(0),
+    depth(0), dead(false), waiting(NULL), next(NULL), serial(++last_serial) {}
   static std::atomic<ulonglong> last_serial;
   int request(THD *thd, uint64 session_id, Psm_fence_msg type,
               const Psm_fence_writer &w, MYSQL_PSM_CONTEXT context,
@@ -163,11 +167,23 @@ void Psm_fence_process::failed(const char *why)
   forks the fence processes and waits for them, so that the server starts
   and waits for no process but the leader. One request at a time.
 */
-static std::mutex leader_lock;
-static pid_t leader_pid;
-static Vio *leader_vio;
-static Psm_fence_channel *leader;
-static bool leader_started;     // a start after the first is logged
+struct Psm_leader
+{
+  std::mutex lock;              // for all of it
+  pid_t pid= 0;
+  Vio *vio= NULL;
+  Psm_fence_channel *channel= NULL;
+  bool started= false;          // a start after the first is logged
+  /* When the request which waits for it was sent, and for whom */
+  std::chrono::steady_clock::time_point asked;
+  THD *asker= NULL;
+
+  bool gives_up() const;
+  int start();
+  void stop();
+};
+
+static Psm_leader own_leader;
 /* psm_fence is on, and the leader answered at the server's start */
 static bool fence_available;
 
@@ -180,28 +196,21 @@ static const int leader_hello_timeout= 10000;
   killed (to let it go sooner would end every session's processes for one
   KILL, as they are its children).
 */
-static std::chrono::steady_clock::time_point leader_asked;
-static THD *leader_asker;
-
-static bool leader_gives_up()
+bool Psm_leader::gives_up() const
 {
-  auto waited= std::chrono::steady_clock::now() - leader_asked;
+  auto waited= std::chrono::steady_clock::now() - asked;
   return waited > std::chrono::milliseconds(leader_hello_timeout) ||
-         (leader_asker && leader_asker->killed &&
-          waited > std::chrono::seconds(1));
+         (asker && asker->killed && waited > std::chrono::seconds(1));
 }
 
 
-static void stop_leader();
-
-
 /*
-  Starts the leader, under leader_lock: 0, an errno, or -1 when it didn't
+  Starts the leader, under its lock: 0, an errno, or -1 when it didn't
   answer HELLO with the server's protocol version, so it is not a working
   mariadbfmp of this server. fd 0 is its socket. The server's threads block
   signals, which a child has as they were, so they are given back.
 */
-static int start_leader()
+int Psm_leader::start()
 {
   Vio *parent;
   my_socket child;
@@ -228,23 +237,23 @@ static int start_leader()
   /* It loads what the server says, which others don't */
   char *argv[]= { (char *) "mariadbfmp", (char *) "--leader",
                   (char *) "--trust-server", NULL };
-  int error= posix_spawn(&leader_pid, psm_fence_program, &actions, &attr,
+  int error= posix_spawn(&pid, psm_fence_program, &actions, &attr,
                          argv, environ);
   posix_spawn_file_actions_destroy(&actions);
   posix_spawnattr_destroy(&attr);
   close(child);
   if (error)
   {
-    leader_pid= 0;
+    pid= 0;
     vio_delete(parent);
     return error;
   }
-  leader_vio= parent;
-  leader= new Psm_fence_channel(parent);
-  leader_asked= std::chrono::steady_clock::now();
-  if (leader->set_stop(leader_gives_up))
+  vio= parent;
+  channel= new Psm_fence_channel(parent);
+  asked= std::chrono::steady_clock::now();
+  if (channel->set_stop([this]() { return gives_up(); }))
   {
-    stop_leader();
+    stop();
     return -1;
   }
 
@@ -254,48 +263,48 @@ static int start_leader()
   std::string reply;
   uint32 rc= 1;
   hello.u32(PSM_FENCE_PROTOCOL_VERSION);
-  if (leader->send(PSM_FENCE_HELLO, 0, hello) ||
-      leader->receive(&type, &id, &reply, leader_hello_timeout) ||
+  if (channel->send(PSM_FENCE_HELLO, 0, hello) ||
+      channel->receive(&type, &id, &reply, leader_hello_timeout) ||
       type != PSM_FENCE_REPLY || Psm_fence_reader(reply).u32(&rc) || rc)
   {
-    stop_leader();
+    stop();
     return -1;
   }
-  if (leader_started)
+  if (started)
     sql_print_information("The fmp leader %s is started again",
                           psm_fence_program);
-  leader_started= true;
+  started= true;
   return 0;
 }
 
 
 /*
-  The leader's end, under leader_lock: its socket closes, so it ends, after
+  The leader's end, under its lock: its socket closes, so it ends, after
   giving its children 2 seconds; it is killed if it hasn't after 3
 */
-static void stop_leader()
+void Psm_leader::stop()
 {
-  delete leader;
-  leader= NULL;
-  if (leader_vio)
-    vio_delete(leader_vio);
-  leader_vio= NULL;
-  if (leader_pid)
+  delete channel;
+  channel= NULL;
+  if (vio)
+    vio_delete(vio);
+  vio= NULL;
+  if (pid)
   {
     int status;
     ulonglong deadline= my_interval_timer() + 3000000000ULL;
-    while (waitpid(leader_pid, &status, WNOHANG) == 0)
+    while (waitpid(pid, &status, WNOHANG) == 0)
     {
       if (my_interval_timer() >= deadline)
       {
-        kill(leader_pid, SIGKILL);
-        waitpid(leader_pid, &status, 0);
+        kill(pid, SIGKILL);
+        waitpid(pid, &status, 0);
         break;
       }
       my_sleep(10000);
     }
   }
-  leader_pid= 0;
+  pid= 0;
 }
 
 
@@ -304,18 +313,19 @@ static void stop_leader()
   leader passes. A leader which has ended is waited for, and a SPAWN is
   tried again with a new one. Returns true when there was no answer.
 */
-static bool ask_leader(Psm_fence_msg type, const Psm_fence_writer &w,
-                       std::string *reply, int *fd, int *error)
+static bool ask_leader(Psm_leader *leader, Psm_fence_msg type,
+                       const Psm_fence_writer &w, std::string *reply,
+                       int *fd, int *error)
 {
-  std::lock_guard<std::mutex> guard(leader_lock);
-  leader_asker= current_thd;
+  std::lock_guard<std::mutex> guard(leader->lock);
+  leader->asker= current_thd;
   for (int tries= 0; tries < 2; tries++)
   {
-    if (!leader)
+    if (!leader->channel)
     {
       if (type != PSM_FENCE_SPAWN || !fence_available)
         return true;
-      if (int e= start_leader())
+      if (int e= leader->start())
       {
         if (error)
           *error= e;
@@ -325,22 +335,23 @@ static bool ask_leader(Psm_fence_msg type, const Psm_fence_writer &w,
     Psm_fence_msg got;
     uint64 id;
     int received= -1;
-    leader_asked= std::chrono::steady_clock::now();
-    if (!leader->send(type, 0, w))
-      while ((received= leader->receive(&got, &id, reply, 100)) == 1 &&
-             !leader_gives_up())
+    leader->asked= std::chrono::steady_clock::now();
+    if (!leader->channel->send(type, 0, w))
+      while ((received= leader->channel->receive(&got, &id, reply,
+                                                   100)) == 1 &&
+             !leader->gives_up())
       {}
     if (!received && got == PSM_FENCE_REPLY)
     {
       Psm_fence_reader r(*reply);
       uint32 rc;
       if (type != PSM_FENCE_SPAWN || r.u32(&rc) || rc ||
-          (*fd= psm_fence_receive_fd(vio_fd(leader_vio))) >= 0)
+          (*fd= psm_fence_receive_fd(vio_fd(leader->vio))) >= 0)
         return false;
     }
-    stop_leader();
+    leader->stop();
     /* Not again for a statement which was killed */
-    if (type != PSM_FENCE_SPAWN || (leader_asker && leader_asker->killed))
+    if (type != PSM_FENCE_SPAWN || (leader->asker && leader->asker->killed))
       return true;
   }
   return true;
@@ -364,7 +375,7 @@ static void stop_process(Psm_fence_process *process)
     std::string reply;
     w.u64((uint64) process->pid);
     w.u32((uint32) psm_fence_kill_timeout);
-    ask_leader(PSM_FENCE_END, w, &reply, NULL, NULL);
+    ask_leader(process->leader, PSM_FENCE_END, w, &reply, NULL, NULL);
   }
   delete process;
 }
@@ -403,7 +414,7 @@ void Psm_fence_process::ended()
     Psm_fence_writer w;
     std::string reply;
     w.u64((uint64) pid);
-    if (!ask_leader(PSM_FENCE_STATUS, w, &reply, NULL, NULL))
+    if (!ask_leader(leader, PSM_FENCE_STATUS, w, &reply, NULL, NULL))
     {
       Psm_fence_reader r(reply);
       if (r.u32(&known) || r.u32(&status))
@@ -864,7 +875,8 @@ int Psm_fence_process::request(THD *thd, uint64 session_id,
 
 /* Starts a process for the plugin: then HELLO */
 
-static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
+static Psm_fence_process *start_process(THD *thd, plugin_ref plugin,
+                                        Psm_leader *leader)
 {
   st_plugin_int *p= plugin_ref_to_int(plugin);
   Psm_fence_process *process;
@@ -874,7 +886,7 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
     my_error(ER_WRONG_USAGE, MYF(0), "FENCED", "a language built into the server");
     return NULL;
   }
-  if (!(process= new (std::nothrow) Psm_fence_process))
+  if (!(process= new (std::nothrow) Psm_fence_process(leader)))
     return NULL;
   process->plugin_name.assign(p->name.str, p->name.length);
   process->library.assign(opt_plugin_dir);
@@ -894,7 +906,8 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin)
   if (!of)
     of= process->plugin_name.c_str();
   spawn.bytes(of, strlen(of));
-  if (ask_leader(PSM_FENCE_SPAWN, spawn, &spawned, &fd, &error) || fd < 0)
+  if (ask_leader(leader, PSM_FENCE_SPAWN, spawn, &spawned, &fd, &error) ||
+      fd < 0)
   {
     delete process;
     /* The leader was let go for a statement which was killed */
@@ -1004,7 +1017,8 @@ static Psm_fence_process *acquire_process(THD *thd, plugin_ref plugin)
     {
       psm_fence_processes++;
       guard.unlock();
-      if (Psm_fence_process *process= start_process(thd, plugin))
+      if (Psm_fence_process *process= start_process(thd, plugin,
+                                                     &own_leader))
         return process;
       guard.lock();
       psm_fence_processes--;
@@ -1590,10 +1604,10 @@ void psm_fence_init()
 */
 void psm_fence_start()
 {
-  std::lock_guard<std::mutex> guard(leader_lock);
+  std::lock_guard<std::mutex> guard(own_leader.lock);
   if (!psm_fence)
     return;
-  if (int error= start_leader())
+  if (int error= own_leader.start())
   {
     if (error < 0)
       sql_print_warning("Fenced routines are not available: the fmp leader "
@@ -1627,8 +1641,8 @@ void psm_fence_end()
     end_process(idle);
     idle= next;
   }
-  std::lock_guard<std::mutex> guard(leader_lock);
-  stop_leader();
+  std::lock_guard<std::mutex> guard(own_leader.lock);
+  own_leader.stop();
 }
 
 #endif /* _WIN32 */
