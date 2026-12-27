@@ -616,6 +616,7 @@ bool Psm_fence_process::serve_library(THD *thd, const std::string &body)
   {
     w.u8(library.external);
     w.bytes(library.body, library.body_length);
+    w.bytes(library.version, library.version_length);
   }
   if (!dead && channel->send(PSM_FENCE_REPLY, call_id, w))
     ended();
@@ -1292,6 +1293,7 @@ int Psm_language_fenced::found(THD *thd, Psm_fence_msg type,
     w.bytes(libs[i].db, libs[i].db_length);
     w.bytes(libs[i].name, libs[i].name_length);
     w.bytes(libs[i].alias, libs[i].alias_length);
+    w.bytes(libs[i].version, libs[i].version_length);
   }
   /* The SQL of the lookup is served for the call which needs the routine */
   MYSQL_PSM_CONTEXT call= psm_current_context(thd);
@@ -1324,6 +1326,7 @@ int Psm_language_fenced::load_library(THD *thd, enum_psm_library_op op,
   w.bytes(library->name, library->name_length);
   w.u8(library->external ? 1 : 0);
   w.bytes(library->body ? library->body : "", library->body_length);
+  w.bytes(library->version, library->version_length);
   int rc= session_request(thd, PSM_FENCE_LOAD_LIBRARY, w, NULL, &reply, &r);
   if (r)
   {

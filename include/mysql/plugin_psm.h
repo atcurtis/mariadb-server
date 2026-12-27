@@ -317,7 +317,8 @@ struct st_mysql_psm_param
   order of USING: which wins where two libraries give the same name is the
   language's to decide from it. db and name are as stored, alias is the name
   after AS, or the name when there is none. All are utf8mb4, not zero
-  terminated.
+  terminated. version is that of the library, see st_mysql_psm_library; it
+  is empty if the library doesn't exist.
 */
 struct st_mysql_psm_using
 {
@@ -327,6 +328,8 @@ struct st_mysql_psm_using
   size_t name_length;
   const char *alias;
   size_t alias_length;
+  const char *version;
+  size_t version_length;
 };
 
 /* What load_library() is called for */
@@ -340,6 +343,10 @@ enum enum_psm_library_op
   external set, the EXTERNAL NAME as the full path of a file which exists in
   psm_library_dir. db, name and body are utf8mb4, not zero terminated. For
   PSM_LIBRARY_DROP only db and name are set.
+  version is of the definition, letters and digits: the same definition has
+  the same version, in the server and in a fence process. A language which
+  keeps what it makes of a library keeps the version with it, to see when it
+  is of an older definition. It doesn't tell that a file has changed.
 */
 struct st_mysql_psm_library
 {
@@ -350,6 +357,8 @@ struct st_mysql_psm_library
   char external;
   const char *body;
   size_t body_length;
+  const char *version;
+  size_t version_length;
 };
 
 /*
