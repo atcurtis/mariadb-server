@@ -159,13 +159,14 @@ jobs:
               useradd --create-home mtr
               install -d -o mtr /build/psm-var
               cd /usr/share/mariadb/mariadb-test
-              runuser -u mtr -- ./mariadb-test-run --suite=psm --parallel=$(nproc) --force \
-                --max-test-fail=0 --vardir=/build/psm-var
+              runuser -u mtr -- ./mariadb-test-run --suite=psm \
+                --parallel=$(nproc) --force --max-test-fail=0 \
+                --vardir=/build/psm-var/var
               '
 
       - name: psm test logs
         if: failure()
-        run: sudo tar -C "$GITHUB_WORKSPACE" -czf psm-var.tgz psm-var/log
+        run: sudo tar -C "$GITHUB_WORKSPACE" -czf psm-var.tgz psm-var/var/log
 
       - uses: actions/upload-artifact@v4
         if: failure()

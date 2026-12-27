@@ -324,11 +324,15 @@ AS $$ return strings.shout('hello ' + who) + ' ' + g.where(); $$;
   statement, as `globalThis` lasts for the statement. A library dropped
   since fails the call with "LIBRARY db.name does not exist".
 - **Fenced**, the fence process reads the same directory, so libraries
-  loaded in the server or in a fence are the same. A library without
+  loaded in the server or in a fence are the same, unless
+  `psm_fenced_cache_dir` or `psm_fence_socket` gives it another. A library without
   a link, as after the cache was emptied, or whose copy is of another
   version than its definition, is loaded again from the definition when a
   routine using it is compiled. An `import()` in a routine's code can't
-  ask the server while it runs, so it takes the copy there is.
+  ask the server while it runs, so it takes the copy there is. With two
+  directories there is none after the library changed, in the one where it
+  wasn't loaded, until a routine there has it in `USING`: `import()` is then
+  an error, and `OPTIMIZE LIBRARY` doesn't help. Name the library in `USING`.
 - **Privileges.** The routine needs `EXECUTE` on the libraries of its
   `USING` and on those they import.
 
