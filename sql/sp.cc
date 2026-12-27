@@ -32,6 +32,7 @@
 #include "sp_external.h"
 #include "sp_cache.h"
 #include "transaction.h"
+#include "debug_sync.h"                         // DEBUG_SYNC
 #include "lock.h"                               // lock_object_name
 #include "sql_select.h"  // Virtual_tmp_table
 #include "sql_type_json.h"
@@ -907,6 +908,8 @@ Sp_handler::db_find_and_cache_routine(THD *thd,
   int rc= db_find_routine(thd, name, sp);
   if (rc == SP_OK)
   {
+    if (type() == SP_TYPE_LIBRARY)
+      DEBUG_SYNC(thd, "library_before_cache_insert");
     sp_cache_insert(get_cache(thd), *sp);
     DBUG_PRINT("info", ("added new: %p, level: %lu, flags %x",
                         sp[0], sp[0]->m_recursion_level,

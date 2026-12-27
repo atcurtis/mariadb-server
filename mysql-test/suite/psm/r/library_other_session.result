@@ -1,0 +1,63 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE LIBRARY l LANGUAGE Deep_Thought AS $$one$$;
+CREATE FUNCTION asked() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library:test.l';
+CREATE FUNCTION asked_version() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library_version:test.l';
+CREATE FUNCTION used() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (l) EXTERNAL NAME 'libraries';
+CREATE FUNCTION used_version() RETURNS TEXT NO SQL LANGUAGE Deep_Thought
+USING (l) EXTERNAL NAME 'library_versions';
+CREATE FUNCTION library_log() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library_log';
+connect  other, localhost, root,, test;
+SELECT asked(), used();
+asked()	used()
+test.l:AS:one	l=test.l:AS:one
+SET @one= asked_version();
+SELECT used_version() = @one AS used;
+used
+1
+# Replaced
+connection default;
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$two$$;
+connection other;
+SELECT used_version() <> @one AS used;
+used
+1
+SELECT asked_version() <> @one AS asked;
+asked
+1
+SELECT asked(), used();
+asked()	used()
+test.l:AS:two	l=test.l:AS:two
+# Replaced, and the first which needs it is OPTIMIZE
+connection default;
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$three$$;
+connection other;
+SELECT library_log();
+OPTIMIZE LIBRARY l;
+Library	Op	Msg_type	Msg_text
+test.l	optimize	status	OK
+SELECT library_log();
+library_log()
+optimize test.l AS three
+# Dropped
+connection default;
+DROP LIBRARY l;
+connection other;
+SELECT asked(), asked_version() = '' AS no_version, used_version() = '' AS none;
+asked()	no_version	none
+test.l:missing	1	1
+OPTIMIZE LIBRARY l;
+Library	Op	Msg_type	Msg_text
+test.l	optimize	Error	LIBRARY test.l does not exist
+test.l	optimize	status	Operation failed
+disconnect other;
+connection default;
+DROP FUNCTION asked;
+DROP FUNCTION asked_version;
+DROP FUNCTION used;
+DROP FUNCTION used_version;
+DROP FUNCTION library_log;
+UNINSTALL PLUGIN Deep_Thought;
