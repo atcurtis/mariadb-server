@@ -1,0 +1,98 @@
+SET @fenced= @@psm_fenced;
+# Libraries are loaded in the fence process
+SET GLOBAL psm_fenced= 'JavaScript';
+CREATE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a1';$$;
+CREATE LIBRARY f LANGUAGE JavaScript EXTERNAL NAME 'two.js';
+CREATE FUNCTION s() RETURNS TEXT LANGUAGE JavaScript NOT FENCED
+USING (a, f) AS $$ return a.v + ', ' + f.v; $$;
+CREATE FUNCTION p() RETURNS TEXT LANGUAGE JavaScript FENCED
+USING (a, f) AS $$ return a.v + ', ' + f.v; $$;
+CREATE FUNCTION si() RETURNS TEXT LANGUAGE JavaScript NOT FENCED
+AS $$ try { return (await import('test.a')).v; } catch (e) { return e.message; } $$;
+CREATE FUNCTION pi_() RETURNS TEXT LANGUAGE JavaScript FENCED
+AS $$ try { return (await import('test.a')).v; } catch (e) { return e.message; } $$;
+SELECT s(), p();
+s()	p()
+a1, file 1	a1, file 1
+SELECT si(), pi_();
+si()	pi_()
+a1	a1
+CREATE OR REPLACE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a2';$$;
+# import() can't load it where it wasn't, but is not of the old one
+SELECT si(), pi_();
+si()	pi_()
+LIBRARY test.a does not exist, or is not loaded: OPTIMIZE LIBRARY loads it	a2
+SELECT s(), p();
+s()	p()
+a2, file 1	a2, file 1
+SELECT si(), pi_();
+si()	pi_()
+a2	a2
+# The definition stays, and its file changes
+SELECT s(), p();
+s()	p()
+a2, file 1	a2, file 1
+OPTIMIZE LIBRARY f;
+Library	Op	Msg_type	Msg_text
+test.f	optimize	status	OK
+SELECT s(), p();
+s()	p()
+a2, file 2	a2, file 2
+DROP LIBRARY a;
+SELECT si(), pi_();
+si()	pi_()
+LIBRARY test.a does not exist, or is not loaded: OPTIMIZE LIBRARY loads it	LIBRARY test.a does not exist, or is not loaded: OPTIMIZE LIBRARY loads it
+DROP LIBRARY f;
+DROP FUNCTION s;
+DROP FUNCTION p;
+DROP FUNCTION si;
+DROP FUNCTION pi_;
+# Libraries are loaded in the server
+SET GLOBAL psm_fenced= '';
+CREATE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a1';$$;
+CREATE LIBRARY f LANGUAGE JavaScript EXTERNAL NAME 'two.js';
+CREATE FUNCTION s() RETURNS TEXT LANGUAGE JavaScript NOT FENCED
+USING (a, f) AS $$ return a.v + ', ' + f.v; $$;
+CREATE FUNCTION p() RETURNS TEXT LANGUAGE JavaScript FENCED
+USING (a, f) AS $$ return a.v + ', ' + f.v; $$;
+CREATE FUNCTION si() RETURNS TEXT LANGUAGE JavaScript NOT FENCED
+AS $$ try { return (await import('test.a')).v; } catch (e) { return e.message; } $$;
+CREATE FUNCTION pi_() RETURNS TEXT LANGUAGE JavaScript FENCED
+AS $$ try { return (await import('test.a')).v; } catch (e) { return e.message; } $$;
+SELECT s(), p();
+s()	p()
+a1, file 1	a1, file 1
+SELECT si(), pi_();
+si()	pi_()
+a1	a1
+CREATE OR REPLACE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a2';$$;
+# import() can't load it where it wasn't, but is not of the old one
+SELECT si(), pi_();
+si()	pi_()
+a2	LIBRARY test.a does not exist, or is not loaded: OPTIMIZE LIBRARY loads it
+SELECT s(), p();
+s()	p()
+a2, file 1	a2, file 1
+SELECT si(), pi_();
+si()	pi_()
+a2	a2
+# The definition stays, and its file changes
+SELECT s(), p();
+s()	p()
+a2, file 1	a2, file 1
+OPTIMIZE LIBRARY f;
+Library	Op	Msg_type	Msg_text
+test.f	optimize	status	OK
+SELECT s(), p();
+s()	p()
+a2, file 2	a2, file 2
+DROP LIBRARY a;
+SELECT si(), pi_();
+si()	pi_()
+LIBRARY test.a does not exist, or is not loaded: OPTIMIZE LIBRARY loads it	LIBRARY test.a does not exist, or is not loaded: OPTIMIZE LIBRARY loads it
+DROP LIBRARY f;
+DROP FUNCTION s;
+DROP FUNCTION p;
+DROP FUNCTION si;
+DROP FUNCTION pi_;
+SET GLOBAL psm_fenced= @fenced;

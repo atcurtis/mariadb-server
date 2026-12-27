@@ -1,11 +1,13 @@
 # Starts mariadbfmp --listen on $MYSQLTEST_VARDIR/tmp/$FMP_NAME.sock with
-# $FMP_OPTIONS, and waits until it answers. fmp_listen_stop.inc ends it.
+# $FMP_OPTIONS, and waits until it answers. fmp_listen_stop.inc ends it. It
+# has a cache directory of its own, unless $FMP_NO_CACHE_DIR.
 --let FMP_PLUGIN_DIR= `SELECT @@plugin_dir`
 --perl
 use IO::Socket::UNIX;
 my $base= "$ENV{MYSQLTEST_VARDIR}/tmp/$ENV{FMP_NAME}";
 my $path= "$base.sock";
 my @options= split(' ', $ENV{FMP_OPTIONS} || '');
+unshift(@options, "--cache-dir=$base.cache") unless $ENV{FMP_NO_CACHE_DIR};
 my $pid= fork();
 die "fork: $!" unless defined $pid;
 if (!$pid)

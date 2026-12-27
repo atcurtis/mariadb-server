@@ -493,7 +493,8 @@ size_t fmp_argv0_length;
 
 
 /* A fence process, on the socket on fd 3: its exit status */
-int fmp_run(const char *library, const char *plugin)
+int fmp_run(const char *library, const char *plugin,
+            const std::string &cache_dir)
 {
   /* The socket's end is seen by its read, not by a signal */
   signal(SIGPIPE, SIG_IGN);
@@ -501,7 +502,7 @@ int fmp_run(const char *library, const char *plugin)
   if (!vio)
     return 1;
   fmp_channel= new Psm_fence_channel(vio);
-  int status= fmp_load(library, plugin) ? 2 : 0;
+  int status= fmp_load(library, plugin, cache_dir) ? 2 : 0;
   std::thread reading(reader);
   while (!status)
   {
@@ -584,5 +585,5 @@ int main(int argc, char **argv)
             "on fd 3; see mariadbfmp --help\n");
     return 2;
   }
-  return fmp_run(argv[1], argv[2]);
+  return fmp_run(argv[1], argv[2], "");
 }

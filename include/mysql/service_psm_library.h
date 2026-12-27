@@ -41,7 +41,10 @@
   psm_cache_dir()
   @return the directory, zero terminated, where each language plugin keeps a
   subdirectory of its own for what it makes of its libraries: the server's
-  psm_cache_dir
+  psm_cache_dir, or in a fence process, which may be of another user, its
+  psm_fenced_cache_dir or that of the process's fmp. A library which changes
+  is loaded in one of the two; for the other its language gets
+  PSM_LIBRARY_DROP
 
   psm_library_dir()
   @return the directory, zero terminated, in which the files that libraries

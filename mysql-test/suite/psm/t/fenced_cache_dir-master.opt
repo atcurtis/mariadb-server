@@ -1,0 +1,1 @@
+--psm-fenced-cache-dir=$MYSQLTEST_VARDIR/tmp/psm_fenced_cache

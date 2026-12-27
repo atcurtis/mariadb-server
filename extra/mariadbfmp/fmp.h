@@ -101,7 +101,9 @@ void fmp_message(uint nr, ulonglong flags, const char *text);
 /* fmp_plugin.cc */
 extern const st_mysql_psmlanguage *fmp_language;
 extern const char *fmp_plugin_name;
-bool fmp_load(const char *library, const char *name);
+/* cache_dir: the leader's --cache-dir, empty for what the server says */
+bool fmp_load(const char *library, const char *name,
+              const std::string &cache_dir);
 
 /* fmp_options.cc: a leader's options */
 struct Fmp_leader_options
@@ -125,7 +127,8 @@ struct Fmp_leader_options
 int fmp_read_options(int argc, char **argv, Fmp_leader_options *leader);
 
 /* A fence process on the socket on fd 3; the leader (fmp_leader.cc) */
-int fmp_run(const char *library, const char *plugin);
+int fmp_run(const char *library, const char *plugin,
+            const std::string &cache_dir);
 int fmp_leader(const Fmp_leader_options &options);
 /* False if the peer of a connection is whom the leader serves; else logged */
 bool fmp_may_connect(int fd, const Fmp_leader_options &options);

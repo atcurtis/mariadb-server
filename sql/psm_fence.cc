@@ -39,6 +39,7 @@
 #include "mysqld.h"
 #include "psm_fence.h"
 #include "psm_client.h"
+#include "sp_external.h"
 #include <mysql/plugin_psm.h>
 #include <string>
 #include <vector>
@@ -72,6 +73,7 @@ void psm_fence_trim_pool() {}
 bool psm_fence_init() { return false; }
 void psm_fence_start() { psm_fence= false; }
 bool psm_fence_available() { return false; }
+bool psm_fence_refused(plugin_ref) { return false; }
 void psm_fence_end() {}
 
 #else
@@ -1273,7 +1275,8 @@ static Psm_fence_process *start_process(THD *thd, plugin_ref plugin,
   w.bytes(language, strlen(language));
   w.bytes(charsets_dir ? charsets_dir : "",
           charsets_dir ? strlen(charsets_dir) : 0);
-  w.bytes(psm_cache_dir(), strlen(psm_cache_dir()));
+  const char *cache_dir= psm_fence_cache_dir();
+  w.bytes(cache_dir, strlen(cache_dir));
   w.bytes(psm_library_dir(), strlen(psm_library_dir()));
   plugin_vars_to_options(thd, p, false, &globals);
   for (const std::string &option : globals)
@@ -1400,6 +1403,27 @@ static Psm_fence_process *acquire_process(THD *thd, plugin_ref plugin)
   my_printf_error(ER_UNKNOWN_ERROR, "No fmp of psm_fence_socket runs "
                   "LANGUAGE %s", MYF(0), name.c_str());
   return NULL;
+}
+
+
+/* Whether each leader refused the plugin when it was asked last */
+bool psm_fence_refused(plugin_ref plugin)
+{
+  st_plugin_int *p= plugin_ref_to_int(plugin);
+  if (!p->plugin_dl)
+    return false;
+  std::string library(opt_plugin_dir);
+  library+= FN_LIBCHAR;
+  library.append(p->plugin_dl->dl.str, p->plugin_dl->dl.length);
+  std::string key= psm_plugin_key(std::string(p->name.str, p->name.length),
+                                  library);
+  for (Psm_leader &leader : leaders)
+  {
+    std::lock_guard<std::mutex> guard(leader.state);
+    if (!leader.refused.count(key))
+      return false;
+  }
+  return true;
 }
 
 

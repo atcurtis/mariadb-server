@@ -268,7 +268,8 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
 #endif
     if (getppid() != leader)
       _exit(1);
-    exit(fmp_run(library_name.c_str(), plugin_name.c_str()));
+    exit(fmp_run(library_name.c_str(), plugin_name.c_str(),
+                 options.cache_dir));
   }
   close(fd[1]);
   close(in[0]);

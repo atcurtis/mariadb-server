@@ -1,0 +1,68 @@
+#
+# JavaScript libraries with a cache directory for fenced routines and one
+# for those in the server: neither runs an old copy, whichever place loaded
+# the new definition
+#
+--source include/have_psmjavascript_plugin.inc
+--source suite/psm/include/have_psm_fence.inc
+
+let LIBRARY_FILE= $MYSQLTEST_VARDIR/psm_lib/two.js;
+perl;
+  mkdir "$ENV{MYSQLTEST_VARDIR}/psm_lib";
+  open(my $f, '>', $ENV{LIBRARY_FILE}) or die; print $f "export const v = 'file 1';";
+EOF
+SET @fenced= @@psm_fenced;
+let $where= 2;
+while ($where)
+{
+  if ($where == 2)
+  {
+    --echo # Libraries are loaded in the fence process
+    SET GLOBAL psm_fenced= 'JavaScript';
+  }
+  if ($where == 1)
+  {
+    --echo # Libraries are loaded in the server
+    SET GLOBAL psm_fenced= '';
+  }
+  CREATE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a1';$$;
+  CREATE LIBRARY f LANGUAGE JavaScript EXTERNAL NAME 'two.js';
+  CREATE FUNCTION s() RETURNS TEXT LANGUAGE JavaScript NOT FENCED
+  USING (a, f) AS $$ return a.v + ', ' + f.v; $$;
+  CREATE FUNCTION p() RETURNS TEXT LANGUAGE JavaScript FENCED
+  USING (a, f) AS $$ return a.v + ', ' + f.v; $$;
+  CREATE FUNCTION si() RETURNS TEXT LANGUAGE JavaScript NOT FENCED
+  AS $$ try { return (await import('test.a')).v; } catch (e) { return e.message; } $$;
+  CREATE FUNCTION pi_() RETURNS TEXT LANGUAGE JavaScript FENCED
+  AS $$ try { return (await import('test.a')).v; } catch (e) { return e.message; } $$;
+  SELECT s(), p();
+  SELECT si(), pi_();
+
+  CREATE OR REPLACE LIBRARY a LANGUAGE JavaScript AS $$export const v = 'a2';$$;
+  --echo # import() can't load it where it wasn't, but is not of the old one
+  SELECT si(), pi_();
+  SELECT s(), p();
+  SELECT si(), pi_();
+
+  --echo # The definition stays, and its file changes
+  perl;
+    open(my $f, '>', $ENV{LIBRARY_FILE}) or die; print $f "export const v = 'file 2';";
+EOF
+  SELECT s(), p();
+  OPTIMIZE LIBRARY f;
+  SELECT s(), p();
+
+  DROP LIBRARY a;
+  SELECT si(), pi_();
+  DROP LIBRARY f;
+  DROP FUNCTION s;
+  DROP FUNCTION p;
+  DROP FUNCTION si;
+  DROP FUNCTION pi_;
+  perl;
+    open(my $f, '>', $ENV{LIBRARY_FILE}) or die; print $f "export const v = 'file 1';";
+EOF
+  dec $where;
+}
+SET GLOBAL psm_fenced= @fenced;
+--remove_file $LIBRARY_FILE

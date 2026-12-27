@@ -1,0 +1,194 @@
+# psm_fenced_cache_dir: fence processes keep what they make of libraries
+# apart from the server's, as they may be of another user
+--source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/fence_own_leader.inc
+--source suite/psm/include/have_deep_thought.inc
+# Reading library_log() empties it: a statement runs once
+--disable_ps2_protocol
+--disable_cursor_protocol
+--disable_query_log
+call mtr.add_suppression("fmp on .*fmp_a.sock");
+--enable_query_log
+let $sock= $MYSQLTEST_VARDIR/tmp/fmp_a.sock;
+
+CREATE FUNCTION test.dir() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'cache_dir';
+CREATE FUNCTION test.dir_fenced() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'cache_dir';
+CREATE FUNCTION test.log_server() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'library_log';
+CREATE FUNCTION test.log_fenced() RETURNS TEXT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'library_log';
+
+--echo # Each has its own
+SELECT test.dir() = @@psm_cache_dir AS server,
+       test.dir_fenced() = @@psm_fenced_cache_dir AS fenced,
+       @@psm_cache_dir <> @@psm_fenced_cache_dir AS two;
+--error ER_INCORRECT_GLOBAL_LOCAL_VAR
+SET GLOBAL psm_fenced_cache_dir= '/x';
+
+--echo # Nothing is done in the server while it has no cache directory
+--disable_query_log
+let SERVER_CACHE= `SELECT @@psm_cache_dir`;
+let $fenced= `SELECT @@psm_fenced LIKE '%Deep_Thought%'`;
+--enable_query_log
+--perl
+use File::Path qw(rmtree);
+rmtree($ENV{SERVER_CACHE});
+EOF
+if ($fenced)
+{
+  --disable_query_log
+  --disable_result_log
+  CREATE LIBRARY test.l0 LANGUAGE Deep_Thought AS 'none';
+  DROP LIBRARY test.l0;
+  let $none= `SELECT test.log_server() = ''`;
+  if (!$none)
+  {
+    --die The language was called in the server
+  }
+  --enable_result_log
+  --enable_query_log
+}
+--perl
+mkdir($ENV{SERVER_CACHE}) unless -d $ENV{SERVER_CACHE};
+EOF
+
+--echo # One place loads a library, and the other forgets the copy it may have
+--disable_result_log
+SELECT test.log_server(), test.log_fenced();
+--enable_result_log
+let $fenced= `SELECT @@psm_fenced LIKE '%Deep_Thought%'`;
+let $loads= log_server;
+let $forgets= log_fenced;
+if ($fenced)
+{
+  let $loads= log_fenced;
+  let $forgets= log_server;
+}
+let $check= SELECT test.$loads() AS loads, test.$forgets() AS forgets;
+--disable_query_log
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'one';
+eval $check;
+CREATE OR REPLACE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'two';
+eval $check;
+OPTIMIZE LIBRARY test.l1;
+eval $check;
+CREATE LIBRARY IF NOT EXISTS test.l1 LANGUAGE Deep_Thought AS 'three';
+eval $check;
+--error ER_CANT_INITIALIZE_UDF
+CREATE OR REPLACE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'fail';
+eval $check;
+DROP LIBRARY test.l1;
+eval $check;
+CREATE DATABASE db1;
+CREATE LIBRARY db1.l2 LANGUAGE Deep_Thought AS 'one';
+DROP DATABASE db1;
+eval $check;
+--enable_query_log
+
+--echo # A language which may not run in the server has nothing there
+let $restart_noprint= 2;
+let $restart_parameters= --psm-deny-not-fenced=Deep_Thought;
+--source include/restart_mysqld.inc
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'one';
+DROP LIBRARY test.l1;
+SELECT test.log_fenced();
+let $restart_parameters=;
+--source include/restart_mysqld.inc
+SELECT test.log_server();
+
+--echo # With psm_fence_socket, the fmp says which is its own, if it has one
+let $restart_parameters= --psm-fence-socket=$sock;
+--source include/restart_mysqld.inc
+--let FMP_NAME= fmp_a
+--let FMP_OPTIONS=
+--source suite/psm/include/fmp_listen.inc
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+SELECT test.dir_fenced();
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_NO_CACHE_DIR= 1
+--source suite/psm/include/fmp_listen.inc
+SELECT test.dir_fenced() = @@psm_fenced_cache_dir AS fenced;
+
+--echo # Neither: a language with libraries doesn't run, others do
+let $restart_parameters= --psm-fence-socket=$sock --psm-fenced-cache-dir=;
+--source include/restart_mysqld.inc
+SELECT @@psm_fenced_cache_dir;
+--error ER_CANT_INITIALIZE_UDF
+SELECT test.dir_fenced();
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
+CREATE FUNCTION test.sess() RETURNS INT NO SQL
+  LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+SELECT test.sess() > 0;
+DROP FUNCTION test.sess;
+UNINSTALL PLUGIN Deep_Session;
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_NO_CACHE_DIR=
+
+--echo # The library is stored when the other place can't be told
+let $restart_parameters= --psm-fence-socket=$sock --psm-fenced=;
+--source include/restart_mysqld.inc
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'one';
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+OPTIMIZE LIBRARY test.l1;
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+DROP LIBRARY test.l1;
+SELECT test.log_server();
+
+--echo # No warning for a language which no fmp runs
+let $restart_parameters= --psm-fence-socket=$sock --psm-fenced=;
+--source include/restart_mysqld.inc
+--let FMP_OPTIONS= --languages=Other
+--source suite/psm/include/fmp_listen.inc
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'one';
+DROP LIBRARY test.l1;
+--source suite/psm/include/fmp_listen_stop.inc
+
+--echo # In the data directory it is not a database
+let $datadir= `SELECT @@datadir`;
+let $restart_parameters= --psm-fenced-cache-dir=$datadir/fenced_cache;
+--source include/restart_mysqld.inc
+--mkdir $datadir/fenced_cache
+SHOW DATABASES LIKE 'fenced%';
+--rmdir $datadir/fenced_cache
+
+DROP FUNCTION test.dir;
+DROP FUNCTION test.dir_fenced;
+DROP FUNCTION test.log_server;
+DROP FUNCTION test.log_fenced;
+UNINSTALL PLUGIN Deep_Thought;
+
+--echo # Not the server's own directory, where another user would write what
+--echo # the server runs
+let $cache= $MYSQLTEST_VARDIR/tmp/psm_one;
+--mkdir $cache
+--source include/shutdown_mysqld.inc
+--let $log= $MYSQLTEST_VARDIR/tmp/fenced_cache_dir.log
+--error 1
+--exec $MYSQLD_LAST_CMD --psm-fence --psm-fence-socket=$sock --psm-cache-dir=$cache --psm-fenced-cache-dir=$cache/../psm_one/ > $log 2>&1
+--error 1
+--exec $MYSQLD_LAST_CMD --psm-fence --psm-fence-socket=$sock --psm-cache-dir=$cache/new --psm-fenced-cache-dir=$cache/../psm_one/new >> $log 2>&1
+--error 1
+--exec $MYSQLD_LAST_CMD --psm-fence --psm-fence-socket=$sock --psm-cache-dir=$cache/new --psm-fenced-cache-dir=$cache >> $log 2>&1
+--error 1
+--exec $MYSQLD_LAST_CMD --psm-fence --psm-fence-socket=$sock --psm-cache-dir=$cache --psm-fenced-cache-dir=$cache/new >> $log 2>&1
+--let CACHE_LOG= $log
+--perl
+for my $file ($ENV{CACHE_LOG}, "$ENV{MYSQLTEST_VARDIR}/log/mysqld.1.err")
+{
+  open(my $f, '<', $file) or next;
+  while (<$f>)
+  {
+    next unless s/^.*\[ERROR\] \S* ?(psm_fenced_cache_dir)/$1/;
+    s/\Q$ENV{MYSQLTEST_VARDIR}\E/MYSQLTEST_VARDIR/g;
+    print;
+  }
+}
+EOF
+--remove_file $log
+--rmdir $cache
+let $restart_parameters=;
+--source include/start_mysqld.inc

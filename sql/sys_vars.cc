@@ -1439,6 +1439,13 @@ static Sys_var_charptr Sys_psm_cache_dir(
        READ_ONLY GLOBAL_VAR(opt_psm_cache_dir), CMD_LINE(REQUIRED_ARG),
        DEFAULT(0));
 
+static Sys_var_charptr Sys_psm_fenced_cache_dir(
+       "psm_fenced_cache_dir", "The directory which fence processes have in "
+       "place of psm_cache_dir. By default empty: that of the fmp's "
+       "--cache-dir with psm_fence_socket, else psm_cache_dir",
+       READ_ONLY GLOBAL_VAR(opt_psm_fenced_cache_dir), CMD_LINE(REQUIRED_ARG),
+       DEFAULT(""));
+
 static Sys_var_charptr Sys_psm_library_dir(
        "psm_library_dir", "The directory of the files which CREATE LIBRARY "
        "names by EXTERNAL NAME, for every language; by default psm in the "

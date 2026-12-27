@@ -55,7 +55,9 @@
   From the server; each gets a REPLY, except KILL:
   HELLO          uint32 protocol version, bytes lc_messages_dir, bytes the
                  language of the server's messages, bytes character_sets_dir,
-                 bytes psm_cache_dir, bytes psm_library_dir, uint32 count,
+                 bytes psm_fenced_cache_dir or for the server's own leader
+                 psm_cache_dir, empty if the fmp has to have one, bytes
+                 psm_library_dir, uint32 count,
                  variables (the plugin's global ones)
                  reply: uint64 psm_flags, bytes the language's name, uint8
                  has compile(), uint8 has close_session()

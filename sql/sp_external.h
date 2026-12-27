@@ -87,10 +87,11 @@ extern char *psm_fenced_languages;
 /* psm_deny_not_fenced: the languages which may not run in the server */
 extern char *psm_deny_not_fenced_languages;
 void psm_deny_not_fenced_check();
-extern char *opt_psm_cache_dir;
+extern char *opt_psm_cache_dir, *opt_psm_fenced_cache_dir;
 extern char *opt_psm_library_dir;
-void psm_library_init();
-/* Adds the default psm_cache_dir to ignore_db_dirs */
+bool psm_library_init();
+const char *psm_fence_cache_dir();
+/* Adds those of the cache directories in the data directory to ignore_db_dirs */
 void psm_library_ignore_db_dir();
 
 void psm_release_routines(THD *thd);
@@ -112,6 +113,7 @@ bool check_external_routine_access(THD *thd, const st_sp_chistics &chistics);
 bool check_external_routine_create(THD *thd, const sp_head *sp);
 bool psm_load_library(THD *thd, enum enum_psm_library_op op,
                       const sp_head *library);
+void psm_library_changed(THD *thd, const sp_head *library);
 void psm_drop_library(THD *thd, const LEX_CSTRING &db,
                       const LEX_CSTRING &name, const LEX_CSTRING &language);
 bool sp_external_block_check(THD *thd, sp_head *sp);

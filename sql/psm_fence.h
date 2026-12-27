@@ -152,6 +152,8 @@ MYSQL_PSM_CONTEXT psm_current_context(THD *thd);
   psm_fence_socket is set
 */
 bool psm_fence_available();
+/* Whether no leader runs the language, as far as they were asked */
+bool psm_fence_refused(plugin_ref plugin);
 /* At the end of a session: its processes go back to the pool */
 void psm_fence_close_sessions(THD *thd);
 /* SET GLOBAL psm_fence_pool_size: idle processes above it end */

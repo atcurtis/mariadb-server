@@ -2,6 +2,7 @@
 # leaders, which would otherwise go on with their connections. With $FMP_KEEP
 # only the leaders: the listener goes on.
 --perl
+use File::Path qw(rmtree);
 my $base= "$ENV{MYSQLTEST_VARDIR}/tmp/$ENV{FMP_NAME}";
 open(my $f, '<', "$base.pid") or die; my $listener= <$f>; close $f;
 sub parent { my ($pid)= @_; open(my $s, '<', "/proc/$pid/stat") or return 0;
@@ -22,5 +23,6 @@ for my $pid (@all)
   for (1..200) { last unless parent($pid);
                  select(undef, undef, undef, 0.02); }
 }
-unless ($ENV{FMP_KEEP}) { unlink("$base.pid"); unlink("$base.log"); }
+unless ($ENV{FMP_KEEP}) { unlink("$base.pid"); unlink("$base.log");
+                         rmtree("$base.cache"); }
 EOF
