@@ -1450,7 +1450,7 @@ static Sys_var_mybool Sys_psm_fence(
        "psm_fence", "Fenced routines can run. The server starts the fmp "
        "leader, psm_fence_program, at its start; if it can't, or the leader "
        "doesn't answer, fenced routines are not available and this is OFF "
-       "until the server starts again",
+       "until the server starts again. With psm_fence_socket it starts none",
        READ_ONLY GLOBAL_VAR(psm_fence), CMD_LINE(OPT_ARG), DEFAULT(FALSE));
 
 static Sys_var_charptr Sys_psm_fence_program(
@@ -1459,6 +1459,15 @@ static Sys_var_charptr Sys_psm_fence_program(
        "program",
        READ_ONLY GLOBAL_VAR(psm_fence_program), CMD_LINE(REQUIRED_ARG),
        DEFAULT(0));
+
+static Sys_var_charptr Sys_psm_fence_socket(
+       "psm_fence_socket", "The Unix sockets of fmp leaders which the server "
+       "doesn't start, separated by commas, for fence processes of other "
+       "users than the server's. A language is run by the first which "
+       "doesn't refuse it. By default empty: the server starts a leader "
+       "itself",
+       READ_ONLY GLOBAL_VAR(psm_fence_socket), CMD_LINE(REQUIRED_ARG),
+       DEFAULT(""));
 
 /* Idle processes above the new size end: not under the lock */
 static bool fix_psm_fence_pool_size(sys_var *, THD *, enum_var_type)

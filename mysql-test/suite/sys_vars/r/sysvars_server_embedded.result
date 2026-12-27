@@ -3335,7 +3335,7 @@ COMMAND_LINE_ARGUMENT	REQUIRED
 VARIABLE_NAME	PSM_FENCE
 VARIABLE_SCOPE	GLOBAL
 VARIABLE_TYPE	BOOLEAN
-VARIABLE_COMMENT	Fenced routines can run. The server starts the fmp leader, psm_fence_program, at its start; if it can't, or the leader doesn't answer, fenced routines are not available and this is OFF until the server starts again
+VARIABLE_COMMENT	Fenced routines can run. The server starts the fmp leader, psm_fence_program, at its start; if it can't, or the leader doesn't answer, fenced routines are not available and this is OFF until the server starts again. With psm_fence_socket it starts none
 NUMERIC_MIN_VALUE	NULL
 NUMERIC_MAX_VALUE	NULL
 NUMERIC_BLOCK_SIZE	NULL
@@ -3386,6 +3386,16 @@ VARIABLE_NAME	PSM_FENCE_PROGRAM
 VARIABLE_SCOPE	GLOBAL
 VARIABLE_TYPE	VARCHAR
 VARIABLE_COMMENT	The program which runs fenced routines, mariadbfmp; by default the one in the directory of the server's program
+NUMERIC_MIN_VALUE	NULL
+NUMERIC_MAX_VALUE	NULL
+NUMERIC_BLOCK_SIZE	NULL
+ENUM_VALUE_LIST	NULL
+READ_ONLY	YES
+COMMAND_LINE_ARGUMENT	REQUIRED
+VARIABLE_NAME	PSM_FENCE_SOCKET
+VARIABLE_SCOPE	GLOBAL
+VARIABLE_TYPE	VARCHAR
+VARIABLE_COMMENT	The Unix sockets of fmp leaders which the server doesn't start, separated by commas, for fence processes of other users than the server's. A language is run by the first which doesn't refuse it. By default empty: the server starts a leader itself
 NUMERIC_MIN_VALUE	NULL
 NUMERIC_MAX_VALUE	NULL
 NUMERIC_BLOCK_SIZE	NULL

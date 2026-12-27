@@ -5,6 +5,7 @@
 --source suite/psm/include/have_proc.inc
 --source include/no_view_protocol.inc
 --source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/fence_own_leader.inc
 --source suite/psm/include/have_deep_thought.inc
 --source include/count_sessions.inc
 call mtr.add_suppression("The fence process [0-9]+ of Deep_Thought did not end");

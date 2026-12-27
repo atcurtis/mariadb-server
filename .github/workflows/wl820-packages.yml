@@ -155,8 +155,11 @@ jobs:
                 mariadb-test mariadb-test-data $languages \
                 $dbd python3 locales
               localedef -i en_DK -f UTF-8 en_DK.UTF-8
+              # Not as root: mariadbfmp refuses that, and its tests would skip
+              useradd --create-home mtr
+              install -d -o mtr /build/psm-var
               cd /usr/share/mariadb/mariadb-test
-              ./mariadb-test-run --suite=psm --parallel=$(nproc) --force \
+              runuser -u mtr -- ./mariadb-test-run --suite=psm --parallel=$(nproc) --force \
                 --max-test-fail=0 --vardir=/build/psm-var
               '
 

@@ -1,0 +1,40 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+SET @pool= @@psm_fence_pool_size;
+SET @kill_timeout= @@psm_fence_kill_timeout;
+CREATE FUNCTION test.thought() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.sess() RETURNS INT NO SQL
+LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+CREATE PROCEDURE test.run1(a TEXT) DYNAMIC RESULT SETS 1
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'command';
+# Each language is run by the first leader which doesn't refuse it
+connect  con1,localhost,root,,test;
+SELECT thought(), sess() INTO @thought, @session;
+Deep_Thought: a process of fmp_a
+Deep_Session: a process of fmp_b
+# Nested, by SQL of a routine: the session's own processes
+CALL run1('SELECT test.sess() = @session AS same_b, test.thought() = @thought AS same_a');
+reply
+columns same_b|same_a
+row 1|1
+end
+disconnect con1;
+connection default;
+# Another session has them from the pool
+connect  con2,localhost,root,,test;
+same_a	same_b
+1	1
+# The leader of one ends: the other's process stays
+new_a	same_b
+1	1
+Deep_Thought: a process of fmp_a
+disconnect con2;
+connection default;
+# They run as the server's user here, which protects nothing
+FOUND 1 /The fmp on \S+fmp_b.sock runs as the server's user/ in mysqld.1.err
+DROP PROCEDURE test.run1;
+DROP FUNCTION test.thought;
+DROP FUNCTION test.sess;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

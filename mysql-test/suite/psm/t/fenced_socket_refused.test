@@ -1,0 +1,72 @@
+# psm_fence_socket: what happens when a leader refuses, or isn't there
+--source suite/psm/include/fenced_socket.inc
+# A session's process is let go with the session: each call is of a new one
+SET GLOBAL psm_fence_pool_size= 0;
+
+--echo # Neither runs the language
+--let FMP_NAME= fmp_a
+--let FMP_OPTIONS= --languages=Deep_Thought
+--source suite/psm/include/fmp_listen.inc
+--let FMP_NAME= fmp_b
+--let FMP_OPTIONS= --languages=Other
+--source suite/psm/include/fmp_listen.inc
+connect (con1,localhost,root,,test);
+--error ER_UNKNOWN_ERROR
+SELECT sess();
+SELECT thought() > 0;
+disconnect con1;
+connection default;
+
+--echo # b runs all. a, which refused Deep_Session, is stopped: Deep_Session
+--echo # goes on, Deep_Thought is not given to b
+--let FMP_NAME= fmp_b
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_OPTIONS=
+--source suite/psm/include/fmp_listen.inc
+connect (con1,localhost,root,,test);
+SELECT sess() > 0;
+--let FMP_NAME= fmp_a
+--source suite/psm/include/fmp_listen_stop.inc
+disconnect con1;
+connect (con1,localhost,root,,test);
+SELECT sess() > 0;
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+--error ER_UNKNOWN_ERROR
+SELECT thought();
+disconnect con1;
+connection default;
+
+--echo # a is back with the other language: what it refused is asked again
+--let FMP_NAME= fmp_a
+--let FMP_OPTIONS= --languages=Deep_Session
+--source suite/psm/include/fmp_listen.inc
+connect (con1,localhost,root,,test);
+--let FENCE_NAME= Deep_Thought
+--let FENCE_PID= `SELECT thought()`
+--source suite/psm/include/fmp_whose.inc
+--let FENCE_NAME= Deep_Session
+--let FENCE_PID= `SELECT sess()`
+--source suite/psm/include/fmp_whose.inc
+disconnect con1;
+
+--echo # A plugin which doesn't start at a: b is not asked
+connection default;
+--let FMP_NAME= fmp_a
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_OPTIONS=
+--source suite/psm/include/fmp_listen.inc
+SET @response= @@deep_thought_response;
+SET GLOBAL deep_thought_response= 'no fence';
+connect (con1,localhost,root,,test);
+--error ER_CANT_INITIALIZE_UDF
+SELECT thought();
+disconnect con1;
+connection default;
+SET GLOBAL deep_thought_response= @response;
+
+SET GLOBAL psm_fence_pool_size= @pool;
+--let FMP_NAME= fmp_a
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_NAME= fmp_b
+--source suite/psm/include/fmp_listen_stop.inc
+--source suite/psm/include/fenced_socket_end.inc

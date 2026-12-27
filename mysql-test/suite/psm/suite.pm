@@ -38,8 +38,14 @@ $ENV{PSMWASM_PLUGIN_OPT} = '--plugin-maturity=experimental';
 $ENV{PSM_FENCE} = My::Find::my_find_bin($::bindir,
   ["extra/mariadbfmp", "sql", "libexec", "sbin", "bin"], ["mariadbfmp"],
   My::Find::NOT_REQUIRED());
+# It does not run as root, so the tests which need it are skipped then
+$ENV{PSM_FENCE} = '' if $> == 0;
 # Fencing is off by default: the suite turns it on where there is mariadbfmp
 $ENV{PSM_FENCE_ON} = $ENV{PSM_FENCE} ? '--psm-fence' : '--skip-psm-fence';
+
+# With psm_fence_socket, here as anywhere without root
+push @::global_suppressions, qr/The fmp on \S+ runs as the server's user/,
+  qr/psm_fence_socket is set, but psm_fence is OFF/;
 
 sub skip_combinations {
   my %skip;

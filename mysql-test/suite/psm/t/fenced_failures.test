@@ -1,4 +1,5 @@
 --source include/have_psm_fence.inc
+--source suite/psm/include/fence_own_leader.inc
 --source include/count_sessions.inc
 --source suite/psm/include/have_deep_thought.inc
 --replace_regex /\.dll/.so/

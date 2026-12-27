@@ -1,6 +1,7 @@
 # It reads /proc for the processes
 --source suite/psm/include/have_proc.inc
 --source include/have_psm_fence.inc
+--source suite/psm/include/fence_own_leader.inc
 --source suite/psm/include/have_deep_thought.inc
 
 SET @pool= @@psm_fence_pool_size;

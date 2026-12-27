@@ -286,6 +286,25 @@ static my_bool psm_has_name(THD *, plugin_ref plugin, void *name)
 
 
 /*
+  At the server's start with psm_fence_socket: the DBA wants routines away
+  from the server's user, so the error log says of which languages they
+  aren't when they say so
+*/
+
+static my_bool psm_note_not_denied(THD *, plugin_ref plugin, void *)
+{
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  if (!(descriptor->psm_flags & PSM_FLAGS_FENCE_REQUIRED) &&
+      !psm_is_denied_language(plugin))
+    sql_print_information("psm_fence_socket: routines of %s which are NOT "
+                          "FENCED run in the server; psm_deny_not_fenced "
+                          "can deny it", plugin_name(plugin)->str);
+  return FALSE;
+}
+
+
+/*
   At the server's start: a name in psm_deny_not_fenced which is no plugin
   or language, as a misspelt one, denies nothing, so the error log says so
 */
@@ -306,6 +325,8 @@ void psm_deny_not_fenced_check()
   if (any && !psm_fence_available())
     sql_print_warning("psm_deny_not_fenced: fenced routines are not "
                       "available, so calls of the languages it names fail");
+  if (psm_fence_socket && *psm_fence_socket)
+    plugin_foreach(NULL, psm_note_not_denied, MariaDB_PSM_PLUGIN, NULL);
 }
 
 

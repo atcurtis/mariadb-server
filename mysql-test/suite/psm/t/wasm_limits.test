@@ -3,6 +3,7 @@
 # network, the memory limit, and KILL
 #
 --source include/have_psmwasm_plugin.inc
+--source suite/psm/include/fence_own_leader.inc
 --source include/count_sessions.inc
 # A loop is only ended with its fence process
 call mtr.add_suppression("The fence process [0-9]+ of Wasm did not end");

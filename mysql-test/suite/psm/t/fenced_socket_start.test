@@ -1,0 +1,113 @@
+# psm_fence_socket: a leader which isn't there when the server starts, or
+# doesn't answer; and wrong values
+--source suite/psm/include/fenced_socket.inc
+--source include/count_sessions.inc
+let $sock= $MYSQLTEST_VARDIR/tmp/fmp_a.sock;
+
+--echo # Nobody listens at the start: each use tries again
+--let $restart_noprint= 2
+--let $restart_parameters= --psm-fence-socket=$sock
+--source include/restart_mysqld.inc
+SELECT @@psm_fence;
+--let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err
+--let SEARCH_PATTERN= Warning\S+ psm_fence_socket: the fmp on \S+fmp_a.sock
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= psm_fence_socket: routines of Deep_(Thought|Session) which are NOT FENCED run in the server
+--source include/search_pattern_in_file.inc
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+--error ER_UNKNOWN_ERROR
+SET STATEMENT max_statement_time=5 FOR SELECT test.thought();
+--let FMP_NAME= fmp_a
+--let FMP_OPTIONS=
+--source suite/psm/include/fmp_listen.inc
+SELECT test.thought() > 0;
+--source suite/psm/include/fmp_listen_stop.inc
+
+--echo # Without psm_fence nothing is fenced, which the start says
+--let $restart_parameters= --psm-fence-socket=$sock --skip-psm-fence
+--source include/restart_mysqld.inc
+--let SEARCH_PATTERN= Warning\S+ psm_fence_socket is set, but psm_fence is OFF
+--source include/search_pattern_in_file.inc
+
+--echo # The start says which languages the server itself can still run
+--let $restart_parameters= --psm-fence-socket=$sock --psm-deny-not-fenced=Deep_Session
+--source include/restart_mysqld.inc
+--let SEARCH_PATTERN= psm_fence_socket: routines of Deep_Session which are NOT FENCED
+--source include/search_pattern_in_file.inc
+--let SEARCH_PATTERN= psm_fence_socket: routines of Deep_Thought which are NOT FENCED
+--source include/search_pattern_in_file.inc
+
+--echo # One which accepts and doesn't answer: KILL and max_statement_time
+--echo # end the statement
+--perl
+use IO::Socket::UNIX;
+my $base= "$ENV{MYSQLTEST_VARDIR}/tmp/fmp_a";
+unlink("$base.sock");
+my $l= IO::Socket::UNIX->new(Local => "$base.sock", Listen => 5) or die;
+my $pid= fork();
+if (!$pid)
+{
+  open(STDOUT, '>', '/dev/null'); open(STDERR, '>', '/dev/null');
+  $SIG{ALRM}= 'DEFAULT'; alarm(120);
+  my @open; while (my $c= $l->accept()) { push(@open, $c); }
+  exit 0;
+}
+open(my $f, '>', "$base.pid") or die; print $f $pid;
+EOF
+connect (con1,localhost,root,,test);
+--error ER_STATEMENT_TIMEOUT,ER_QUERY_INTERRUPTED
+SET STATEMENT max_statement_time=1 FOR SELECT test.thought();
+let $id= `SELECT CONNECTION_ID()`;
+send SELECT test.thought();
+connection default;
+let $wait_condition= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE id = $id AND info = 'SELECT test.thought()';
+--source include/wait_condition.inc
+let $start= `SELECT UNIX_TIMESTAMP(SYSDATE(6))`;
+--replace_result $id ID
+eval KILL QUERY $id;
+connection con1;
+--error ER_QUERY_INTERRUPTED
+reap;
+--disable_query_log
+eval SELECT UNIX_TIMESTAMP(SYSDATE(6)) - $start < 6 AS soon;
+--enable_query_log
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+--error ER_UNKNOWN_ERROR
+SELECT test.thought();
+disconnect con1;
+connection default;
+--perl
+my $base= "$ENV{MYSQLTEST_VARDIR}/tmp/fmp_a";
+open(my $f, '<', "$base.pid") or die; kill('KILL', <$f>);
+unlink("$base.pid", "$base.sock");
+EOF
+--source include/wait_until_count_sessions.inc
+--source suite/psm/include/fenced_socket_end.inc
+
+--echo # Values with which the server doesn't start
+--let LONG= `SELECT REPEAT('x', 200)`
+--source include/shutdown_mysqld.inc
+--let $log= $MYSQLTEST_VARDIR/tmp/fenced_socket_start.log
+--error 1
+--exec $MYSQLD_LAST_CMD --psm-fence --psm-fence-socket=$sock,,b > $log 2>&1
+--error 1
+--exec $MYSQLD_LAST_CMD --psm-fence "--psm-fence-socket=$sock, b, $sock" >> $log 2>&1
+--error 1
+--exec $MYSQLD_LAST_CMD --psm-fence --psm-fence-socket=/$LONG >> $log 2>&1
+--let SOCKET_LOG= $log
+--perl
+for my $file ($ENV{SOCKET_LOG}, "$ENV{MYSQLTEST_VARDIR}/log/mysqld.1.err")
+{
+  open(my $f, '<', $file) or next;
+  while (<$f>)
+  {
+    next unless s/^.*\[ERROR\] \S* ?(psm_fence_socket: )/$1/;
+    s/\Q$ENV{MYSQLTEST_VARDIR}\E/MYSQLTEST_VARDIR/g; s/x{200}/LONG/;
+    print;
+  }
+}
+EOF
+--remove_file $log
+--let $restart_parameters=
+--source include/start_mysqld.inc

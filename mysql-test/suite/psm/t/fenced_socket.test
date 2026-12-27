@@ -1,0 +1,71 @@
+# psm_fence_socket: fence processes of leaders which the server didn't start
+--source suite/psm/include/fenced_socket.inc
+# The routine writes down packets, not the rows of a protocol
+--disable_cursor_protocol
+--disable_ps2_protocol
+CREATE PROCEDURE test.run1(a TEXT) DYNAMIC RESULT SETS 1
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'command';
+
+--let FMP_NAME= fmp_a
+--let FMP_OPTIONS= --languages=Deep_Thought
+--source suite/psm/include/fmp_listen.inc
+--let FMP_NAME= fmp_b
+--let FMP_OPTIONS=
+--source suite/psm/include/fmp_listen.inc
+
+--echo # Each language is run by the first leader which doesn't refuse it
+connect (con1,localhost,root,,test);
+SELECT thought(), sess() INTO @thought, @session;
+--let FENCE_NAME= Deep_Thought
+--let FENCE_PID= `SELECT @thought`
+--source suite/psm/include/fmp_whose.inc
+--let FENCE_NAME= Deep_Session
+--let FENCE_PID= `SELECT @session`
+--source suite/psm/include/fmp_whose.inc
+
+--echo # Nested, by SQL of a routine: the session's own processes
+CALL run1('SELECT test.sess() = @session AS same_b, test.thought() = @thought AS same_a');
+let $thought= `SELECT @thought`;
+let $session= `SELECT @session`;
+let $id= `SELECT CONNECTION_ID()`;
+disconnect con1;
+connection default;
+let $wait_condition= SELECT COUNT(*) = 0 FROM information_schema.processlist
+  WHERE id = $id;
+--source include/wait_condition.inc
+
+--echo # Another session has them from the pool
+connect (con2,localhost,root,,test);
+--disable_query_log
+eval SELECT thought() = $thought AS same_a, sess() = $session AS same_b;
+--enable_query_log
+
+--echo # The leader of one ends: the other's process stays
+--let FMP_NAME= fmp_a
+--let FMP_KEEP= 1
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_KEEP=
+--let FENCE_PID= $thought
+--source suite/psm/include/wait_fence_ended.inc
+--disable_query_log
+eval SELECT thought() <> $thought AS new_a, sess() = $session AS same_b;
+--enable_query_log
+--let FENCE_NAME= Deep_Thought
+--let FENCE_PID= `SELECT thought()`
+--source suite/psm/include/fmp_whose.inc
+disconnect con2;
+connection default;
+
+--echo # They run as the server's user here, which protects nothing
+--let SEARCH_FILE= $MYSQLTEST_VARDIR/log/mysqld.1.err
+--let SEARCH_PATTERN= The fmp on \S+fmp_b.sock runs as the server's user
+--source include/search_pattern_in_file.inc
+
+--let FMP_NAME= fmp_a
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_NAME= fmp_b
+--source suite/psm/include/fmp_listen_stop.inc
+DROP PROCEDURE test.run1;
+--enable_ps2_protocol
+--enable_cursor_protocol
+--source suite/psm/include/fenced_socket_end.inc

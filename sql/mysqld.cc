@@ -9408,7 +9408,8 @@ static int get_options(int *argc_ptr, char ***argv_ptr)
 #endif
   if (fix_paths())
     return 1;
-  psm_fence_init();
+  if (psm_fence_init())
+    return 1;
   psm_library_init();
 
   /*
