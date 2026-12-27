@@ -541,13 +541,20 @@ int main(int argc, char **argv)
   setproctitle_init(argc, argv, environ);
 #endif
   fmp_argv0_length= strlen(argv[0]);
-  bool leader= false, options= argc > 1 && argv[1][0] == '-';
+  bool leader= false, listen= false,
+       options= argc > 1 && argv[1][0] == '-';
   for (int i= 1; options && i < argc; i++)
+  {
     leader|= !strcmp(argv[i], "--leader");
+    listen|= !strncmp(argv[i], "--listen", 8);
+  }
   if (leader)
     keep_socket_apart();
-  /* Code which a user of SQL can write is not to run as root */
-  if (psm_fence_is_root(getuid(), geteuid()))
+  /*
+    Code which a user of SQL can write is not to run as root. A listener can
+    start so, if it becomes another user: it sees to that.
+  */
+  if ((leader || !listen) && psm_fence_is_root(getuid(), geteuid()))
   {
     fprintf(stderr, "mariadbfmp: does not run as root\n");
     return 2;
@@ -568,14 +575,13 @@ int main(int argc, char **argv)
     int status= fmp_read_options(argc, argv, &leader_options);
     if (status >= 0)
       return status;
-    if (leader)
-      return fmp_leader(leader_options);
+    return leader ? fmp_leader(leader_options) : fmp_listen(leader_options);
   }
-  if (options || argc != 3)
+  if (argc != 3)
   {
     fprintf(stderr, "usage: mariadbfmp --leader [options], with a socket on "
-            "fd 0 | LIBRARY PLUGIN, with one on fd 3; see mariadbfmp "
-            "--help\n");
+            "fd 0 | --listen=PATH [options] | LIBRARY PLUGIN, with a socket "
+            "on fd 3; see mariadbfmp --help\n");
     return 2;
   }
   return fmp_run(argv[1], argv[2]);

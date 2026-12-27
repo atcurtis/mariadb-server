@@ -90,7 +90,7 @@ static std::map<pid_t, Fmp_child> children;
   the plugin, if it has one. A title shorter than the program's argv[0] is
   padded with spaces, as libbsd would otherwise end it with a '.'.
 */
-static void fmp_set_title(const char *name, const char *plugin)
+void fmp_set_title(const char *name, const char *plugin)
 {
   my_thread_set_name(name);
 #if defined(HAVE_BSD_SETPROCTITLE) || defined(HAVE_SETPROCTITLE)
@@ -110,19 +110,34 @@ static void fmp_set_title(const char *name, const char *plugin)
   A line on stderr: the error log of the server which started the leader, or
   where the system or the DBA put it
 */
-static void log_warning(const char *format, ...)
+static void log_line(const char *level, const char *format, va_list args)
 {
   char text[256], when[32];
-  va_list args;
   time_t now= time(NULL);
   struct tm tm;
   localtime_r(&now, &tm);
   strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &tm);
-  va_start(args, format);
   vsnprintf(text, sizeof(text), format, args);
-  va_end(args);
-  fprintf(stderr, "%s 0 [Warning] %s\n", when, text);
+  fprintf(stderr, "%s 0 [%s] %s\n", when, level, text);
   fflush(stderr);
+}
+
+
+void fmp_log_warning(const char *format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  log_line("Warning", format, args);
+  va_end(args);
+}
+
+
+void fmp_log_note(const char *format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  log_line("Note", format, args);
+  va_end(args);
 }
 
 
@@ -152,9 +167,9 @@ static void reap()
     if (child.ending && !child.exited && !child.killed &&
         now >= child.deadline)
     {
-      log_warning("The fence process %d of %s did not end in "
-                  "psm_fence_kill_timeout, and is killed", (int) c.first,
-                  child.plugin.c_str());
+      fmp_log_warning("The fence process %d of %s did not end in "
+                      "psm_fence_kill_timeout, and is killed", (int) c.first,
+                      child.plugin.c_str());
       kill(c.first, SIGKILL);
       child.killed= true;
     }
@@ -333,37 +348,36 @@ static void status(Psm_fence_channel *control, uint64 id,
 
 
 /*
-  What makes an external leader, and the processes it forks, a place of its
-  own. True if the peer isn't whom it serves: that is checked before
-  anything it sent is read.
+  No other process of the user can read or trace it, nor those it forks, but
+  one which can do so to all. Not with LeakSanitizer, which does it from a
+  process of its own.
 */
-static bool isolate(const Fmp_leader_options &options)
+void fmp_no_trace()
 {
-  uid_t peer;
-  umask(077);
-  if (chdir("/"))
-    return true;
-  /*
-    No other process of the user can read or trace it, but one which can do
-    so to all. Not with LeakSanitizer, which does it from a process of its
-    own.
-  */
 #if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
   prctl(PR_SET_DUMPABLE, 0);
 #elif defined(__FreeBSD__)
   int trace= PROC_TRACE_CTL_DISABLE;
   procctl(P_PID, 0, PROC_TRACE_CTL, &trace);
 #endif
-  if (psm_fence_peer_uid(3, &peer))
+}
+
+
+bool fmp_may_connect(int fd, const Fmp_leader_options &options)
+{
+  uid_t peer, allow= options.allow_uid;
+  if (allow == (uid_t) -1)
+    allow= geteuid();
+  if (psm_fence_peer_uid(fd, &peer))
   {
-    log_warning("fmp leader: the user of the connection is not known, and it "
-                "is closed (errno: %d)", errno);
+    fmp_log_warning("fmp leader: the user of a connection is not known, and "
+                    "it is closed (errno: %d)", errno);
     return true;
   }
-  if (peer != options.allow_uid)
+  if (peer != allow)
   {
-    log_warning("fmp leader: a connection of uid %lu, not that of "
-                "--allow-user, is closed", (ulong) peer);
+    fmp_log_warning("fmp leader: a connection of uid %lu, not that of "
+                    "--allow-user, is closed", (ulong) peer);
     return true;
   }
   return false;
@@ -373,8 +387,14 @@ static bool isolate(const Fmp_leader_options &options)
 int fmp_leader(const Fmp_leader_options &options)
 {
   fmp_set_title("(fmp leader)", NULL);
-  if (options.external && isolate(options))
-    return 1;
+  if (options.external)
+  {
+    umask(077);
+    fmp_no_trace();
+    /* Before anything is read */
+    if (chdir("/") || fmp_may_connect(3, options))
+      return 1;
+  }
   signal(SIGPIPE, SIG_IGN);
   signal(SIGCHLD, SIG_DFL);     // ignored, its children wouldn't be told of
   Vio *vio= vio_new(3, VIO_TYPE_SOCKET, 0);

@@ -28,6 +28,7 @@
 
 static my_bool opt_leader, opt_help, opt_trust_server;
 static char *opt_languages, *opt_plugin_dir, *opt_cache_dir, *opt_allow_user;
+static char *opt_listen, *opt_user;
 
 static struct my_option options[]=
 {
@@ -40,6 +41,12 @@ static struct my_option options[]=
    "its own leader so, which loads any library the server names and doesn't "
    "look at who is connected.", &opt_trust_server, &opt_trust_server, 0,
    GET_BOOL, NO_ARG, 0, 0, 0, 0, 0, 0},
+  {"listen", 0, "Listen on a Unix socket of this path, and be a leader for "
+   "each connection.", &opt_listen, &opt_listen, 0, GET_STR, REQUIRED_ARG,
+   0, 0, 0, 0, 0, 0},
+  {"user", 0, "With --listen, when root starts it: the user it becomes "
+   "before it takes a connection.", &opt_user, &opt_user, 0, GET_STR,
+   REQUIRED_ARG, 0, 0, 0, 0, 0, 0},
   {"languages", 0, "The languages it runs, separated by commas; each is the "
    "name of a language or of its plugin. It refuses the others, and the "
    "server asks the next leader. The default is all.",
@@ -69,6 +76,7 @@ static void usage()
 {
   printf("mariadbfmp, of MariaDB %s: runs fenced routines for the server\n"
          "usage: mariadbfmp --leader [options], with a socket on fd 0\n"
+         "       mariadbfmp --listen=PATH [options]\n"
          "       mariadbfmp LIBRARY PLUGIN, with one on fd 3\n",
          MYSQL_SERVER_VERSION);
   my_print_help(options);
@@ -150,14 +158,23 @@ int fmp_read_options(int argc, char **argv, Fmp_leader_options *leader)
     fprintf(stderr, "mariadbfmp: '%s' is not an option\n", *argv);
     return 2;
   }
-  if (opt_trust_server && count != 3)
+  if (opt_leader ? opt_listen || opt_user : !opt_listen)
+  {
+    fprintf(stderr, "mariadbfmp: either --leader, or --listen, which can "
+            "have --user\n");
+    return 2;
+  }
+  if (opt_trust_server && (!opt_leader || count != 3))
   {
     fprintf(stderr, "mariadbfmp: --trust-server is only for the server's own "
             "leader\n");
     return 2;
   }
+  if (opt_listen)
+    leader->listen= opt_listen;
+  if (opt_user)
+    leader->user= opt_user;
   leader->external= !opt_trust_server;
-  leader->allow_uid= geteuid();
   leader->plugin_dir= PLUGINDIR;
   if ((opt_languages && read_languages(&leader->languages)) ||
       (opt_plugin_dir &&
