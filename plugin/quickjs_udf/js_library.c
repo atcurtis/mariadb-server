@@ -399,10 +399,18 @@ static int check_library(MYSQL_THD thd,
 }
 
 
+/* A version as the server gives it, which isn't zero terminated */
+static void copy_version(char *to, const char *version, size_t length)
+{
+  snprintf(to, JS_VERSION_LENGTH, "%.*s", (int) length, version);
+}
+
+
 int js_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
                     const struct st_mysql_psm_library *library)
 {
-  char key[JS_KEY_LENGTH], root[PATH_LENGTH], main[PATH_LENGTH];
+  char key[JS_KEY_LENGTH], root[PATH_LENGTH], main[PATH_LENGTH],
+       version[JS_VERSION_LENGTH];
   struct js_check check;
   int failed;
 
@@ -416,7 +424,9 @@ int js_load_library(MYSQL_THD thd, enum enum_psm_library_op op,
   }
   memset(&check, 0, sizeof(check));
   failed= check_library(thd, library, &check, root, main);
-  if (!failed && js_store_install(key, check.files, check.count, main))
+  copy_version(version, library->version, library->version_length);
+  if (!failed && js_store_install(key, version, check.files, check.count,
+                                  main))
   {
     my_printf_error(ER_ERROR_WHEN_EXECUTING_COMMAND,
                     "JavaScript: can not write the library's files in %s: "
@@ -549,15 +559,60 @@ static int split_name(const char *name, size_t *db_length,
 
 
 /*
+  What psm_library() says of a library, from encoded names; db and name
+  get them as they are, NAME_LEN * 4 + 1 long
+*/
+static int ask_library(struct js_session *session, const char *edb,
+                       size_t edb_length, const char *ename,
+                       size_t ename_length, char *db, char *name,
+                       struct st_mysql_psm_library *library)
+{
+  size_t db_length= decode(edb, edb_length, db),
+         name_length= decode(ename, ename_length, name);
+  return psm_library(session->thd, db, db_length, name, name_length,
+                     library);
+}
+
+
+/* The version of a library in the USING of the routine; 1 if it isn't there */
+static int using_version(struct js_session *session, const char *key,
+                         char *version)
+{
+  char lib_key[JS_KEY_LENGTH];
+  int i;
+
+  for (i= 0; i < session->lib_count; i++)
+  {
+    const struct st_mysql_psm_using *lib= &session->libs[i];
+    if (!key_of(lib->db, lib->db_length, lib->name, lib->name_length,
+                lib_key) && !strcmp(lib_key, key))
+    {
+      copy_version(version, lib->version, lib->version_length);
+      return 0;
+    }
+  }
+  return 1;
+}
+
+
+/*
   The directory of the library's copy, from encoded names, which the
   session holds until its outermost call returns: 0, 1 when the library
-  has no copy, -1 with errno set
+  has no copy of its version, -1 with errno set, or with server_error set
+  when the server has the error.
+
+  The version is version, if it isn't NULL, or that of USING. Of a library
+  which another imports the server is asked, the first time the session
+  needs it; but it can be asked only while a routine compiles, so an
+  import() of a running routine takes the copy there is.
 */
 static int tree_dir(struct js_session *session, const char *edb,
                     size_t edb_length, const char *ename, size_t ename_length,
-                    char *path, size_t size)
+                    const char *version, char *path, size_t size)
 {
-  char key[JS_KEY_LENGTH];
+  char key[JS_KEY_LENGTH], db[NAME_LEN * 4 + 1], name[NAME_LEN * 4 + 1],
+       now[JS_VERSION_LENGTH];
+  struct st_mysql_psm_library library;
 
   if (edb_length + 1 + ename_length >= sizeof(key))
     return 1;
@@ -565,7 +620,27 @@ static int tree_dir(struct js_session *session, const char *edb,
   key[edb_length]= '.';
   memcpy(key + edb_length + 1, ename, ename_length);
   key[edb_length + 1 + ename_length]= 0;
-  return js_store_hold(session, key, path, size);
+  if (version || !session->compiling)
+    ;
+  else if (!using_version(session, key, now))
+    version= now;
+  else if (!js_store_holds(session, key) &&
+           edb_length <= NAME_LEN * 5 && ename_length <= NAME_LEN * 5)
+  {
+    switch (ask_library(session, edb, edb_length, ename, ename_length, db,
+                        name, &library)) {
+    case 0:
+      copy_version(now, library.version, library.version_length);
+      version= now;
+      break;
+    case 1:
+      return 1;
+    default:
+      session->server_error= 1;
+      return -1;
+    }
+  }
+  return js_store_hold(session, key, version, path, size);
 }
 
 
@@ -606,7 +681,7 @@ static char *session_normalize(JSContext *ctx, const char *base,
     const char *name= base + LIBRARY_PREFIX_LENGTH + db_length + 1;
     if (!is_library ||
         tree_dir(session, base + LIBRARY_PREFIX_LENGTH, db_length, name,
-                 name_length, dir, sizeof(dir)) ||
+                 name_length, NULL, dir, sizeof(dir)) ||
         main_of(dir, main, sizeof(main)) ||
         strlen(dir) + sizeof("/files") > sizeof(dir))
     {
@@ -694,34 +769,36 @@ static char *session_normalize(JSContext *ctx, const char *base,
 
 
 /*
-  A library without a tree in this process's view, as one created before
-  the cache was emptied, is asked of the server and loaded; that is allowed
-  only while a routine compiles. Non-zero with an exception.
+  A library without a tree of its version in this process's view, as one
+  created before the cache was emptied, is asked of the server and loaded;
+  that is allowed only while a routine compiles. version gets that of what
+  was loaded. Non-zero with an exception.
 */
 static int load_missing(JSContext *ctx, struct js_session *session,
                         const char *edb, size_t edb_length,
-                        const char *ename, size_t ename_length)
+                        const char *ename, size_t ename_length,
+                        char *version)
 {
   char db[NAME_LEN * 4 + 1], name[NAME_LEN * 4 + 1];
   struct st_mysql_psm_library library;
-  size_t db_length, name_length;
 
   if (edb_length > NAME_LEN * 5 || ename_length > NAME_LEN * 5)
   {
     JS_ThrowReferenceError(ctx, "the name of the library is too long");
     return 1;
   }
-  db_length= decode(edb, edb_length, db);
-  name_length= decode(ename, ename_length, name);
   if (!session->compiling)
   {
+    decode(edb, edb_length, db);
+    decode(ename, ename_length, name);
     JS_ThrowReferenceError(ctx, "LIBRARY %s.%s does not exist, or is not "
                            "loaded: OPTIMIZE LIBRARY loads it", db, name);
     return 1;
   }
-  switch (psm_library(session->thd, db, db_length, name, name_length,
-                      &library)) {
+  switch (ask_library(session, edb, edb_length, ename, ename_length, db,
+                      name, &library)) {
   case 0:
+    copy_version(version, library.version, library.version_length);
     if (!js_load_library(session->thd, PSM_LIBRARY_OPTIMIZE, &library))
       return 0;
     break;
@@ -742,11 +819,12 @@ static JSModuleDef *session_loader(JSContext *ctx, const char *module_name,
                                    void *opaque)
 {
   struct js_session *session= (struct js_session *) opaque;
-  char dir[PATH_LENGTH], path[PATH_LENGTH], main[PATH_LENGTH];
+  char dir[PATH_LENGTH], path[PATH_LENGTH], main[PATH_LENGTH],
+       version[JS_VERSION_LENGTH];
   size_t db_length, name_length, length;
   const char *file, *edb, *ename;
   char *code;
-  int found;
+  int found, tries;
   JSValue module, meta;
   JSModuleDef *m;
 
@@ -757,23 +835,25 @@ static JSModuleDef *session_loader(JSContext *ctx, const char *module_name,
   }
   edb= module_name + LIBRARY_PREFIX_LENGTH;
   ename= edb + db_length + 1;
-  if ((found= tree_dir(session, edb, db_length, ename, name_length, dir,
-                      sizeof(dir))) < 0)
+  /* Again if another session loaded another version meanwhile */
+  for (tries= 0;
+       (found= tree_dir(session, edb, db_length, ename, name_length,
+                        tries ? version : NULL, dir, sizeof(dir))); tries++)
   {
-    JS_ThrowReferenceError(ctx, "cannot read the library %s: %s",
-                           module_name, strerror(errno));
-    return NULL;
-  }
-  if (found)
-  {
-    if (load_missing(ctx, session, edb, db_length, ename, name_length))
+    if (found < 0)
+    {
+      JS_ThrowReferenceError(ctx, "cannot read the library %s: %s",
+                             module_name, strerror(errno));
       return NULL;
-    if (tree_dir(session, edb, db_length, ename, name_length, dir,
-                 sizeof(dir)))
+    }
+    if (tries == 3)
     {
       JS_ThrowReferenceError(ctx, "cannot import %s", module_name);
       return NULL;
     }
+    if (load_missing(ctx, session, edb, db_length, ename, name_length,
+                     version))
+      return NULL;
   }
   if (!file)
   {

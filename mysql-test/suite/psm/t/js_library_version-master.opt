@@ -1,0 +1,2 @@
+$PSMJS_PLUGIN_OPT
+--loose-plugin-load=QuickJS=$PSMJS_PLUGIN

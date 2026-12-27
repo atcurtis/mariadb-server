@@ -304,8 +304,8 @@ AS $$ return strings.shout('hello ' + who) + ' ' + g.where(); $$;
   at run time finds only those.
 - **The cache.** Under `<psm_cache_dir>/quickjs`, `libs/<db>.<name>` is a
   symbolic link to the library's copy, `cache/<db>.<name>.<date>-<time>.
-  <nanoseconds>`, with its files under `files/` and the name of its
-  module in `main`. A load makes a new copy and renames a new link over
+  <nanoseconds>`, with its files under `files/`, the name of its
+  module in `main` and the version of its definition in `version`. A load makes a new copy and renames a new link over
   the old one. Names with characters other than letters, digits and `_`
   are written with `@` and four hex digits for each UTF-16 unit, as the
   Java plugin does.
@@ -325,8 +325,12 @@ AS $$ return strings.shout('hello ' + who) + ' ' + g.where(); $$;
   since fails the call with "LIBRARY db.name does not exist".
 - **Fenced**, the fence process reads the same directory, so libraries
   loaded in the server or in a fence are the same. A library without
-  a link, as after the cache was emptied, is loaded again from its
-  definition when a routine using it is compiled.
+  a link, as after the cache was emptied, or whose copy is of another
+  version than its definition, is loaded again from the definition when a
+  routine using it is compiled. An `import()` in a routine's code can't
+  ask the server while it runs, so it takes the copy there is.
+- **Privileges.** The routine needs `EXECUTE` on the libraries of its
+  `USING` and on those they import.
 
 ### Where it differs from MySQL
 
