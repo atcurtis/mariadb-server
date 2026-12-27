@@ -2313,6 +2313,12 @@ void psm_release_routines(THD *thd)
 void psm_close_sessions(THD *thd)
 {
   DBUG_ENTER("psm_close_sessions");
+  /*
+    No statement is there to have an error, as when a fence process ended
+    before its session: the last one has its status already
+  */
+  Dummy_error_handler no_errors;
+  thd->push_internal_handler(&no_errors);
   psm_release_routines(thd);
   psm_fence_close_sessions(thd);
   while (Psm_session *session= thd->psm_sessions)
@@ -2323,6 +2329,7 @@ void psm_close_sessions(THD *thd)
     plugin_unlock(NULL, session->plugin);
     my_free(session);
   }
+  thd->pop_internal_handler();
   DBUG_VOID_RETURN;
 }
 
