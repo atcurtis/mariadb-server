@@ -34,6 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sql_plugin.h"
 #include "sql_select.h"
 #include "sp_head.h"
+#include "sp_cache.h"
 #include "sp_rcontext.h"
 #include "sp_external.h"
 #include "psm_client.h"
@@ -925,6 +926,28 @@ int psm_using_list(THD *thd, const LEX_CSTRING &libraries,
 
 
 /*
+  A library as it is now: sp_find_routine() would give the one the session
+  has from an earlier statement, though another session has replaced or
+  dropped it since. No lock keeps others from that while it is read, so one
+  read here counts as no newer than the cache was before, and the next
+  statement reads it again if there was a change. NULL if it doesn't exist,
+  with no error set; or after an error.
+*/
+
+static sp_head *psm_current_library(THD *thd,
+                                    const Database_qualified_name *name)
+{
+  sp_head *sp;
+  ulong version= sp_cache_version();
+  if (sp_handler_library.sp_cache_routine(thd, name, &sp) || !sp)
+    return NULL;
+  if (sp->sp_cache_version() > version)
+    sp->set_sp_cache_version(version);
+  return sp;
+}
+
+
+/*
   USING for a language's find() or compile(): with the libraries' versions.
   One which doesn't exist has none. No privilege is checked: the language
   gets the library itself from psm_library(), which does.
@@ -940,7 +963,7 @@ static int psm_using_libraries(THD *thd, const sp_head *sp,
     LEX_CSTRING db= { entry->db, entry->db_length };
     LEX_CSTRING name= { entry->name, entry->name_length };
     Database_qualified_name qname(Lex_ident_db(db), name);
-    sp_head *library= sp_handler_library.sp_find_routine(thd, &qname, false);
+    sp_head *library= psm_current_library(thd, &qname);
     const sp_instr_external *instr= library ? external_instr(library) : NULL;
     if (thd->is_error())
       return -1;
@@ -992,7 +1015,7 @@ static sp_head *psm_find_library(THD *thd, const LEX_CSTRING &db,
   plugin_ref plugin;
   if (check_routine_access(thd, EXECUTE_ACL, &db, &name, &sp_handler_library,
                            false) ||
-      !(sp= sp_handler_library.sp_find_routine(thd, &qname, false)))
+      !(sp= psm_current_library(thd, &qname)))
     return NULL;
   if (desc)
   {
@@ -1195,7 +1218,7 @@ bool Sql_cmd_optimize_library::execute(THD *thd)
     sp_head *sp;
     strxnmov(library, sizeof(library) - 1, name.m_db.str, ".",
              name.m_name.str, NullS);
-    if ((sp= sp_handler_library.sp_find_routine(thd, &name, false)))
+    if ((sp= psm_current_library(thd, &name)))
       psm_load_library(thd, PSM_LIBRARY_OPTIMIZE, sp);
     else if (!thd->is_error())
       my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "LIBRARY",

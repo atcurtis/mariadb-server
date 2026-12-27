@@ -1,0 +1,23 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE LIBRARY l LANGUAGE Deep_Thought AS $$one$$;
+CREATE FUNCTION asked() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought EXTERNAL NAME 'library:test.l';
+connect  other, localhost, root,, test;
+SET DEBUG_SYNC= 'library_before_cache_insert SIGNAL was_read WAIT_FOR go';
+SELECT asked();
+connection default;
+SET DEBUG_SYNC= 'now WAIT_FOR was_read';
+CREATE OR REPLACE LIBRARY l LANGUAGE Deep_Thought AS $$two$$;
+SET DEBUG_SYNC= 'now SIGNAL go';
+connection other;
+asked()
+test.l:AS:one
+SELECT asked();
+asked()
+test.l:AS:two
+disconnect other;
+connection default;
+SET DEBUG_SYNC= 'RESET';
+DROP FUNCTION asked;
+DROP LIBRARY l;
+UNINSTALL PLUGIN Deep_Thought;
