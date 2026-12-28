@@ -1,0 +1,83 @@
+# psm_fence_socket: a leader which is there and doesn't answer holds up only
+# its own languages, and those not for each session in turn
+--source suite/psm/include/fenced_socket.inc
+--let FMP_NAME= fmp_a
+--let FMP_OPTIONS= --languages=Deep_Thought
+--source suite/psm/include/fmp_listen.inc
+--let FMP_NAME= fmp_b
+--let FMP_OPTIONS=
+--source suite/psm/include/fmp_listen.inc
+
+SELECT test.thought() > 0, test.sess() > 0;
+SET GLOBAL psm_fence_pool_size= 0;
+--let FMP_NAME= fmp_a
+--let FMP_SIGNAL= STOP
+--source suite/psm/include/fmp_listen_signal.inc
+let $start= `SELECT UNIX_TIMESTAMP(SYSDATE(6))`;
+connect (con1,localhost,root,,test);
+send SELECT test.thought();
+connect (con2,localhost,root,,test);
+send SELECT test.thought();
+connect (con3,localhost,root,,test);
+let $wait_condition= SELECT COUNT(*) = 2 FROM information_schema.processlist
+  WHERE info = 'SELECT test.thought()';
+--source include/wait_condition.inc
+--echo # What it refused before is run by the next, while others wait for it
+SELECT test.sess() > 0;
+--echo # KILL and max_statement_time end the wait for those who wait
+--error ER_STATEMENT_TIMEOUT,ER_QUERY_INTERRUPTED
+SET STATEMENT max_statement_time=1 FOR SELECT test.thought();
+--disable_query_log
+eval SELECT UNIX_TIMESTAMP(SYSDATE(6)) - $start < 8 AS soon;
+--enable_query_log
+connection con1;
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+--error ER_UNKNOWN_ERROR
+reap;
+connection con2;
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+--error ER_UNKNOWN_ERROR
+reap;
+connection con3;
+--echo # Then it is an error at once, for a while
+--replace_result $MYSQLTEST_VARDIR MYSQLTEST_VARDIR
+--error ER_UNKNOWN_ERROR
+SELECT test.thought();
+--disable_query_log
+eval SELECT UNIX_TIMESTAMP(SYSDATE(6)) - $start < 18 AS not_in_turn;
+--enable_query_log
+SELECT test.sess() > 0;
+disconnect con1;
+disconnect con2;
+
+--echo # It answers again
+--let FMP_SIGNAL= CONT
+--source suite/psm/include/fmp_listen_signal.inc
+let $tries= 40;
+--disable_query_log
+--disable_result_log
+while ($tries)
+{
+  --error 0,ER_UNKNOWN_ERROR
+  SELECT test.thought();
+  let $failed= $mysql_errno;
+  dec $tries;
+  if (!$failed)
+  {
+    let $tries= 0;
+  }
+  if ($failed)
+  {
+    --sleep 0.5
+  }
+}
+--enable_result_log
+--enable_query_log
+SELECT test.thought() > 0;
+disconnect con3;
+connection default;
+--source suite/psm/include/fmp_listen_stop.inc
+--let FMP_NAME= fmp_b
+--source suite/psm/include/fmp_listen_stop.inc
+SET GLOBAL psm_fence_pool_size= @pool;
+--source suite/psm/include/fenced_socket_end.inc

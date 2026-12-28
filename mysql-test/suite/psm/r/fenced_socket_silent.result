@@ -1,0 +1,52 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+SET @pool= @@psm_fence_pool_size;
+SET @kill_timeout= @@psm_fence_kill_timeout;
+CREATE FUNCTION test.thought() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.sess() RETURNS INT NO SQL
+LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+SELECT test.thought() > 0, test.sess() > 0;
+test.thought() > 0	test.sess() > 0
+1	1
+SET GLOBAL psm_fence_pool_size= 0;
+connect  con1,localhost,root,,test;
+SELECT test.thought();
+connect  con2,localhost,root,,test;
+SELECT test.thought();
+connect  con3,localhost,root,,test;
+# What it refused before is run by the next, while others wait for it
+SELECT test.sess() > 0;
+test.sess() > 0
+1
+# KILL and max_statement_time end the wait for those who wait
+SET STATEMENT max_statement_time=1 FOR SELECT test.thought();
+Got one of the listed errors
+soon
+1
+connection con1;
+ERROR HY000: The fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock does not answer
+connection con2;
+ERROR HY000: The fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock does not answer
+connection con3;
+# Then it is an error at once, for a while
+SELECT test.thought();
+ERROR HY000: The fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock does not answer
+not_in_turn
+1
+SELECT test.sess() > 0;
+test.sess() > 0
+1
+disconnect con1;
+disconnect con2;
+# It answers again
+SELECT test.thought() > 0;
+test.thought() > 0
+1
+disconnect con3;
+connection default;
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP FUNCTION test.thought;
+DROP FUNCTION test.sess;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

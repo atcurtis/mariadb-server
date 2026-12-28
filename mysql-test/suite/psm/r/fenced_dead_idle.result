@@ -32,6 +32,21 @@ Variable_name	Value
 Psm_fence_processes	2
 disconnect con2;
 connection default;
+# The session ends after its process: its own end, and a KILL
+connect  con3,localhost,root,,test;
+SELECT test.pid() INTO @old;
+disconnect con3;
+connection default;
+connect  con3,localhost,root,,test;
+SELECT test.pid() INTO @old;
+connection default;
+KILL ID;
+connection con3;
+disconnect con3;
+connection default;
+SELECT test.pid() > 0 AS works;
+works
+1
 SET GLOBAL psm_fence_pool_size= @pool;
 DROP FUNCTION test.pid;
 UNINSTALL PLUGIN Deep_Thought;

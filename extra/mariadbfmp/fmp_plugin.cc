@@ -125,7 +125,10 @@ static int fmp_in_fence(void)
 
 static struct psm_fence_service_st psm_fence_handler= { fmp_in_fence };
 
-/* The server's psm_cache_dir and psm_library_dir, from HELLO */
+/*
+  The leader's --cache-dir, else what HELLO says of the server's; and the
+  server's psm_library_dir
+*/
 static std::string cache_dir, library_dir;
 
 static const char *fmp_cache_dir(void)
@@ -813,8 +816,10 @@ err:
 
 /* The library: as plugin_dl_add() */
 
-bool fmp_load(const char *library, const char *name)
+bool fmp_load(const char *library, const char *name,
+              const std::string &own_cache_dir)
 {
+  cache_dir= own_cache_dir;
   void *dl= dlopen(library, RTLD_NOW);
   if (!dl)
   {
@@ -892,7 +897,8 @@ bool fmp_hello(Psm_fence_reader *r)
       r->bytes(&cache, &cache_length) ||
       r->bytes(&libraries, &libraries_length) || r->u32(&count))
     return true;
-  cache_dir.assign(cache, cache_length);
+  if (cache_dir.empty())
+    cache_dir.assign(cache, cache_length);
   library_dir.assign(libraries, libraries_length);
   for (uint32 i= 0; i < count; i++)
   {
@@ -920,6 +926,12 @@ bool fmp_hello(Psm_fence_reader *r)
   if (!load_error.empty())
   {
     fmp_message(ER_CANT_INITIALIZE_UDF, 0, load_error.c_str());
+    return true;
+  }
+  if (cache_dir.empty() && fmp_language->load_library)
+  {
+    fmp_message(ER_CANT_INITIALIZE_UDF, 0, "psm_fenced_cache_dir is not set, "
+                "and the fmp has no --cache-dir");
     return true;
   }
   if (set_options(NULL, options, true))

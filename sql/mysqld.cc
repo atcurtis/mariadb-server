@@ -9408,8 +9408,10 @@ static int get_options(int *argc_ptr, char ***argv_ptr)
 #endif
   if (fix_paths())
     return 1;
-  psm_fence_init();
-  psm_library_init();
+  if (psm_fence_init())
+    return 1;
+  if (psm_library_init())
+    return 1;
 
   /*
     Set some global variables from the global_system_variables

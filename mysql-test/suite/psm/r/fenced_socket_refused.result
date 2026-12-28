@@ -1,0 +1,53 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+SET @pool= @@psm_fence_pool_size;
+SET @kill_timeout= @@psm_fence_kill_timeout;
+CREATE FUNCTION test.thought() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.sess() RETURNS INT NO SQL
+LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+SET GLOBAL psm_fence_pool_size= 0;
+# Neither runs the language
+connect  con1,localhost,root,,test;
+SELECT sess();
+ERROR HY000: No fmp of psm_fence_socket runs LANGUAGE Deep_Session
+SELECT thought() > 0;
+thought() > 0
+1
+disconnect con1;
+connection default;
+# b runs all. a, which refused Deep_Session, is stopped: Deep_Session
+# goes on, Deep_Thought is not given to b
+connect  con1,localhost,root,,test;
+SELECT sess() > 0;
+sess() > 0
+1
+disconnect con1;
+connect  con1,localhost,root,,test;
+SELECT sess() > 0;
+sess() > 0
+1
+SELECT thought();
+ERROR HY000: Can't connect to the fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock (errno: 2)
+disconnect con1;
+connection default;
+# a is back with the other language: what it refused is asked again
+connect  con1,localhost,root,,test;
+Deep_Thought: a process of fmp_b
+Deep_Session: a process of fmp_a
+disconnect con1;
+# A plugin which doesn't start at a: b is not asked
+connection default;
+SET @response= @@deep_thought_response;
+SET GLOBAL deep_thought_response= 'no fence';
+connect  con1,localhost,root,,test;
+SELECT thought();
+ERROR HY000: Deep_Thought: no answer in a fence process
+disconnect con1;
+connection default;
+SET GLOBAL deep_thought_response= @response;
+SET GLOBAL psm_fence_pool_size= @pool;
+DROP FUNCTION test.thought;
+DROP FUNCTION test.sess;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

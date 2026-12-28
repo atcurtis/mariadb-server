@@ -155,14 +155,18 @@ jobs:
                 mariadb-test mariadb-test-data $languages \
                 $dbd python3 locales
               localedef -i en_DK -f UTF-8 en_DK.UTF-8
+              # Not as root: mariadbfmp refuses that, and its tests would skip
+              useradd --create-home mtr
+              install -d -o mtr /build/psm-var
               cd /usr/share/mariadb/mariadb-test
-              ./mariadb-test-run --suite=psm --parallel=$(nproc) --force \
-                --max-test-fail=0 --vardir=/build/psm-var
+              runuser -u mtr -- ./mariadb-test-run --suite=psm \
+                --parallel=$(nproc) --force --max-test-fail=0 \
+                --vardir=/build/psm-var/var
               '
 
       - name: psm test logs
         if: failure()
-        run: sudo tar -C "$GITHUB_WORKSPACE" -czf psm-var.tgz psm-var/log
+        run: sudo tar -C "$GITHUB_WORKSPACE" -czf psm-var.tgz psm-var/var/log
 
       - uses: actions/upload-artifact@v4
         if: failure()

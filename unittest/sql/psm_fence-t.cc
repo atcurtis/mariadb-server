@@ -27,8 +27,12 @@
 #include <mysqld_error.h>
 #include <mysql/plugin_psm.h>
 #include <tap.h>
+#include <fcntl.h>
+#include <pwd.h>
 #include <spawn.h>
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <string.h>
 #include <string>
@@ -65,8 +69,9 @@ struct Fence
 
 /* The arguments after the program's name; the socket is its fd, and 3 is free
    for a leader, which has it on 0 */
-static bool start_program(Fence *f, int fd, const char *arg1,
-                          const char *arg2)
+static bool start_program(Fence *f, int fd,
+                          const std::vector<std::string> &args,
+                          bool inetd= false)
 {
   Vio *parent;
   my_socket child;
@@ -77,8 +82,17 @@ static bool start_program(Fence *f, int fd, const char *arg1,
   posix_spawn_file_actions_adddup2(&actions, child, fd);
   if (fd != 3)
     posix_spawn_file_actions_addclose(&actions, 3);
-  char *argv[]= { (char *) "mariadbfmp", (char *) arg1, (char *) arg2, NULL };
-  int error= posix_spawn(&f->pid, FMP_PROGRAM, &actions, NULL, argv, environ);
+  if (inetd)                    // which has it as stdout and stderr too
+  {
+    posix_spawn_file_actions_adddup2(&actions, child, 1);
+    posix_spawn_file_actions_adddup2(&actions, child, 2);
+  }
+  std::vector<char *> argv= { (char *) "mariadbfmp" };
+  for (const std::string &arg : args)
+    argv.push_back((char *) arg.c_str());
+  argv.push_back(NULL);
+  int error= posix_spawn(&f->pid, FMP_PROGRAM, &actions, NULL, argv.data(),
+                         environ);
   posix_spawn_file_actions_destroy(&actions);
   close(child);
   if (error)
@@ -90,7 +104,7 @@ static bool start_program(Fence *f, int fd, const char *arg1,
 
 static bool start(Fence *f, const char *plugin)
 {
-  return start_program(f, 3, FMP_PLUGIN_LIBRARY, plugin);
+  return start_program(f, 3, { FMP_PLUGIN_LIBRARY, plugin });
 }
 
 /* The exit status, or -1 if it has not ended within the time */
@@ -372,10 +386,224 @@ static bool has_var(const Reply &reply, const char *option)
   return false;
 }
 
+/* The leader's HELLO: true if it answers that it is of this version */
+static bool leader_hello(Fence *f)
+{
+  Psm_fence_writer w;
+  Psm_fence_msg type;
+  uint64 call_id;
+  std::string body;
+  uint32 rc= 1;
+  w.u32(PSM_FENCE_PROTOCOL_VERSION);
+  return !f->channel->send(PSM_FENCE_HELLO, 0, w) &&
+         !f->channel->receive(&type, &call_id, &body, 5000) &&
+         type == PSM_FENCE_REPLY && !Psm_fence_reader(body).u32(&rc) &&
+         rc == 0;
+}
+
+/*
+  SPAWN of a leader: what it replies, or -1 for no reply. A process which
+  it started is in *process, if that is given, else it is let go.
+*/
+static int spawn(Fence *f, const char *library, const char *plugin,
+                 const char *language, Fence *process= NULL)
+{
+  Psm_fence_writer w;
+  Psm_fence_msg type;
+  uint64 call_id, pid;
+  std::string body;
+  uint32 rc;
+  int fd;
+  w.bytes(library, strlen(library));
+  w.bytes(plugin, strlen(plugin));
+  w.bytes(language, strlen(language));
+  if (f->channel->send(PSM_FENCE_SPAWN, 0, w) ||
+      f->channel->receive(&type, &call_id, &body, 5000) ||
+      type != PSM_FENCE_REPLY)
+    return -1;
+  Psm_fence_reader r(body);
+  if (r.u32(&rc))
+    return -1;
+  if (rc)
+    return (int) rc;
+  if (r.u64(&pid) || (fd= psm_fence_receive_fd(vio_fd(f->vio))) < 0)
+    return -1;
+  if (!process)
+    close(fd);
+  else
+  {
+    process->pid= (pid_t) pid;
+    process->vio= vio_new(fd, VIO_TYPE_SOCKET, 0);
+    process->channel= new Psm_fence_channel(process->vio);
+  }
+  return 0;
+}
+
+/* A process of a leader: its socket closes, and the leader waits for it */
+static void let_go(Fence *process)
+{
+  delete process->channel;
+  vio_delete(process->vio);
+}
+
+static bool start_leader(Fence *f, std::vector<std::string> options)
+{
+  options.insert(options.begin(), "--leader");
+  return start_program(f, 0, options);
+}
+
+/* What a leader with one option replies to a SPAWN of Deep_Thought */
+static int spawn_with(const std::string &option,
+                      const char *library= FMP_PLUGIN_LIBRARY)
+{
+  Fence f;
+  if (start_leader(&f, { option }))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  int rc= leader_hello(&f) ? spawn(&f, library, "Deep_Thought",
+                                   "Deep_Thought") : -2;
+  stop(&f);
+  return rc;
+}
+
+/* A connection to mariadbfmp --listen, tried for at most ms; pid is not set */
+static bool connect_to(Fence *f, const char *path, int ms)
+{
+  struct sockaddr_un address;
+  memset(&address, 0, sizeof(address));
+  address.sun_family= AF_UNIX;
+  strmake_buf(address.sun_path, path);
+  for (int waited= 0;; waited+= 10)
+  {
+    int fd= socket(AF_UNIX, SOCK_STREAM, 0);
+    if (!connect(fd, (struct sockaddr *) &address, sizeof(address)))
+    {
+      f->vio= vio_new(fd, VIO_TYPE_SOCKET, 0);
+      f->channel= new Psm_fence_channel(f->vio);
+      return false;
+    }
+    close(fd);
+    if (waited >= ms)
+      return true;
+    my_sleep(10000);
+  }
+}
+
+/* It is started, and its stdin is let go, which it doesn't need */
+static bool start_listener(Fence *f, const std::string &path,
+                           std::vector<std::string> options)
+{
+  options.insert(options.begin(), "--listen=" + path);
+  if (start_program(f, 0, options))
+    return true;
+  let_go(f);
+  return false;
+}
+
+static void test_listen(const std::string &plugins)
+{
+  Fence listener, other, f, g, process;
+  Reply reply;
+  uint64 answer;
+  /* In the current directory, as the path of a socket is short */
+  std::string path= "fmp-" + std::to_string(getpid()) + ".sock";
+  std::string file= path + ".file";
+
+  if (start_listener(&listener, path, { plugins }))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  if (connect_to(&f, path.c_str(), 5000))
+    BAIL_OUT("mariadbfmp --listen doesn't answer");
+  ok(leader_hello(&f) &&
+     !spawn(&f, FMP_PLUGIN_LIBRARY, "Deep_Thought", "Deep_Thought",
+            &process) && !hello(&process, NULL, &reply) &&
+     !session(&process, 1) && (answer= find(&process, 1, "answer")) &&
+     !execute(&process, 1, answer, &reply) &&
+     reply.value_text == "Forty-Two",
+     "--listen: a connection has a leader, whose process runs a routine");
+  let_go(&process);
+  ok(!connect_to(&g, path.c_str(), 0) && leader_hello(&g) && leader_hello(&f),
+     "another connection has another, at the same time");
+  let_go(&g);
+
+  if (start_listener(&other, path, {}))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  int status= wait_end(&other, 5000);
+  ok(status > 0 && status < 128 && !connect_to(&g, path.c_str(), 0) &&
+     leader_hello(&g), "a second listener ends, and the first goes on");
+  let_go(&g);
+
+  kill(listener.pid, SIGTERM);
+  ok(wait_end(&listener, 5000) == 0 && access(path.c_str(), F_OK) &&
+     connect_to(&g, path.c_str(), 0),
+     "SIGTERM: the listener ends, and its socket is gone");
+  ok(leader_hello(&f) &&
+     !spawn(&f, FMP_PLUGIN_LIBRARY, "Deep_Thought", "Deep_Thought"),
+     "a connection which was open goes on");
+  let_go(&f);
+
+  /* One which was killed leaves its socket */
+  if (start_listener(&listener, path, {}) ||
+      connect_to(&f, path.c_str(), 5000))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  let_go(&f);
+  kill(listener.pid, SIGKILL);
+  waitpid(listener.pid, NULL, 0);
+  bool left= !access(path.c_str(), F_OK);
+  if (start_listener(&listener, path, {}))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  ok(left && !connect_to(&f, path.c_str(), 5000) && leader_hello(&f),
+     "a socket on which nobody answers is replaced");
+  let_go(&f);
+  kill(listener.pid, SIGTERM);
+  wait_end(&listener, 5000);
+
+  FILE *out= fopen(file.c_str(), "w");
+  fputs("kept", out);
+  fclose(out);
+  if (start_listener(&other, file, {}))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  status= wait_end(&other, 5000);
+  char text[8]= "";
+  FILE *in= fopen(file.c_str(), "r");
+  ok(status > 0 && status < 128 && in && fgets(text, sizeof(text), in) &&
+     !strcmp(text, "kept"), "a file which isn't a socket is left as it is");
+  if (in)
+    fclose(in);
+  unlink(file.c_str());
+
+  bool wrong= true;
+  for (std::vector<std::string> options :
+       { std::vector<std::string>{ "--user=nobody" },
+         std::vector<std::string>{ "--leader" },
+         std::vector<std::string>{ "--listen=" + std::string(200, 'x') } })
+  {
+    if (start_listener(&other, path, options))
+      BAIL_OUT("can't start " FMP_PROGRAM);
+    status= wait_end(&other, 5000);
+    if (status != 2)
+    {
+      diag("%s: exit status %d", options[0].c_str(), status);
+      wrong= false;
+    }
+  }
+  ok(wrong, "--user when it isn't root, --leader, or a long path: exit 2");
+}
+
+#ifdef __linux__
+/* Another process of the user can read its memory */
+static bool can_be_read(pid_t pid)
+{
+  std::string path= "/proc/" + std::to_string(pid) + "/mem";
+  int fd= open(path.c_str(), O_RDONLY);
+  if (fd >= 0)
+    close(fd);
+  return fd >= 0;
+}
+#endif
+
 int main(int argc __attribute__((unused)), char **argv)
 {
   MY_INIT(argv[0]);
-  plan(25);
+  plan(54);
   Fence f;
   Reply reply;
 
@@ -518,23 +746,127 @@ int main(int argc __attribute__((unused)), char **argv)
   stop(&f);
 
   /* The leader, with its socket on fd 0 */
-  if (start_program(&f, 0, "--leader", NULL))
+  if (start_leader(&f, { "--trust-server" }))
     BAIL_OUT("can't start " FMP_PROGRAM);
-  {
-    Psm_fence_writer w;
-    Psm_fence_msg type;
-    uint64 call_id;
-    std::string body;
-    uint32 rc= 1;
-    w.u32(PSM_FENCE_PROTOCOL_VERSION);
-    ok(!f.channel->send(PSM_FENCE_HELLO, 0, w) &&
-       !f.channel->receive(&type, &call_id, &body, 5000) &&
-       type == PSM_FENCE_REPLY && !Psm_fence_reader(body).u32(&rc) && rc == 0,
-       "the leader answers HELLO on its fd 0");
-  }
+  ok(leader_hello(&f), "the leader answers HELLO on its fd 0");
+  Fence process;
+  ok(!spawn(&f, FMP_PLUGIN_LIBRARY, "Deep_Thought", "Deep_Thought",
+            &process) && !hello(&process, NULL, &reply) && reply.rc == 0,
+     "the server's own leader loads the library it is given");
+#ifdef __linux__
+  ok(can_be_read(process.pid), "its process is as the server is");
+#else
+  skip(1, "needs /proc");
+#endif
+  let_go(&process);
+  ok(!spawn(&f, "/nonexistent/psm_example.so", "Deep_Thought",
+            "Deep_Thought", &process) && hello(&process, NULL, &reply),
+     "a missing library: its process starts, and ends");
+  let_go(&process);
   delete f.channel;
   vio_delete(f.vio);
   ok(wait_end(&f, 3000) == 0, "the leader exits 0 when its fd 0 closes");
+
+  /* A leader which the server didn't start, with options */
+  std::string plugins(FMP_PLUGIN_LIBRARY), empty(FMP_MESSAGES);
+  std::string library= plugins.substr(plugins.rfind('/') + 1);
+  plugins= "--plugin-dir=" + plugins.substr(0, plugins.rfind('/'));
+  if (start_leader(&f, { plugins, "--languages=Other, deep_thought",
+                         "--cache-dir=/fmp_cache" }))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  ok(leader_hello(&f), "a leader with options answers HELLO");
+  std::string elsewhere= "/nonexistent/" + library;
+  ok(!spawn(&f, elsewhere.c_str(), "Deep_Thought", "Deep_Thought",
+            &process) && !hello(&process, NULL, &reply) && reply.rc == 0,
+     "it takes only the file's name, and has its own directory");
+  uid_t uid= (uid_t) -1;
+  ok(!psm_fence_peer_uid(vio_fd(process.vio), &uid) && uid == geteuid(),
+     "the socket of its process says whose it is");
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+  ok(!can_be_read(process.pid), "no other process can read its process");
+#else
+  skip(1, "needs /proc, and no AddressSanitizer");
+#endif
+  let_go(&process);
+  ok(spawn(&f, elsewhere.c_str(), "Deep_Session", "Deep_Session") == 2,
+     "a language which isn't in --languages is refused");
+  ok(spawn(&f, elsewhere.c_str(), "Plugin", "DEEP_THOUGHT") == 0,
+     "the name can be that of the language, in any case");
+  ok(spawn(&f, elsewhere.c_str(), "deep_thought", "Language") == 0,
+     "or that of the plugin");
+  ok(spawn(&f, "/nonexistent/other.so", "Deep_Thought", "Deep_Thought") == 2,
+     "a library which isn't in --plugin-dir is refused");
+  ok(spawn(&f, ("../" + library).c_str(), "Deep_Thought",
+           "Deep_Thought") == 1 &&
+     spawn(&f, "", "Deep_Thought", "Deep_Thought") == 1 &&
+     spawn(&f, "/nonexistent/", "Deep_Thought", "Deep_Thought") == 1,
+     "a path upwards or without a file's name fails, and isn't refused");
+  stop(&f);
+  ok(spawn_with("--languages=Other") == 2, "--languages alone");
+  if (start_leader(&f, {}))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  ok(leader_hello(&f) && spawn(&f, "/nonexistent/no_such.so", "Deep_Thought",
+                               "Deep_Thought") == 2,
+     "with no option it doesn't trust the server either");
+  stop(&f);
+  ok(spawn_with("--plugin-dir=" + empty) == 2,
+     "--plugin-dir without the library");
+  ok(spawn_with("--cache-dir=/fmp_cache", "/nonexistent/no_such.so") == 2,
+     "with any option, the plugin directory is never the server's");
+
+  /* Who may connect: the peer of this test's socket is its own user */
+  struct passwd *user= getpwuid(0);
+  std::string root(user ? user->pw_name : "");
+  user= getpwuid(geteuid());
+  std::string self(user ? user->pw_name : "");
+  if (!root.empty() && !self.empty() && geteuid())
+  {
+    if (start_leader(&f, { "--allow-user=" + root }))
+      BAIL_OUT("can't start " FMP_PROGRAM);
+    ok(!leader_hello(&f), "--allow-user: another user gets no answer");
+    stop(&f);
+    if (start_leader(&f, { "--allow-user=" + self }))
+      BAIL_OUT("can't start " FMP_PROGRAM);
+    ok(leader_hello(&f), "--allow-user: the user does");
+    stop(&f);
+  }
+  else
+    skip(2, "needs a user who isn't root");
+
+  /* As inetd starts one: what it says must not go to the server */
+  if (start_program(&f, 0, { "--leader", plugins }, true))
+    BAIL_OUT("can't start " FMP_PROGRAM);
+  ok(leader_hello(&f) &&
+     !spawn(&f, elsewhere.c_str(), "No_Such_Plugin", "None", &process) &&
+     hello(&process, NULL, &reply) && leader_hello(&f),
+     "a socket which is stdout and stderr too gets only the protocol");
+  let_go(&process);
+  stop(&f);
+
+  bool wrong= true;
+  for (const char *option : { "--no-such-option", "--plugin-dir=/nonexistent",
+                              "--allow-user=no such user", "--languages=" })
+  {
+    if (start_leader(&f, { option }))
+      BAIL_OUT("can't start " FMP_PROGRAM);
+    int status= wait_end(&f, 5000);
+    if (status != 2)
+    {
+      diag("%s: exit status %d", option, status);
+      wrong= false;
+    }
+    let_go(&f);
+  }
+  ok(wrong, "a wrong option: exit 2");
+
+  if (geteuid())
+    test_listen(plugins);
+  else
+    skip(8, "mariadbfmp doesn't run as root");
+
+  ok(psm_fence_is_root(0, 0) && psm_fence_is_root(1000, 0) &&
+     psm_fence_is_root(0, 1000) && !psm_fence_is_root(1000, 1001),
+     "root is refused, by its real or effective uid");
 
   my_end(0);
   return exit_status();

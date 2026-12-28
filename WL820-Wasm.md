@@ -238,8 +238,12 @@ as after an upgrade, is made again when a routine needs it, and so is one of
 another version of the library. Making one removes those of older versions.
 
 These files are native code which the fence processes run. Nobody but the
-server's user can write them, or should be able to: keep `psm_cache_dir`
-that way.
+user of the fence processes can write them, or should be able to: keep
+`psm_cache_dir` that way, or with fence processes of another user their
+`psm_fenced_cache_dir` or `--cache-dir`. Such a user is worth having for
+Wasm, whose components a DBA can hardly check: should one get out of
+Wasmtime, it is then not the server's user. See "Fenced routines as another
+user" in `WL820.md`.
 
 ## Limits
 

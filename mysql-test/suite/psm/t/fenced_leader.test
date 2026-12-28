@@ -1,6 +1,7 @@
 # It reads /proc for the processes
 --source suite/psm/include/have_proc.inc
 --source include/have_psm_fence.inc
+--source suite/psm/include/fence_own_leader.inc
 --source suite/psm/include/have_deep_thought.inc
 
 SET @pool= @@psm_fence_pool_size;
@@ -33,7 +34,7 @@ open(my $m, '<', "/proc/$leader/maps") or die;
 my $bsd= grep { m{/libbsd\.so} } <$m>;
 for my $pid ($leader, $ENV{FENCE_PID})
 {
-  my $want= !$bsd ? 'mariadbfmp --leader' :
+  my $want= !$bsd ? 'mariadbfmp --leader --trust-server' :
              $pid == $leader ? comm($pid) : comm($pid) . ' Deep_Thought';
   (my $got= cmdline($pid)) =~ s/ +$//;
   print "a command line is wrong: '$got', not '$want'\n" if $got ne $want;

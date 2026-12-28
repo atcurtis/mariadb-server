@@ -1,0 +1,3 @@
+$PSMJS_PLUGIN_OPT
+--loose-plugin-load=QuickJS=$PSMJS_PLUGIN
+--psm-fenced-cache-dir=$MYSQLTEST_VARDIR/tmp/js_fenced_cache

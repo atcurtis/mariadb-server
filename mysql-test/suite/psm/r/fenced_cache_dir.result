@@ -1,0 +1,100 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+CREATE FUNCTION test.dir() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'cache_dir';
+CREATE FUNCTION test.dir_fenced() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'cache_dir';
+CREATE FUNCTION test.log_server() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought NOT FENCED EXTERNAL NAME 'library_log';
+CREATE FUNCTION test.log_fenced() RETURNS TEXT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'library_log';
+# Each has its own
+SELECT test.dir() = @@psm_cache_dir AS server,
+test.dir_fenced() = @@psm_fenced_cache_dir AS fenced,
+@@psm_cache_dir <> @@psm_fenced_cache_dir AS two;
+server	fenced	two
+1	1	1
+SET GLOBAL psm_fenced_cache_dir= '/x';
+ERROR HY000: Variable 'psm_fenced_cache_dir' is a read only variable
+# Nothing is done in the server while it has no cache directory
+# One place loads a library, and the other forgets the copy it may have
+SELECT test.log_server(), test.log_fenced();
+loads	forgets
+create test.l1 AS one	drop test.l1
+loads	forgets
+create test.l1 AS two	drop test.l1
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	status	OK
+loads	forgets
+optimize test.l1 AS two	drop test.l1
+Warnings:
+Note	1304	LIBRARY l1 already exists
+loads	forgets
+	
+ERROR HY000: Deep_Thought: library l1 fails to load
+loads	forgets
+create test.l1 AS fail	
+loads	forgets
+drop test.l1	drop test.l1
+loads	forgets
+create db1.l2 AS one; drop db1.l2	drop db1.l2; drop db1.l2
+# A language which may not run in the server has nothing there
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'one';
+DROP LIBRARY test.l1;
+SELECT test.log_fenced();
+test.log_fenced()
+create test.l1 AS one; drop test.l1
+SELECT test.log_server();
+test.log_server()
+
+# With psm_fence_socket, the fmp says which is its own, if it has one
+SELECT test.dir_fenced();
+test.dir_fenced()
+MYSQLTEST_VARDIR/tmp/fmp_a.cache
+SELECT test.dir_fenced() = @@psm_fenced_cache_dir AS fenced;
+fenced
+1
+# Neither: a language with libraries doesn't run, others do
+SELECT @@psm_fenced_cache_dir;
+@@psm_fenced_cache_dir
+
+SELECT test.dir_fenced();
+ERROR HY000: psm_fenced_cache_dir is not set, and the fmp has no --cache-dir
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+CREATE FUNCTION test.sess() RETURNS INT NO SQL
+LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+SELECT test.sess() > 0;
+test.sess() > 0
+1
+DROP FUNCTION test.sess;
+UNINSTALL PLUGIN Deep_Session;
+# The library is stored when the other place can't be told
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'one';
+Warnings:
+Warning	1105	MYSQLTEST_VARDIR/tmp/psm_fenced_cache may still have an old copy of LIBRARY test.l1: Can't connect to the fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock (errno: 2)
+OPTIMIZE LIBRARY test.l1;
+Library	Op	Msg_type	Msg_text
+test.l1	optimize	Warning	MYSQLTEST_VARDIR/tmp/psm_fenced_cache may still have an old copy of LIBRARY test.l1: Can't connect to the fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock (errno: 2)
+test.l1	optimize	status	OK
+DROP LIBRARY test.l1;
+Warnings:
+Warning	1105	MYSQLTEST_VARDIR/tmp/psm_fenced_cache may still have an old copy of LIBRARY test.l1: Can't connect to the fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock (errno: 2)
+SELECT test.log_server();
+test.log_server()
+create test.l1 AS one; optimize test.l1 AS one; drop test.l1
+# No warning for a language which no fmp runs
+CREATE LIBRARY test.l1 LANGUAGE Deep_Thought AS 'one';
+DROP LIBRARY test.l1;
+# In the data directory it is not a database
+SHOW DATABASES LIKE 'fenced%';
+Database (fenced%)
+DROP FUNCTION test.dir;
+DROP FUNCTION test.dir_fenced;
+DROP FUNCTION test.log_server;
+DROP FUNCTION test.log_fenced;
+UNINSTALL PLUGIN Deep_Thought;
+# Not the server's own directory, where another user would write what
+# the server runs
+psm_fenced_cache_dir can't be psm_cache_dir, or one in the other, with psm_fence_socket: the user of an fmp could change what the server runs
+psm_fenced_cache_dir can't be psm_cache_dir, or one in the other, with psm_fence_socket: the user of an fmp could change what the server runs
+psm_fenced_cache_dir can't be psm_cache_dir, or one in the other, with psm_fence_socket: the user of an fmp could change what the server runs
+psm_fenced_cache_dir can't be psm_cache_dir, or one in the other, with psm_fence_socket: the user of an fmp could change what the server runs

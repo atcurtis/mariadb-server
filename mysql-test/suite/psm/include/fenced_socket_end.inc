@@ -1,0 +1,4 @@
+DROP FUNCTION test.thought;
+DROP FUNCTION test.sess;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;

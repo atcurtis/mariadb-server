@@ -32,6 +32,12 @@
   written: it ends when the child is to shut down. When the
   server's socket closes, the children have 2 seconds to end; then those
   left are killed, and the leader ends.
+
+  One which the server didn't start (Fmp_leader_options::external) can be
+  another user, and then keeps the two apart: it serves one user's server
+  only, loads only what is in its own plugin directory, and its processes
+  can't be read or traced by another of its user. It can refuse a language,
+  which the server then asks the next leader for.
 */
 
 #include "fmp.h"
@@ -40,6 +46,7 @@
 #include <signal.h>
 #include <stdarg.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -83,7 +90,7 @@ static std::map<pid_t, Fmp_child> children;
   the plugin, if it has one. A title shorter than the program's argv[0] is
   padded with spaces, as libbsd would otherwise end it with a '.'.
 */
-static void fmp_set_title(const char *name, const char *plugin)
+void fmp_set_title(const char *name, const char *plugin)
 {
   my_thread_set_name(name);
 #if defined(HAVE_BSD_SETPROCTITLE) || defined(HAVE_SETPROCTITLE)
@@ -99,20 +106,38 @@ static void fmp_set_title(const char *name, const char *plugin)
 }
 
 
-/* A line in the server's error log, which is the leader's stderr */
-static void log_warning(const char *format, ...)
+/*
+  A line on stderr: the error log of the server which started the leader, or
+  where the system or the DBA put it
+*/
+static void log_line(const char *level, const char *format, va_list args)
 {
   char text[256], when[32];
-  va_list args;
   time_t now= time(NULL);
   struct tm tm;
   localtime_r(&now, &tm);
   strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", &tm);
-  va_start(args, format);
   vsnprintf(text, sizeof(text), format, args);
-  va_end(args);
-  fprintf(stderr, "%s 0 [Warning] %s\n", when, text);
+  fprintf(stderr, "%s 0 [%s] %s\n", when, level, text);
   fflush(stderr);
+}
+
+
+void fmp_log_warning(const char *format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  log_line("Warning", format, args);
+  va_end(args);
+}
+
+
+void fmp_log_note(const char *format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  log_line("Note", format, args);
+  va_end(args);
 }
 
 
@@ -142,13 +167,36 @@ static void reap()
     if (child.ending && !child.exited && !child.killed &&
         now >= child.deadline)
     {
-      log_warning("The fence process %d of %s did not end in "
-                  "psm_fence_kill_timeout, and is killed", (int) c.first,
-                  child.plugin.c_str());
+      fmp_log_warning("The fence process %d of %s did not end in "
+                      "psm_fence_kill_timeout, and is killed", (int) c.first,
+                      child.plugin.c_str());
       kill(c.first, SIGKILL);
       child.killed= true;
     }
   }
+}
+
+
+/*
+  What an external leader loads for the server's library: the file of that
+  name in its own directory. The rest of the path is not used, so that a
+  server which was taken over can't have it load another file.
+*/
+static Psm_fence_spawned own_library(const Fmp_leader_options &options,
+                                     const std::string &plugin,
+                                     const std::string &language,
+                                     std::string *library)
+{
+  struct stat st;
+  std::string name= library->substr(library->rfind(FN_LIBCHAR) + 1);
+  if (name.empty() || name == ".." || name.find('\0') != std::string::npos ||
+      library->find("../") != std::string::npos)
+    return PSM_FENCE_SPAWN_FAILED;
+  *library= options.plugin_dir + FN_LIBCHAR + name;
+  if (!options.runs(plugin, language) ||
+      (stat(library->c_str(), &st) && errno == ENOENT))
+    return PSM_FENCE_SPAWN_REFUSED;
+  return PSM_FENCE_SPAWNED;
 }
 
 
@@ -158,27 +206,39 @@ static void reap()
   The reply, then the server's end, apart from the message.
 */
 static void spawn(Psm_fence_channel *control, my_socket control_socket,
-                  uint64 id, Psm_fence_reader *r)
+                  uint64 id, Psm_fence_reader *r,
+                  const Fmp_leader_options &options)
 {
-  const char *library, *plugin;
-  size_t library_length, plugin_length;
+  const char *library, *plugin, *language;
+  size_t library_length, plugin_length, language_length;
+  std::string library_name, plugin_name;
+  Psm_fence_spawned result= PSM_FENCE_SPAWN_FAILED;
   Psm_fence_writer w;
   int fd[2], in[2]= { -1, -1 };
-  if (r->bytes(&library, &library_length) ||
-      r->bytes(&plugin, &plugin_length) ||
-      pipe(in) || psm_fence_socketpair(fd))
+  if (!r->bytes(&library, &library_length) &&
+      !r->bytes(&plugin, &plugin_length) &&
+      !r->bytes(&language, &language_length))
+  {
+    library_name.assign(library, library_length);
+    plugin_name.assign(plugin, plugin_length);
+    result= !options.external ? PSM_FENCE_SPAWNED :
+            own_library(options, plugin_name,
+                        std::string(language, language_length),
+                        &library_name);
+    if (!result && (pipe(in) || psm_fence_socketpair(fd)))
+      result= PSM_FENCE_SPAWN_FAILED;
+  }
+  if (result)
   {
     if (in[0] >= 0)
     {
       close(in[0]);
       close(in[1]);
     }
-    w.u32(1);
+    w.u32(result);
     control->send(PSM_FENCE_REPLY, id, w);
     return;
   }
-  std::string library_name(library, library_length);
-  std::string plugin_name(plugin, plugin_length);
   pid_t leader= getpid();
   pid_t pid= fork();
   if (pid == 0)
@@ -208,7 +268,8 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
 #endif
     if (getppid() != leader)
       _exit(1);
-    exit(fmp_run(library_name.c_str(), plugin_name.c_str()));
+    exit(fmp_run(library_name.c_str(), plugin_name.c_str(),
+                 options.cache_dir));
   }
   close(fd[1]);
   close(in[0]);
@@ -216,13 +277,13 @@ static void spawn(Psm_fence_channel *control, my_socket control_socket,
   {
     close(fd[0]);
     close(in[1]);
-    w.u32(1);
+    w.u32(PSM_FENCE_SPAWN_FAILED);
     control->send(PSM_FENCE_REPLY, id, w);
     return;
   }
   children[pid].plugin= plugin_name;
   children[pid].stdin_end= in[1];
-  w.u32(0);
+  w.u32(PSM_FENCE_SPAWNED);
   w.u64((uint64) pid);
   if (!control->send(PSM_FENCE_REPLY, id, w))
     psm_fence_send_fd(control_socket, fd[0]);
@@ -287,10 +348,56 @@ static void status(Psm_fence_channel *control, uint64 id,
 }
 
 
-int fmp_leader()
+/*
+  No other process of the user can read or trace it, nor those it forks, but
+  one which can do so to all. Not with LeakSanitizer, which does it from a
+  process of its own.
+*/
+void fmp_no_trace()
+{
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+  prctl(PR_SET_DUMPABLE, 0);
+#elif defined(__FreeBSD__)
+  int trace= PROC_TRACE_CTL_DISABLE;
+  procctl(P_PID, 0, PROC_TRACE_CTL, &trace);
+#endif
+}
+
+
+bool fmp_may_connect(int fd, const Fmp_leader_options &options)
+{
+  uid_t peer, allow= options.allow_uid;
+  if (allow == (uid_t) -1)
+    allow= geteuid();
+  if (psm_fence_peer_uid(fd, &peer))
+  {
+    fmp_log_warning("fmp leader: the user of a connection is not known, and "
+                    "it is closed (errno: %d)", errno);
+    return true;
+  }
+  if (peer != allow)
+  {
+    fmp_log_warning("fmp leader: a connection of uid %lu, not that of "
+                    "--allow-user, is closed", (ulong) peer);
+    return true;
+  }
+  return false;
+}
+
+
+int fmp_leader(const Fmp_leader_options &options)
 {
   fmp_set_title("(fmp leader)", NULL);
+  if (options.external)
+  {
+    umask(077);
+    fmp_no_trace();
+    /* Before anything is read */
+    if (chdir("/") || fmp_may_connect(3, options))
+      return 1;
+  }
   signal(SIGPIPE, SIG_IGN);
+  signal(SIGCHLD, SIG_DFL);     // ignored, its children wouldn't be told of
   Vio *vio= vio_new(3, VIO_TYPE_SOCKET, 0);
   if (!vio)
     return 1;
@@ -317,7 +424,7 @@ int fmp_leader()
       break;
     }
     case PSM_FENCE_SPAWN:
-      spawn(control, 3, id, &r);
+      spawn(control, 3, id, &r, options);
       break;
     case PSM_FENCE_END:
       end(control, id, &r);

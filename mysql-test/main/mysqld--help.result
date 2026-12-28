@@ -1223,7 +1223,8 @@ The following specify which files/extra groups are read (specified before remain
  --psm-fence         Fenced routines can run. The server starts the fmp
  leader, psm_fence_program, at its start; if it can't, or
  the leader doesn't answer, fenced routines are not
- available and this is OFF until the server starts again
+ available and this is OFF until the server starts again.
+ With psm_fence_socket it starts none
  --psm-fence-kill-timeout=# 
  How many seconds a fence process which is told to stop
  has to end, before it is killed
@@ -1237,6 +1238,12 @@ The following specify which files/extra groups are read (specified before remain
  --psm-fence-program=name 
  The program which runs fenced routines, mariadbfmp; by
  default the one in the directory of the server's program
+ --psm-fence-socket=name 
+ The Unix sockets of fmp leaders which the server doesn't
+ start, separated by commas, for fence processes of other
+ users than the server's. A language is run by the first
+ which doesn't refuse it. By default empty: the server
+ starts a leader itself
  --psm-fence-wait-timeout=# 
  How many seconds a session waits for a fence process when
  there are psm_fence_max_processes
@@ -1244,6 +1251,10 @@ The following specify which files/extra groups are read (specified before remain
  fenced, each in a process of its own, unless a routine
  says NOT FENCED: names separated by commas. A language
  which can't be fenced is not fenced by this
+ --psm-fenced-cache-dir=name 
+ The directory which fence processes have in place of
+ psm_cache_dir. By default empty: that of the fmp's
+ --cache-dir with psm_fence_socket, else psm_cache_dir
  --psm-library-dir=name 
  The directory of the files which CREATE LIBRARY names by
  EXTERNAL NAME, for every language; by default psm in the
@@ -2107,8 +2118,10 @@ psm-fence FALSE
 psm-fence-kill-timeout 5
 psm-fence-max-processes 151
 psm-fence-pool-size 1
+psm-fence-socket 
 psm-fence-wait-timeout 10
 psm-fenced 
+psm-fenced-cache-dir 
 query-alloc-block-size 32768
 query-cache-limit 1048576
 query-cache-min-res-unit 4096

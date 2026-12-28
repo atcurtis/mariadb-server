@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "sp_external.h"
 #include "psm_client.h"
 #include "psm_fence.h"
+#include <string>
 #include "sql_parse.h"
 #include "sql_prepare.h"
 #include "sql_db.h"
@@ -137,6 +138,14 @@ extern "C" int psm_in_fence(void)
 READ_ONLY_SYSVAR char *opt_psm_cache_dir;
 
 /*
+  The one of fence processes, if it is another: they may be of another
+  user, who could change what the server runs
+*/
+
+READ_ONLY_SYSVAR char *opt_psm_fenced_cache_dir;
+static bool psm_two_caches= false;
+
+/*
   The files of libraries which are named by EXTERNAL NAME, for every
   language: by default psm in the share directory, as the server finds that
   for its messages.
@@ -144,9 +153,65 @@ READ_ONLY_SYSVAR char *opt_psm_cache_dir;
 
 READ_ONLY_SYSVAR char *opt_psm_library_dir;
 
-void psm_library_init()
+/* The directory without links or "..", as far as it exists */
+
+static std::string psm_real_dir(const char *dir)
 {
-  static char path[FN_REFLEN], library_path[FN_REFLEN];
+  char path[FN_REFLEN], real[FN_REFLEN];
+  size_t length;
+  std::string rest;
+
+  my_load_path(path, dir, mysql_real_data_home);
+  cleanup_dirname(path, path);
+  for (length= strlen(path); length; )
+  {
+    while (length > 1 && path[length - 1] == FN_LIBCHAR)
+      path[--length]= 0;
+    if (!my_realpath(real, path, MYF(0)))
+      return rest.empty() ? real :
+             std::string(real) + (real[1] ? FN_DIRSEP : "") + rest;
+    size_t name= length;
+    while (name && path[name - 1] != FN_LIBCHAR)
+      name--;
+    rest= std::string(path + name) + (rest.empty() ? "" : FN_DIRSEP) + rest;
+    path[length= name]= 0;
+  }
+  return rest;
+}
+
+
+/* Whether the first is the second, or a directory in it */
+
+static bool psm_is_below(const std::string &dir, const std::string &of)
+{
+  return !dir.compare(0, of.size(), of) &&
+         (dir.size() == of.size() || of.back() == FN_LIBCHAR ||
+          dir[of.size()] == FN_LIBCHAR);
+}
+
+
+static bool psm_fence_is_outside()
+{
+  return psm_fence_socket && *psm_fence_socket;
+}
+
+
+/* What HELLO tells a fence process, whose fmp may have another; or empty */
+
+const char *psm_fence_cache_dir()
+{
+  if (opt_psm_fenced_cache_dir && *opt_psm_fenced_cache_dir)
+    return opt_psm_fenced_cache_dir;
+  return psm_fence_is_outside() ? "" : opt_psm_cache_dir;
+}
+
+
+/* True if the server can't start with its directories */
+
+bool psm_library_init()
+{
+  static char path[FN_REFLEN], library_path[FN_REFLEN],
+              fenced_path[FN_REFLEN];
   if (!opt_psm_cache_dir || !*opt_psm_cache_dir)
   {
     fn_format(path, "#psm_cache", mysql_real_data_home, "",
@@ -174,10 +239,31 @@ void psm_library_init()
               MY_UNPACK_FILENAME | MY_SAFE_PATH);
     opt_psm_library_dir= library_path;
   }
+  psm_two_caches= psm_fence_is_outside();
+  if (opt_psm_fenced_cache_dir && *opt_psm_fenced_cache_dir)
+  {
+    /* An fmp has another current directory */
+    my_load_path(fenced_path, opt_psm_fenced_cache_dir, mysql_real_data_home);
+    opt_psm_fenced_cache_dir= fenced_path;
+    std::string fenced= psm_real_dir(opt_psm_fenced_cache_dir),
+                server= psm_real_dir(opt_psm_cache_dir);
+    if (psm_two_caches && (psm_is_below(fenced, server) ||
+                           psm_is_below(server, fenced)))
+    {
+      sql_print_error("psm_fenced_cache_dir can't be psm_cache_dir, or one "
+                      "in the other, with psm_fence_socket: the user of an "
+                      "fmp could change what the server runs");
+      return true;
+    }
+    if (fenced != server)
+      psm_two_caches= true;
+  }
+  return false;
 }
 
 /*
-  The default psm_cache_dir, in the data directory, is not a database. This
+  The default psm_cache_dir, in the data directory, is not a database, nor
+  is psm_fenced_cache_dir if it is there. This
   is called once ignore_db_dirs is read and before plugins start.
 */
 void psm_library_ignore_db_dir()
@@ -187,6 +273,14 @@ void psm_library_ignore_db_dir()
             MY_UNPACK_FILENAME | MY_SAFE_PATH);
   if (!strcmp(path, opt_psm_cache_dir))
     ignore_db_dirs_append("#psm_cache");
+  if (opt_psm_fenced_cache_dir && *opt_psm_fenced_cache_dir)
+  {
+    std::string dir= psm_real_dir(opt_psm_fenced_cache_dir);
+    size_t name= dir.rfind(FN_LIBCHAR) + 1;
+    if (name > 1 && name < dir.size() &&
+        dir.substr(0, name - 1) == psm_real_dir(mysql_real_data_home))
+      ignore_db_dirs_append(dir.c_str() + name);
+  }
 }
 
 extern "C" const char *psm_cache_dir(void)
@@ -286,6 +380,25 @@ static my_bool psm_has_name(THD *, plugin_ref plugin, void *name)
 
 
 /*
+  At the server's start with psm_fence_socket: the DBA wants routines away
+  from the server's user, so the error log says of which languages they
+  aren't when they say so
+*/
+
+static my_bool psm_note_not_denied(THD *, plugin_ref plugin, void *)
+{
+  const st_mysql_psmlanguage *descriptor=
+    (const st_mysql_psmlanguage *) plugin_decl(plugin)->info;
+  if (!(descriptor->psm_flags & PSM_FLAGS_FENCE_REQUIRED) &&
+      !psm_is_denied_language(plugin))
+    sql_print_information("psm_fence_socket: routines of %s which are NOT "
+                          "FENCED run in the server; psm_deny_not_fenced "
+                          "can deny it", plugin_name(plugin)->str);
+  return FALSE;
+}
+
+
+/*
   At the server's start: a name in psm_deny_not_fenced which is no plugin
   or language, as a misspelt one, denies nothing, so the error log says so
 */
@@ -306,6 +419,8 @@ void psm_deny_not_fenced_check()
   if (any && !psm_fence_available())
     sql_print_warning("psm_deny_not_fenced: fenced routines are not "
                       "available, so calls of the languages it names fail");
+  if (psm_fence_socket && *psm_fence_socket)
+    plugin_foreach(NULL, psm_note_not_denied, MariaDB_PSM_PLUGIN, NULL);
 }
 
 
@@ -1088,6 +1203,111 @@ extern "C" int psm_library(MYSQL_THD thd, const char *db, size_t db_length,
 
 
 /*
+  The language forgets the library, in the server or in the session's fence
+  process: an error is set if it doesn't
+*/
+
+static void psm_forget_library(THD *thd, plugin_ref plugin, bool fenced,
+                               const st_mysql_psm_library *library)
+{
+  Psm_language_in_process in_process(plugin);
+  Psm_language *language= &in_process;
+  if ((!fenced || (language= psm_fence_language(thd, plugin))) &&
+      language->can_load_library() &&
+      (fenced || !in_process.has_sessions() ||
+       !psm_open_session(thd, plugin)) &&
+      language->load_library(thd, PSM_LIBRARY_DROP, library) &&
+      !thd->is_error())
+    my_error(ER_CANT_INITIALIZE_UDF, MYF(0), library->name,
+             "the library is not forgotten");
+}
+
+
+/* Keeps the message of the first error, of which the statement has none */
+
+class Psm_first_error: public Internal_error_handler
+{
+  char m_message[MYSQL_ERRMSG_SIZE];
+  bool m_set;
+public:
+  Psm_first_error() :m_set(false) { m_message[0]= 0; }
+  bool handle_condition(THD *, uint, const char *,
+                        Sql_condition::enum_warning_level *level,
+                        const char *msg, Sql_condition **) override
+  {
+    if (*level != Sql_condition::WARN_LEVEL_ERROR)
+      return false;
+    if (!m_set)
+      strmake_buf(m_message, msg);
+    return m_set= true;
+  }
+  bool is_set() const { return m_set; }
+  const char *message() const { return m_message; }
+};
+
+
+/*
+  With two cache directories a library is loaded for one place, the server
+  or fence processes. After it has changed or is dropped the other forgets
+  what it has of it: a copy whose version is that of the definition may
+  still be of a file which has changed, and import() of JavaScript can't ask
+  for the version. An error is only a warning, as the library is stored.
+*/
+
+static void psm_forget_elsewhere(THD *thd, plugin_ref plugin, bool fenced,
+                                 const st_mysql_psm_library *library)
+{
+  ulong fence= ((const st_mysql_psmlanguage *) plugin_decl(plugin)->info)->
+                 psm_flags & PSM_FLAGS_FENCE_MASK;
+  if (!psm_two_caches || thd->is_error() ||
+      (fenced ? (fence & PSM_FLAGS_FENCE_REQUIRED) ||
+                psm_is_denied_language(plugin) :
+                !fence || !psm_fence_available()))
+    return;
+  /*
+    Nothing was loaded in the server yet: a language which only runs fenced,
+    as a JVM, is not started in it for this
+  */
+  if (fenced && access(opt_psm_cache_dir, F_OK) && errno == ENOENT)
+    return;
+  Psm_first_error error;
+  thd->push_internal_handler(&error);
+  psm_forget_library(thd, plugin, !fenced, library);
+  thd->pop_internal_handler();
+  /* What no fmp runs has nothing there */
+  if (error.is_set() && (fenced || !psm_fence_refused(plugin)))
+  {
+    const char *dir= fenced ? opt_psm_cache_dir : psm_fence_cache_dir();
+    push_warning_printf(thd, Sql_condition::WARN_LEVEL_WARN,
+                        ER_UNKNOWN_ERROR,
+                        "%s may still have an old copy of LIBRARY %s.%s: %s",
+                        *dir ? dir : "The fmp's --cache-dir", library->db,
+                        library->name, error.message());
+  }
+}
+
+
+/* After CREATE or OPTIMIZE LIBRARY, when psm_load_library() has loaded it */
+
+void psm_library_changed(THD *thd, const sp_head *sp)
+{
+  const st_sp_chistics &chistics= sp->chistics();
+  st_mysql_psm_library library;
+  char path[FN_REFLEN];
+  plugin_ref plugin;
+  bool fenced;
+
+  if (!psm_two_caches || thd->is_error())
+    return;
+  if (!psm_library_of(sp, &library, path) &&
+      (plugin= lock_language(thd, &chistics.language)) &&
+      !psm_is_fenced(chistics, plugin, &fenced))
+    psm_forget_elsewhere(thd, plugin, fenced, &library);
+  thd->clear_error();
+}
+
+
+/*
   After a library was dropped, by DROP LIBRARY or DROP DATABASE: its
   language forgets it. The library is gone whatever the language says, so
   an error of the language is only a warning, and a language which is not
@@ -1121,17 +1341,9 @@ void psm_drop_library(THD *thd, const LEX_CSTRING &db,
     thd->clear_error();
     return;
   }
-  Psm_language_in_process in_process(plugin);
-  Psm_language *language_ptr= &in_process;
-  if (!psm_is_fenced(chistics, plugin, &fenced) &&
-      (!fenced || (language_ptr= psm_fence_language(thd, plugin))) &&
-      language_ptr->can_load_library() &&
-      (fenced || !in_process.has_sessions() ||
-       !psm_open_session(thd, plugin)) &&
-      language_ptr->load_library(thd, PSM_LIBRARY_DROP, &library) &&
-      !thd->is_error())
-    my_error(ER_CANT_INITIALIZE_UDF, MYF(0), name.str,
-             "the library is not forgotten");
+  bool known= !psm_is_fenced(chistics, plugin, &fenced);
+  if (known)
+    psm_forget_library(thd, plugin, fenced, &library);
   if (thd->is_error())
   {
     push_warning(thd, Sql_condition::WARN_LEVEL_WARN,
@@ -1139,6 +1351,8 @@ void psm_drop_library(THD *thd, const LEX_CSTRING &db,
                  thd->get_stmt_da()->message());
     thd->clear_error();
   }
+  if (known)
+    psm_forget_elsewhere(thd, plugin, fenced, &library);
 }
 
 /*
@@ -1219,7 +1433,10 @@ bool Sql_cmd_optimize_library::execute(THD *thd)
     strxnmov(library, sizeof(library) - 1, name.m_db.str, ".",
              name.m_name.str, NullS);
     if ((sp= psm_current_library(thd, &name)))
-      psm_load_library(thd, PSM_LIBRARY_OPTIMIZE, sp);
+    {
+      if (!psm_load_library(thd, PSM_LIBRARY_OPTIMIZE, sp))
+        psm_library_changed(thd, sp);
+    }
     else if (!thd->is_error())
       my_error(ER_SP_DOES_NOT_EXIST, MYF(0), "LIBRARY",
                ErrConvDQName(&name).ptr());
@@ -2313,6 +2530,12 @@ void psm_release_routines(THD *thd)
 void psm_close_sessions(THD *thd)
 {
   DBUG_ENTER("psm_close_sessions");
+  /*
+    No statement is there to have an error, as when a fence process ended
+    before its session: the last one has its status already
+  */
+  Dummy_error_handler no_errors;
+  thd->push_internal_handler(&no_errors);
   psm_release_routines(thd);
   psm_fence_close_sessions(thd);
   while (Psm_session *session= thd->psm_sessions)
@@ -2323,6 +2546,7 @@ void psm_close_sessions(THD *thd)
     plugin_unlock(NULL, session->plugin);
     my_free(session);
   }
+  thd->pop_internal_handler();
   DBUG_VOID_RETURN;
 }
 

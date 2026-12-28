@@ -42,6 +42,31 @@ disconnect con2;
 connection default;
 --source include/wait_until_count_sessions.inc
 
+--echo # The session ends after its process: its own end, and a KILL
+let $how= 2;
+while ($how)
+{
+  connect (con3,localhost,root,,test);
+  SELECT test.pid() INTO @old;
+  let $old_pid= `SELECT @old`;
+  let $id= `SELECT CONNECTION_ID()`;
+  --exec kill -9 $old_pid
+  --let FENCE_PID= $old_pid
+  --source suite/psm/include/wait_fence_ended.inc
+  if ($how == 1)
+  {
+    connection default;
+    --replace_result $id ID
+    eval KILL $id;
+    connection con3;
+  }
+  disconnect con3;
+  connection default;
+  --source include/wait_until_count_sessions.inc
+  dec $how;
+}
+SELECT test.pid() > 0 AS works;
+
 SET GLOBAL psm_fence_pool_size= @pool;
 DROP FUNCTION test.pid;
 UNINSTALL PLUGIN Deep_Thought;

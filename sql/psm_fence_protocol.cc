@@ -25,6 +25,10 @@
 #include <sys/socket.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <unistd.h>
+#ifdef __sun
+#include <ucred.h>
+#endif
 #endif
 
 /*
@@ -400,7 +404,7 @@ int psm_fence_receive_fd(my_socket socket)
   } control;
   struct msghdr message;
   ssize_t got;
-  int fd= -1;
+  int fd= -1, count= 0;
   memset(&message, 0, sizeof(message));
   memset(&control, 0, sizeof(control));
   message.msg_iov= &iov;
@@ -426,17 +430,51 @@ int psm_fence_receive_fd(my_socket socket)
     struct pollfd ready= { socket, POLLIN, 0 };
     poll(&ready, 1, 1000);
   }
-  if (got != 1)
-    return -1;
   for (struct cmsghdr *c= CMSG_FIRSTHDR(&message); c;
        c= CMSG_NXTHDR(&message, c))
-    if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
-        c->cmsg_len == CMSG_LEN(sizeof(int)))
-      memcpy(&fd, CMSG_DATA(c), sizeof(int));
+    if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
+      /* The space can be enough for two: none is kept then, nor left open */
+      for (size_t at= CMSG_LEN(0); at + sizeof(int) <= c->cmsg_len;
+           at+= sizeof(int))
+      {
+        if (fd >= 0)
+          close(fd);
+        memcpy(&fd, (char *) c + at, sizeof(int));
+        count++;
+      }
+  if (fd >= 0 && (got != 1 || count != 1))
+  {
+    close(fd);
+    return -1;
+  }
 #ifndef MSG_CMSG_CLOEXEC
   if (fd >= 0)
     set_cloexec(fd);
 #endif
   return fd;
+}
+
+
+bool psm_fence_peer_uid(my_socket socket, uid_t *uid)
+{
+#if defined(__linux__)
+  struct ucred cred;
+  socklen_t length= sizeof(cred);
+  if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &cred, &length) ||
+      length != sizeof(cred) || cred.uid == (uid_t) -1)
+    return true;
+  *uid= cred.uid;
+  return false;
+#elif defined(__sun)
+  ucred_t *cred= NULL;
+  if (getpeerucred(socket, &cred))
+    return true;
+  *uid= ucred_geteuid(cred);
+  ucred_free(cred);
+  return *uid == (uid_t) -1;
+#else
+  gid_t gid;                    // the BSDs, macOS and AIX
+  return getpeereid(socket, uid, &gid) != 0;
+#endif
 }
 #endif

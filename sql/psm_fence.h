@@ -125,6 +125,7 @@ public:
 /* Server variables, see sys_vars.cc */
 extern my_bool psm_fence;
 extern char *psm_fence_program;
+extern char *psm_fence_socket;
 extern ulong psm_fence_pool_size, psm_fence_max_processes;
 extern ulong psm_fence_wait_timeout, psm_fence_kill_timeout;
 /* Status: the fence processes which run, idle ones included */
@@ -146,18 +147,23 @@ void psm_fence_release_kept(THD *thd, plugin_ref plugin, ulonglong serial,
                             MYSQL_PSM_ROUTINE handle);
 /* The external routine's call which runs, if any (sp_external.cc) */
 MYSQL_PSM_CONTEXT psm_current_context(THD *thd);
-/* psm_fence is on, and the fmp leader answered at the server's start */
+/*
+  psm_fence is on, and the server's own fmp leader answered at its start, or
+  psm_fence_socket is set
+*/
 bool psm_fence_available();
+/* Whether no leader runs the language, as far as they were asked */
+bool psm_fence_refused(plugin_ref plugin);
 /* At the end of a session: its processes go back to the pool */
 void psm_fence_close_sessions(THD *thd);
 /* SET GLOBAL psm_fence_pool_size: idle processes above it end */
 void psm_fence_trim_pool();
 /*
-  At the server's start, after its paths are known (the default of
-  psm_fence_program), after its error log is open (the fmp leader starts),
+  At the server's start, after its paths are known (psm_fence_socket, and the
+  default of psm_fence_program; true if it can't start with them), after its error log is open (the fmp leader starts),
   and at its end
 */
-void psm_fence_init();
+bool psm_fence_init();
 void psm_fence_start();
 void psm_fence_end();
 

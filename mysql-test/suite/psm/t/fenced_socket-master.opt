@@ -1,0 +1,1 @@
+--psm-fence-socket=$MYSQLTEST_VARDIR/tmp/fmp_a.sock,$MYSQLTEST_VARDIR/tmp/fmp_b.sock

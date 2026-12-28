@@ -27,6 +27,9 @@
   fmp_context.cc  a call: the callbacks of the psm interface, which keep
                   what the routine does and send it with the reply
   fmp_client.cc   the client library in a routine, as in the server
+  fmp_leader.cc   the leader, which starts the others
+  fmp_listen.cc   a listener, which starts a leader for each connection
+  fmp_options.cc  the options of a leader which the server didn't start
 */
 
 #ifndef FMP_INCLUDED
@@ -98,11 +101,45 @@ void fmp_message(uint nr, ulonglong flags, const char *text);
 /* fmp_plugin.cc */
 extern const st_mysql_psmlanguage *fmp_language;
 extern const char *fmp_plugin_name;
-bool fmp_load(const char *library, const char *name);
+/* cache_dir: the leader's --cache-dir, empty for what the server says */
+bool fmp_load(const char *library, const char *name,
+              const std::string &cache_dir);
+
+/* fmp_options.cc: a leader's options */
+struct Fmp_leader_options
+{
+  /*
+    The system or the DBA started it, without --trust-server, maybe as
+    another user than the server's: it doesn't trust the server with what
+    it loads, nor just anyone with a connection. Without it, it is the
+    server's own, and what follows is not used.
+  */
+  bool external= false;
+  std::vector<std::string> languages;   /* empty: all */
+  std::string plugin_dir;
+  std::string cache_dir;                /* empty: what the server says */
+  uid_t allow_uid= (uid_t) -1;          /* that: the leader's own user */
+  /* mariadbfmp --listen: the socket's path, and whom root becomes */
+  std::string listen, user;
+  bool runs(const std::string &plugin, const std::string &language) const;
+};
+/* -1 if they are read, else the exit status */
+int fmp_read_options(int argc, char **argv, Fmp_leader_options *leader);
 
 /* A fence process on the socket on fd 3; the leader (fmp_leader.cc) */
-int fmp_run(const char *library, const char *plugin);
-int fmp_leader();
+int fmp_run(const char *library, const char *plugin,
+            const std::string &cache_dir);
+int fmp_leader(const Fmp_leader_options &options);
+/* False if the peer of a connection is whom the leader serves; else logged */
+bool fmp_may_connect(int fd, const Fmp_leader_options &options);
+void fmp_no_trace();
+void fmp_set_title(const char *name, const char *plugin);
+/* Lines on stderr, as those of an error log */
+void fmp_log_warning(const char *format, ...)
+  ATTRIBUTE_FORMAT(printf, 1, 2);
+void fmp_log_note(const char *format, ...) ATTRIBUTE_FORMAT(printf, 1, 2);
+/* fmp_listen.cc: a leader for each connection; the exit status */
+int fmp_listen(const Fmp_leader_options &options);
 /* The length of argv[0], the space a process title has at least */
 extern size_t fmp_argv0_length;
 bool fmp_hello(Psm_fence_reader *r);

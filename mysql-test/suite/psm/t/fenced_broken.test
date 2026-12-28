@@ -1,6 +1,7 @@
 # psm_fence is on, but the fence program doesn't answer, or isn't there:
 # fenced routines are not available
 --source include/have_psm_fence.inc
+--source suite/psm/include/fence_own_leader.inc
 --source suite/psm/include/have_deep_thought.inc
 call mtr.add_suppression("Fenced routines are not available");
 

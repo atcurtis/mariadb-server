@@ -1456,7 +1456,7 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
   sql_mode_t org_sql_mode= thd->variables.sql_mode;
   enum_check_fields org_count_cuted_fields= thd->count_cuted_fields;
   CHARSET_INFO *db_cs= get_default_db_collation(thd, sp->m_db.str);
-  bool store_failed= FALSE;
+  bool store_failed= FALSE, stored= false;
   DBUG_ENTER("sp_create_routine");
   DBUG_PRINT("enter", ("type: %s  name: %.*s",
                        type_str(),
@@ -1490,6 +1490,7 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
   thd->variables.sql_mode= 0;
   thd->count_cuted_fields= CHECK_FIELD_WARN;
 
+  MDL_savepoint proc_savepoint= thd->mdl_context.mdl_savepoint();
   if (!(table= open_proc_table_for_update(thd)))
   {
     my_error(ER_SP_STORE_FAILED, MYF(0), type_str(), sp->m_name.str);
@@ -1755,6 +1756,7 @@ Sp_handler::sp_create_routine(THD *thd, const sp_head *sp) const
     table->file->extra(HA_EXTRA_FLUSH);
 
     sp_cache_invalidate();
+    stored= true;
   }
 
 log:
@@ -1794,6 +1796,17 @@ done:
   thd->variables.sql_mode= org_sql_mode;
   thd->count_cuted_fields= org_count_cuted_fields;
   DBUG_ASSERT(!thd->is_current_stmt_binlog_format_row());
+  if (stored && type() == SP_TYPE_LIBRARY)
+  {
+    /* It can wait for a fence process: not with mysql.proc open */
+    if (!thd->locked_tables_mode)
+    {
+      trans_commit_stmt(thd);
+      close_thread_tables(thd);
+      thd->mdl_context.rollback_to_savepoint(proc_savepoint);
+    }
+    psm_library_changed(thd, sp);
+  }
   DBUG_RETURN(ret);
 }
 

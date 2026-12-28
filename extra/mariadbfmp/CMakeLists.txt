@@ -33,7 +33,8 @@ FILE(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fmp_services.h.tmp
 CONFIGURE_FILE(${CMAKE_CURRENT_BINARY_DIR}/fmp_services.h.tmp
                ${CMAKE_CURRENT_BINARY_DIR}/fmp_services.h COPYONLY)
 
-SET(FMP_SOURCES fmp_main.cc fmp_leader.cc fmp_plugin.cc fmp_context.cc)
+SET(FMP_SOURCES fmp_main.cc fmp_leader.cc fmp_listen.cc fmp_options.cc
+    fmp_plugin.cc fmp_context.cc)
 # The client library in a routine, as in the server: see sql/psm_client.cc
 IF(TARGET psm_client)
   LIST(APPEND FMP_SOURCES fmp_client.cc $<TARGET_OBJECTS:psm_client>)

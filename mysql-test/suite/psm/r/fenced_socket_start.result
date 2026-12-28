@@ -1,0 +1,48 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Deep_Session SONAME 'psm_example.so';
+SET @pool= @@psm_fence_pool_size;
+SET @kill_timeout= @@psm_fence_kill_timeout;
+CREATE FUNCTION test.thought() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.sess() RETURNS INT NO SQL
+LANGUAGE Deep_Session FENCED EXTERNAL NAME 'pid';
+# Nobody listens at the start: each use tries again
+SELECT @@psm_fence;
+@@psm_fence
+1
+FOUND 1 /Warning\S+ psm_fence_socket: the fmp on \S+fmp_a.sock/ in mysqld.1.err
+FOUND 2 /psm_fence_socket: routines of Deep_(Thought|Session) which are NOT FENCED run in the server/ in mysqld.1.err
+SET STATEMENT max_statement_time=5 FOR SELECT test.thought();
+ERROR HY000: Can't connect to the fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock (errno: 2)
+SELECT test.thought() > 0;
+test.thought() > 0
+1
+# Without psm_fence nothing is fenced, which the start says
+FOUND 1 /Warning\S+ psm_fence_socket is set, but psm_fence is OFF/ in mysqld.1.err
+# The start says which languages the server itself can still run
+FOUND 2 /psm_fence_socket: routines of Deep_Session which are NOT FENCED/ in mysqld.1.err
+FOUND 3 /psm_fence_socket: routines of Deep_Thought which are NOT FENCED/ in mysqld.1.err
+# One which accepts and doesn't answer: KILL and max_statement_time
+# end the statement
+connect  con1,localhost,root,,test;
+SET STATEMENT max_statement_time=1 FOR SELECT test.thought();
+Got one of the listed errors
+SELECT test.thought();
+connection default;
+KILL QUERY ID;
+connection con1;
+ERROR 70100: Query execution was interrupted
+soon
+1
+SELECT test.thought();
+ERROR HY000: The fmp on MYSQLTEST_VARDIR/tmp/fmp_a.sock does not answer
+disconnect con1;
+connection default;
+DROP FUNCTION test.thought;
+DROP FUNCTION test.sess;
+UNINSTALL PLUGIN Deep_Session;
+UNINSTALL PLUGIN Deep_Thought;
+# Values with which the server doesn't start
+psm_fence_socket: '': a path is missing
+psm_fence_socket: 'MYSQLTEST_VARDIR/tmp/fmp_a.sock': is there twice
+psm_fence_socket: '/LONG': the path of a socket can't be so long
