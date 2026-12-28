@@ -157,8 +157,8 @@ int fmp_wait_reply(std::string *body);
 bool fmp_send(Psm_fence_msg type, uint64 call_id, const Psm_fence_writer &w);
 
 /* fmp_context.cc */
-/* The call which runs, if any */
-extern Fmp_context *fmp_call;
+/* The call which runs, if any: NULL in a thread which is not the main one */
+extern thread_local Fmp_context *fmp_call;
 int fmp_execute(Fmp_session *session, MYSQL_PSM_ROUTINE handle, uint64 call_id,
                 Psm_fence_reader *r, Fmp_ops *ops);
 /*

@@ -1,0 +1,17 @@
+# A thread which a fenced routine starts is not in the caller's session, as
+# in the server (client_c.test): it connects as any other program
+--source suite/psm/include/have_psm_fence.inc
+if (!$PSM_CLIENT_EXAMPLE_SO)
+{
+  --skip Needs the psm_client_example plugin
+}
+eval INSTALL PLUGIN Client_Example SONAME '$PSM_CLIENT_EXAMPLE_SO';
+CREATE FUNCTION test.thread(a TEXT) RETURNS TEXT
+  LANGUAGE Client_Example FENCED EXTERNAL NAME 'thread';
+let $socket= `SELECT @@socket`;
+--disable_query_log
+eval SELECT test.thread('$socket') NOT IN (CONNECTION_ID(), '') AS other_session;
+--enable_query_log
+SELECT test.thread('/no/such/socket') AS a;
+DROP FUNCTION test.thread;
+UNINSTALL PLUGIN Client_Example;
