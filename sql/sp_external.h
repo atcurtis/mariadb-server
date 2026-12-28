@@ -122,6 +122,8 @@ bool psm_append_using(String *to, const LEX_CSTRING &db,
 int psm_using_list(THD *thd, const LEX_CSTRING &libraries,
                    st_mysql_psm_using **list);
 bool psm_show_using(String *buf, const LEX_CSTRING &libraries);
+void psm_returns_table(THD *thd, String &result,
+                       const Virtual_tmp_table &table);
 
 /*
   OPTIMIZE [LOCAL | NO_WRITE_TO_BINLOG] LIBRARY name [, name ...]: each

@@ -34,7 +34,6 @@
 #include "transaction.h"
 #include "debug_sync.h"                         // DEBUG_SYNC
 #include "lock.h"                               // lock_object_name
-#include "sql_select.h"  // Virtual_tmp_table
 #include "sql_type_json.h"
 
 #include <my_user.h>
@@ -58,11 +57,6 @@ sp_cache **Sp_handler_package_spec::get_cache(THD *thd) const
 sp_cache **Sp_handler_package_body::get_cache(THD *thd) const
 {
   return &thd->sp_package_body_cache;
-}
-
-sp_cache **Sp_handler_library::get_cache(THD *thd) const
-{
-  return &thd->sp_library_cache;
 }
 
 
@@ -1237,27 +1231,6 @@ void sp_head::sp_returns_rowtype_of(THD *thd, String &result,
 }
 
 
-/* RETURNS TABLE(...) */
-
-static void sp_returns_table(THD *thd, String &result,
-                             const Virtual_tmp_table &table)
-{
-  result.append(STRING_WITH_LEN("TABLE("));
-  for (Field **field= table.field; *field; field++)
-  {
-    /* Has labels of ENUM and SET, which are converted to it */
-    StringBuffer<64> type(result.charset());
-    if (field != table.field)
-      result.append(STRING_WITH_LEN(", "));
-    append_identifier(thd, &result, &(*field)->field_name);
-    result.append(' ');
-    (*field)->sql_type_for_sp_returns(type);
-    result.append(type);
-  }
-  result.append(')');
-}
-
-
 void sp_head::sp_returns_type(THD *thd, String &result) const
 {
   if (m_return_field_def.is_column_type_ref())
@@ -1301,7 +1274,7 @@ void sp_head::sp_returns_type(THD *thd, String &result) const
       return;
     if (is_table_function())
     {
-      sp_returns_table(thd, result, *field_row->virtual_tmp_table());
+      psm_returns_table(thd, result, *field_row->virtual_tmp_table());
       delete field;
       return;
     }
@@ -1374,25 +1347,6 @@ Sp_handler::sp_find_and_drop_routine(THD *thd, TABLE *table,
   if ((ret= db_find_routine_aux(thd, name, table)) != SP_OK)
     return ret;
   return sp_drop_routine_internal(thd, name, table);
-}
-
-
-/* The language of a dropped library forgets it, see psm_drop_library() */
-
-int
-Sp_handler_library::sp_find_and_drop_routine(THD *thd, TABLE *table,
-                                             const Database_qualified_name
-                                             *name) const
-{
-  int ret;
-  LEX_CSTRING language;
-  if ((ret= db_find_routine_aux(thd, name, table)) != SP_OK)
-    return ret;
-  table->field[MYSQL_PROC_FIELD_LANGUAGE]->val_str_nopad(thd->mem_root,
-                                                         &language);
-  if ((ret= sp_drop_routine_internal(thd, name, table)) == SP_OK)
-    psm_drop_library(thd, name->m_db, name->m_name, language);
-  return ret;
 }
 
 
@@ -1819,7 +1773,7 @@ append_suid(String *buf, enum_sp_suid_behaviour suid)
 }
 
 
-static bool
+bool
 append_comment(String *buf, const LEX_CSTRING &comment)
 {
   if (!comment.length)
@@ -1869,41 +1823,6 @@ Sp_handler_package::show_create_sp(THD *thd, String *buf,
     buf->append(' ') ||
     buf->append(body.str, body.length);
   return rc;
-}
-
-
-/* CREATE LIBRARY [db.]name LANGUAGE lang [COMMENT 'text'] AS ... */
-
-bool
-Sp_handler_library::show_create_sp(THD *thd, String *buf,
-                                   const LEX_CSTRING &db,
-                                   const LEX_CSTRING &name,
-                                   const LEX_CSTRING &params,
-                                   const LEX_CSTRING &returns,
-                                   const LEX_CSTRING &body,
-                                   const st_sp_chistics &chistics,
-                                   const AUTHID &definer,
-                                   const DDL_options_st ddl_options,
-                                   sql_mode_t sql_mode) const
-{
-  Sql_mode_instant_set sms(thd, sql_mode);
-  return
-    buf->append(STRING_WITH_LEN("CREATE ")) ||
-    (ddl_options.or_replace() &&
-     buf->append(STRING_WITH_LEN("OR REPLACE "))) ||
-    append_definer(thd, buf, &definer.user, &definer.host) ||
-    buf->append(STRING_WITH_LEN("LIBRARY ")) ||
-    (ddl_options.if_not_exists() &&
-     buf->append(STRING_WITH_LEN("IF NOT EXISTS "))) ||
-    (db.length > 0 &&
-     (append_identifier(thd, buf, db.str, db.length) ||
-      buf->append('.'))) ||
-    append_identifier(thd, buf, name.str, name.length) ||
-    buf->append(STRING_WITH_LEN("\n    LANGUAGE ")) ||
-    append_identifier(thd, buf, &chistics.language) ||
-    buf->append('\n') ||
-    append_comment(buf, chistics.comment) ||
-    buf->append(body.str, body.length);
 }
 
 
