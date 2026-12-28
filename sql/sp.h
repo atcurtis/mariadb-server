@@ -772,6 +772,8 @@ extern "C" const uchar *sp_sroutine_key(const void *ptr, size_t *plen,
 */
 TABLE *open_proc_table_for_read(THD *thd);
 
+bool append_comment(String *buf, const LEX_CSTRING &comment);
+
 bool load_charset(THD *thd,
                   MEM_ROOT *mem_root,
                   Field *field,
