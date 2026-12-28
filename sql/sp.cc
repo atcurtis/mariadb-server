@@ -2430,6 +2430,8 @@ Sp_handler::sp_clone_and_link_routine(THD *thd,
     sp->m_last_cached_sp->m_next_cached_sp= new_sp;
     new_sp->m_recursion_level= level;
     new_sp->m_first_instance= sp;
+    if (sp->m_parent)
+      new_sp->move_stmt_lines(sp);
     sp->m_last_cached_sp= sp->m_first_free_instance= new_sp;
     DBUG_PRINT("info", ("added level: %p, level: %lu, flags %x",
                         new_sp, new_sp->m_recursion_level,

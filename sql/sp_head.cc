@@ -563,7 +563,7 @@ sp_head::sp_head(MEM_ROOT *mem_root_arg, sp_package *parent,
    executed_counter(0),
 #endif
    m_parent(parent),
-   m_handler(sph),
+   m_handler(sph), m_trigger_table(NULL),
    m_flags(0),
    m_tmp_query(NULL),
    m_sql_mode(sql_mode),
@@ -596,7 +596,7 @@ sp_head::sp_head(MEM_ROOT *mem_root_arg, sp_package *parent,
    m_thd(NULL),
    m_pcont(new (&main_mem_root) sp_pcontext()),
    m_pcont_list(NULL),
-   m_cont_level(0)
+   m_cont_level(0), m_stmt_pos(NULL), m_declaration_pos(NULL)
 {
   mem_root= &main_mem_root;
 
@@ -1181,6 +1181,8 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   Object_creation_ctx *UNINIT_VAR(saved_creation_ctx);
   Diagnostics_area *da= thd->get_stmt_da();
   Warning_info sp_wi(da->warning_info_id(), false, true);
+  Sp_debug_frame &frame= m_debug_frame;
+  const bool debugged= mysql_audit_debug_enabled(thd);
 
   /* this 7*STACK_MIN_SIZE is a complex matter with a long history (see it!) */
   if (check_stack_overrun(thd, 7 * STACK_MIN_SIZE, (uchar*)&old_packet))
@@ -1310,6 +1312,21 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   thd->profiling.discard_current_query();
 #endif
   sp_instr *i;
+  if (debugged)
+  {
+    frame.sp= this;
+    frame.ctx= ctx;
+    frame.instr= NULL;
+    frame.line= 0;
+    frame.caller= thd->debug_frame;
+    frame.depth= frame.caller ? frame.caller->depth + 1 : 0;
+    frame.own_rights= (!frame.caller || frame.caller->own_rights) &&
+                      thd->security_ctx == &thd->main_security_ctx;
+    frame.source_visible= -1;
+    frame.in_event= false;
+    thd->debug_frame= &frame;
+    mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_ENTER);
+  }
   DEBUG_SYNC(thd, "sp_head_execute_before_loop");
   do
   {
@@ -1332,6 +1349,19 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
 #endif
       thd->spcont->quit_func= TRUE;
       break;
+    }
+
+    if (debugged)
+    {
+      frame.instr= i;
+      if (i->m_stmt_lineno)
+      {
+        frame.line= i->m_stmt_lineno;
+        mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_STATEMENT);
+      }
+      /* Perhaps while a plugin let it wait, here or at ENTER */
+      if (thd->killed)
+        break;
     }
 
     /* Reset number of warnings for this query. */
@@ -1481,6 +1511,9 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
     thd->cleanup_after_query();
     free_root(&execute_mem_root, MYF(0));
 
+    if (debugged && !thd->killed_errno())
+      mysql_audit_debug_condition(thd, i);
+
     /*
       Find and process SQL handlers unless it is a fatal error (fatal
       errors are not catchable by SQL handlers) or the connection has been
@@ -1491,6 +1524,10 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
     {
       err_status= FALSE;
     }
+
+    /* It was a RETURN, and no handler goes on instead */
+    if (debugged && ip == UINT_MAX && !err_status)
+      mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_RETURN);
 
     /* Reset sp_rcontext::end_partial_result_set flag. */
     ctx->end_partial_result_set= FALSE;
@@ -1508,6 +1545,14 @@ sp_head::execute(THD *thd, bool merge_da_on_success)
   } while (!err_status && likely(!thd->killed) &&
            likely(!thd->is_fatal_error) &&
            !thd->spcont->pause_state);
+
+  if (debugged)
+  {
+    mysql_audit_debug(thd, MARIADB_AUDIT_DEBUG_LEAVE);
+    if (frame.in_event)
+      mysql_audit_debug_return(thd);
+    thd->debug_frame= frame.caller;
+  }
 
 #if defined(ENABLED_PROFILING)
   thd->profiling.finish_current_query();
@@ -1833,6 +1878,7 @@ sp_head::execute_trigger(THD *thd,
   Query_arena backup_arena;
   DBUG_ENTER("sp_head::execute_trigger");
   DBUG_PRINT("info", ("trigger %s", m_name.str));
+  m_trigger_table= table_name;
 
 #ifndef NO_EMBEDDED_ACCESS_CHECKS
   Security_context *save_ctx= NULL;
@@ -3511,6 +3557,13 @@ int sp_head::add_instr_core(sp_instr *instr)
   */
   instr->mem_root= &main_mem_root;
   instr->m_lineno= m_thd->m_parser_state->m_lip.yylineno;
+  if (m_thd->lex->spcont)
+    instr->m_block= m_thd->lex->spcont;
+  if (m_stmt_pos)
+  {
+    instr->m_stmt_lineno= m_thd->m_parser_state->m_lip.get_lineno(m_stmt_pos);
+    m_stmt_pos= NULL;
+  }
 
   /*
     Check if SP is a trigger and there are Item_trigger_field objects
@@ -3621,9 +3674,36 @@ bool sp_head::replace_instr_to_nop(THD *thd, uint ip)
                                                         instr->m_ip + 1);
   if (!nop)
     return true;
+  nop->m_stmt_lineno= instr->m_stmt_lineno;
   delete instr;
   set_dynamic(&m_instr, (uchar *) &nop, ip);
   return false;
+}
+
+
+/**
+  Have the lines where statements start agree with another instance of the
+  routine. One of a package has them in the text of the package body, but is
+  parsed on its own when it is cloned for a recursive call.
+
+  @param other  The instance which came with the package
+*/
+
+void sp_head::move_stmt_lines(sp_head *other)
+{
+  sp_instr *i, *from= NULL, *to= NULL;
+  for (uint ip= 0; (i= get_instr(ip)) && !from; ip++)
+    from= i->m_stmt_lineno ? i : NULL;
+  for (uint ip= 0; (i= other->get_instr(ip)) && !to; ip++)
+    to= i->m_stmt_lineno ? i : NULL;
+  if (!from || !to)
+    return;
+  const int offset= (int) to->m_stmt_lineno - (int) from->m_stmt_lineno;
+  for (uint ip= 0; (i= get_instr(ip)); ip++)
+  {
+    if (i->m_stmt_lineno)
+      i->m_stmt_lineno+= offset;
+  }
 }
 
 

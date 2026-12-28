@@ -745,7 +745,7 @@ THD::THD(my_thread_id id, bool is_wsrep_applier)
    bootstrap(0),
    derived_tables_processing(FALSE),
    waiting_on_group_commit(FALSE), has_waiter(FALSE),
-   last_sql_command(SQLCOM_END), spcont(NULL),
+   last_sql_command(SQLCOM_END), spcont(NULL), debug_frame(NULL),
    m_parser_state(NULL),
 #ifndef EMBEDDED_LIBRARY
    audit_plugin_version(-1),
@@ -1178,6 +1178,9 @@ Sql_condition* THD::raise_condition(const Sql_condition *cond)
       handle_condition(sql_errno, sqlstate, &level, msg, &raised))
     goto ret;
 
+  if (mysql_audit_debug_enabled(this) && level != Sql_condition::WARN_LEVEL_NOTE)
+    mysql_audit_debug_raise(this, sql_errno, sqlstate, level, msg);
+
   switch (level) {
   case Sql_condition::WARN_LEVEL_WARN:
     mysql_audit_general(this, MYSQL_AUDIT_GENERAL_WARNING, sql_errno, msg);
@@ -1580,6 +1583,25 @@ void THD::init_for_queries()
 */
 
 
+#ifndef EMBEDDED_LIBRARY
+bool THD::set_debug_dap_cookie(const LEX_CSTRING &cookie)
+{
+  char *str= NULL;
+  if (cookie.length &&
+      !(str= my_strndup(PSI_INSTRUMENT_ME, cookie.str, cookie.length,
+                        MYF(MY_WME))))
+    return true;
+  mysql_mutex_lock(&LOCK_thd_kill);
+  char *old= const_cast<char *>(debug_dap_cookie.str);
+  debug_dap_cookie.str= str;
+  debug_dap_cookie.length= cookie.length;
+  mysql_mutex_unlock(&LOCK_thd_kill);
+  my_free(old);
+  return false;
+}
+#endif
+
+
 void THD::change_user(void)
 {
 #ifdef WITH_WSREP
@@ -1597,6 +1619,10 @@ void THD::change_user(void)
     cleanup();
   cleanup_done= 0;
   reset_killed();
+#ifndef EMBEDDED_LIBRARY
+  /* The next user has not agreed to anything */
+  set_debug_dap_cookie(null_clex_str);
+#endif
   /* Clear errors from the previous THD */
   my_errno= 0;
   if (mysys_var)
@@ -1893,6 +1919,9 @@ THD::~THD()
   DBUG_ENTER("~THD()");
   /* Make sure threads are not available via server_threads.  */
   assert_not_linked();
+#ifndef EMBEDDED_LIBRARY
+  my_free(const_cast<char *>(debug_dap_cookie.str));
+#endif
   if (m_psi)
     PSI_CALL_set_thread_THD(m_psi, 0);
 

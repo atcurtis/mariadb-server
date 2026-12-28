@@ -26,6 +26,7 @@
 #include "sql_base.h"                       // open_tables_only_view_structure
 #include "sql_acl.h"                        // SELECT_ACL
 #include "sql_parse.h"                      // check_table_access
+#include "sql_audit.h"
 
 
 Sp_rcontext_handler_local sp_rcontext_handler_local;
@@ -519,11 +520,11 @@ void sp_rcontext::pop_handlers(size_t count)
 }
 
 
-bool sp_rcontext::handle_sql_condition(THD *thd,
-                                       uint *ip,
-                                       const sp_instr *cur_spi)
+sp_instr_hpush_jump *
+sp_rcontext::find_condition_handler(THD *thd, const sp_instr *cur_spi,
+                                    const Sql_condition **cond) const
 {
-  DBUG_ENTER("sp_rcontext::handle_sql_condition");
+  DBUG_ENTER("sp_rcontext::find_condition_handler");
 
   /*
     If this is a fatal sub-statement error, and this runtime
@@ -532,7 +533,7 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
     in the outer scope.
   */
   if (unlikely(thd->is_fatal_sub_stmt_error) && m_in_sub_stmt)
-    DBUG_RETURN(false);
+    DBUG_RETURN(NULL);
 
   Diagnostics_area *da= thd->get_stmt_da();
   const sp_handler *found_handler= NULL;
@@ -545,22 +546,6 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
 
     if (found_handler)
       found_condition= da->get_error_condition();
-
-    /*
-      Found condition can be NULL if the diagnostics area was full
-      when the error was raised. It can also be NULL if
-      Diagnostics_area::set_error_status(uint sql_error) was used.
-      In these cases, make a temporary Sql_condition here so the
-      error can be handled.
-    */
-    if (!found_condition)
-    {
-      found_condition=
-        new (callers_arena->mem_root) Sql_condition(callers_arena->mem_root,
-                                                    da->get_error_condition_identity(),
-                                                    da->message(),
-                                                    da->current_row_for_warning());
-    }
   }
   else if (da->current_statement_warn_count())
   {
@@ -587,13 +572,7 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
   }
 
   if (!found_handler)
-    DBUG_RETURN(false);
-
-  // At this point, we know that:
-  //  - there is a pending SQL-condition (error or warning);
-  //  - there is an SQL-handler for it.
-
-  DBUG_ASSERT(found_condition);
+    DBUG_RETURN(NULL);
 
   sp_instr_hpush_jump *handler_entry= NULL;
   for (size_t i= 0; i < m_handlers.elements(); ++i)
@@ -623,8 +602,50 @@ bool sp_rcontext::handle_sql_condition(THD *thd,
       DECLARE EXIT HANDLER ...     -- this handler does not catch the warning
     END
   */
+  if (handler_entry)
+    *cond= found_condition;
+  DBUG_RETURN(handler_entry);
+}
+
+
+bool sp_rcontext::handle_sql_condition(THD *thd,
+                                       uint *ip,
+                                       const sp_instr *cur_spi)
+{
+  DBUG_ENTER("sp_rcontext::handle_sql_condition");
+
+  Diagnostics_area *da= thd->get_stmt_da();
+
+  /* This is called after each instruction */
+  if (likely(!thd->is_error() && !da->current_statement_warn_count()))
+    DBUG_RETURN(false);
+
+  const Sql_condition *found_condition= NULL;
+  sp_instr_hpush_jump *handler_entry=
+    find_condition_handler(thd, cur_spi, &found_condition);
+
   if (!handler_entry)
     DBUG_RETURN(false);
+
+  // At this point, we know that:
+  //  - there is a pending SQL-condition (error or warning);
+  //  - there is an SQL-handler for it.
+
+  /*
+    Found condition can be NULL if the diagnostics area was full
+    when the error was raised. It can also be NULL if
+    Diagnostics_area::set_error_status(uint sql_error) was used.
+    In these cases, make a temporary Sql_condition here so the
+    error can be handled.
+  */
+  if (!found_condition)
+  {
+    found_condition=
+      new (callers_arena->mem_root) Sql_condition(callers_arena->mem_root,
+                                                  da->get_error_condition_identity(),
+                                                  da->message(),
+                                                  da->current_row_for_warning());
+  }
 
   // Mark active conditions so that they can be deleted when the handler exits.
   da->mark_sql_conditions_for_removal();
@@ -679,8 +700,12 @@ int sp_rcontext::set_variable(THD *thd, uint idx, Item **value)
   DBUG_ASSERT(value);
 
   auto handler= get_variable(idx)->type_handler()->to_composite();
-  DBUG_RETURN(thd->sp_eval_expr(m_var_table->field[idx], value) ||
-              (handler && handler->finalize_for_set(get_variable(idx))));
+  int res= thd->sp_eval_expr(m_var_table->field[idx], value) ||
+           (handler && handler->finalize_for_set(get_variable(idx)));
+  if (!res && mysql_audit_debug_enabled(thd))
+    mysql_audit_debug_local(thd, this, m_var_table->field[idx]->field_name,
+                            NULL, NULL);
+  DBUG_RETURN(res);
 }
 
 
@@ -690,7 +715,11 @@ int sp_rcontext::set_variable_row_field(THD *thd, uint var_idx, uint field_idx,
   DBUG_ENTER("sp_rcontext::set_variable_row_field");
   DBUG_ASSERT(value);
   Virtual_tmp_table *vtable= virtual_tmp_table_for_row(var_idx);
-  DBUG_RETURN(thd->sp_eval_expr(vtable->field[field_idx], value));
+  int res= thd->sp_eval_expr(vtable->field[field_idx], value);
+  if (!res && mysql_audit_debug_enabled(thd))
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            NULL, &vtable->field[field_idx]->field_name);
+  DBUG_RETURN(res);
 }
 
 
@@ -704,7 +733,11 @@ int sp_rcontext::set_variable_row_field_by_name(THD *thd, uint var_idx,
   if (find_row_field_by_name_or_error(&field_idx, var_idx, field_name))
     DBUG_RETURN(true);
   Virtual_tmp_table *vtable= virtual_tmp_table_for_row(var_idx);
-  DBUG_RETURN(thd->sp_eval_expr(vtable->field[field_idx], value));
+  int res= thd->sp_eval_expr(vtable->field[field_idx], value);
+  if (!res && mysql_audit_debug_enabled(thd))
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            NULL, &vtable->field[field_idx]->field_name);
+  DBUG_RETURN(res);
 }
 
 
@@ -714,7 +747,11 @@ int sp_rcontext::set_variable_row(THD *thd, uint var_idx, List<Item> &items)
   DBUG_ASSERT(get_variable(var_idx)->cols() == items.elements);
   Virtual_tmp_table *vtable= virtual_tmp_table_for_row(var_idx);
   Sp_eval_expr_state state(thd);
-  DBUG_RETURN(vtable->sp_set_all_fields_from_item_list(thd, items));
+  int res= vtable->sp_set_all_fields_from_item_list(thd, items);
+  if (!res && mysql_audit_debug_enabled(thd))
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            NULL, NULL);
+  DBUG_RETURN(res);
 }
 
 
@@ -736,8 +773,12 @@ int sp_rcontext::set_variable_composite_by_name(THD *thd, uint var_idx,
   DBUG_ASSERT(get_variable(var_idx)->type() == Item::FIELD_ITEM);
   DBUG_ASSERT(get_variable(var_idx)->cmp_type() == ROW_RESULT);
 
-  DBUG_RETURN(set_variable_composite_by_name(thd, get_variable(var_idx),
-                                             name, value));
+  int res= set_variable_composite_by_name(thd, get_variable(var_idx),
+                                          name, value);
+  if (!res && mysql_audit_debug_enabled(thd))
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            &name, NULL);
+  DBUG_RETURN(res);
 }
 
 
@@ -785,8 +826,12 @@ sp_rcontext::set_variable_composite_field_by_key(THD *thd,
   elem= handler->prepare_for_set(elem);
   DBUG_ASSERT(elem);
 
-  DBUG_RETURN(set_variable_composite_by_name(thd, elem, field_name, value) ||
-              handler->finalize_for_set(elem));
+  int res= set_variable_composite_by_name(thd, elem, field_name, value) ||
+           handler->finalize_for_set(elem);
+  if (!res && mysql_audit_debug_enabled(thd))
+    mysql_audit_debug_local(thd, this, m_var_table->field[var_idx]->field_name,
+                            &elem_name, &field_name);
+  DBUG_RETURN(res);
 }
 
 

@@ -1,0 +1,44 @@
+SELECT @@debug_dap_cookie = '', @@SESSION.debug_dap_cookie = '';
+@@debug_dap_cookie = ''	@@SESSION.debug_dap_cookie = ''
+1	1
+SELECT variable_value = '' FROM information_schema.session_variables
+WHERE variable_name = 'debug_dap_cookie';
+variable_value = ''
+1
+SELECT @@GLOBAL.debug_dap_cookie;
+ERROR HY000: Variable 'debug_dap_cookie' is a SESSION variable
+SET GLOBAL debug_dap_cookie= 'a';
+ERROR HY000: Variable 'debug_dap_cookie' is a SESSION variable and can't be used with SET GLOBAL
+SHOW GLOBAL VARIABLES LIKE 'debug_dap_cookie';
+Variable_name	Value
+SET SESSION debug_dap_cookie= 'a text';
+SELECT @@debug_dap_cookie;
+@@debug_dap_cookie
+a text
+SHOW VARIABLES LIKE 'debug_dap_cookie';
+Variable_name	Value
+debug_dap_cookie	a text
+SET debug_dap_cookie= CONCAT('a', 1);
+SELECT @@debug_dap_cookie;
+@@debug_dap_cookie
+a1
+SET NAMES latin1;
+SET debug_dap_cookie= _latin1 0xE9;
+SELECT HEX(CONVERT(@@debug_dap_cookie USING utf8mb4));
+HEX(CONVERT(@@debug_dap_cookie USING utf8mb4))
+C3A9
+SET NAMES utf8mb4;
+SET debug_dap_cookie= DEFAULT;
+SELECT @@debug_dap_cookie = '';
+@@debug_dap_cookie = ''
+1
+SET debug_dap_cookie= 'a';
+SET debug_dap_cookie= '';
+SELECT @@debug_dap_cookie = '';
+@@debug_dap_cookie = ''
+1
+SET debug_dap_cookie= 'a';
+SET debug_dap_cookie= NULL;
+SELECT @@debug_dap_cookie = '';
+@@debug_dap_cookie = ''
+1

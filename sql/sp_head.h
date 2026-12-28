@@ -131,6 +131,32 @@ public:
 };
 
 
+/**
+  A routine being executed. Each sp_head has one, as it is executed once at a
+  time: a recursive call has another sp_head. THD::debug_frame is the
+  innermost. They are only kept for a session which has a plugin of the audit
+  debug class.
+*/
+struct Sp_debug_frame
+{
+  sp_head *sp;
+  sp_rcontext *ctx;
+  const sp_instr *instr;    ///< the current one, NULL before the first
+  uint line;                ///< where the current statement starts, or 0
+  uint depth;               ///< how many routines are being executed below it
+  bool own_rights;          ///< it and its callers run as the user
+  int source_visible;       ///< to that user, or -1 before anything asked
+  Sp_debug_frame *caller;
+  /**
+    THD::debug_event is about this routine, since its first event. What it had
+    before the union then is in caller_event, and is put back at the end
+  */
+  bool in_event;
+  alignas(mariadb_event_debug)
+  char caller_event[offsetof(mariadb_event_debug, condition)];
+};
+
+
 class sp_head :private Query_arena,
                public Database_qualified_name,
                public Sql_alloc
@@ -193,6 +219,8 @@ public:
 
   sp_package *m_parent;
   const Sp_handler *m_handler;
+  const LEX_CSTRING *m_trigger_table;   ///< whose trigger is executed
+  Sp_debug_frame m_debug_frame;         ///< while it is executed
   uint m_flags;                 // Boolean attributes of a stored routine
   bool is_table_function() const { return m_flags & IS_TABLE_FUNCTION; }
 
@@ -434,6 +462,15 @@ public:
 
   bool
   add_instr_jump(THD *thd, sp_pcontext *spcont);
+
+  /// A statement starts here: the next instruction is its first one
+  void start_statement(const char *pos) { m_stmt_pos= pos; }
+  /// It has ended, perhaps without an instruction
+  void end_statement() { m_stmt_pos= NULL; }
+  /// Variables are declared, which is a statement if they get a value
+  void start_declaration(const char *pos) { m_declaration_pos= pos; }
+  void start_declared_statement() { m_stmt_pos= m_declaration_pos; }
+  void move_stmt_lines(sp_head *other);
 
   bool
   add_instr_jump(THD *thd, sp_pcontext *spcont, uint dest);
@@ -1088,6 +1125,11 @@ protected:
   */
   List<sp_instr_opt_meta> m_cont_backpatch;
   uint m_cont_level;            // The current cont. backpatch level
+
+  /// Where a statement starts which has no instruction yet, or NULL
+  const char *m_stmt_pos;
+  /// Where the variable declaration starts which is being parsed
+  const char *m_declaration_pos;
 
   /**
     Multi-set representing optimized list of tables to be locked by this

@@ -102,6 +102,7 @@ class Rpl_filter;
 class Query_log_event;
 class Log_event_writer;
 class sp_rcontext;
+struct Sp_debug_frame;
 class sp_cache;
 class Lex_input_stream;
 class Parser_state;
@@ -4550,6 +4551,7 @@ public:
   enum_sql_command last_sql_command;  // Last sql_command executed in mysql_execute_command()
 
   sp_rcontext *spcont;		// SP runtime context
+  Sp_debug_frame *debug_frame;  // Of the routine being debugged, or NULL
 
   sp_rcontext *get_rcontext(const sp_rcontext_addr &addr);
   Item_field *get_variable(const sp_rcontext_addr &addr);
@@ -4637,6 +4639,18 @@ public:
   */
   unsigned long audit_class_mask[MYSQL_AUDIT_CLASS_MASK_SIZE];
   int audit_plugin_version;
+  /**
+    The debug event, here because there is one after the other and nothing
+    should be allocated for it. While debug_event_busy, a plugin looks at it.
+  */
+  mariadb_event_debug debug_event;
+  bool debug_event_busy;
+  plugin_ref debug_plugin;      ///< which gets it, during a command, or NULL
+  /** @@debug_dap_cookie. Only this thread changes it, under LOCK_thd_kill */
+  LEX_CSTRING debug_dap_cookie= {NULL, 0};
+  bool set_debug_dap_cookie(const LEX_CSTRING &cookie);
+  bool debug_woken;             ///< by a plugin. Under LOCK_audit_debug
+  MEM_ROOT debug_event_root;    ///< what a plugin asked for during the event
 #endif
 
 #if defined(ENABLED_DEBUG_SYNC)

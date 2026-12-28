@@ -51,12 +51,64 @@ static inline bool mysql_audit_table_enabled()
   return mysql_global_audit_mask[0] & MYSQL_AUDIT_TABLE_CLASSMASK;
 }
 
+/** There is a plugin of the debug class. Few sessions have to do with it */
+static inline bool mysql_audit_debug_installed()
+{
+  return mysql_global_audit_mask[0] & MARIADB_AUDIT_DEBUG_CLASSMASK;
+}
+
+/** This session has to do with it, since the current command began */
+static inline bool mysql_audit_debug_enabled(const THD *thd)
+{
+  return thd->debug_plugin != NULL;
+}
+
+/** It will, if there is a plugin when its next command begins */
+static inline bool mysql_audit_debug_agreed(const THD *thd)
+{
+  return thd->debug_dap_cookie.length;
+}
+
+class sp_instr;
+extern void mysql_audit_debug(THD *thd, uint subclass);
+extern void mysql_audit_debug_return(THD *thd);
+extern void mysql_audit_debug_condition(THD *thd, const sp_instr *instr);
+extern void mysql_audit_debug_raise(THD *thd, uint error_code,
+                                    const char *sqlstate,
+                                    Sql_condition::enum_warning_level level,
+                                    const char *message);
+extern void mysql_audit_debug_variable(THD *thd,
+                                       enum mariadb_audit_debug_variable kind,
+                                       const LEX_CSTRING &name);
+extern void mysql_audit_debug_local(THD *thd, const sp_rcontext *ctx,
+                                    const LEX_CSTRING &name,
+                                    const LEX_CSTRING *key,
+                                    const LEX_CSTRING *field);
+extern void mysql_audit_debug_reset(THD *thd);
+extern void mysql_audit_debug_log(THD *thd, enum loglevel level,
+                                  const char *message, size_t length);
+extern void mysql_audit_debug_acquire(THD *thd);
+extern void mysql_audit_debug_release(THD *thd);
+
 #else
 static inline void mysql_audit_notify(THD *thd, uint event_class,
                                       const void *event) {}
 #define mysql_audit_general_enabled() 0
 #define mysql_audit_connection_enabled() 0
 #define mysql_audit_table_enabled() 0
+#define mysql_audit_debug_installed() 0
+#define mysql_audit_debug_enabled(thd) 0
+#define mysql_audit_debug_agreed(thd) 0
+#define mysql_audit_debug(thd, subclass) do { } while (0)
+#define mysql_audit_debug_return(thd) do { } while (0)
+#define mysql_audit_debug_condition(thd, instr) do { } while (0)
+#define mysql_audit_debug_raise(thd, error_code, sqlstate, level, message) \
+  do { } while (0)
+#define mysql_audit_debug_variable(thd, kind, name) do { } while (0)
+#define mysql_audit_debug_local(thd, ctx, name, key, field) do { } while (0)
+#define mysql_audit_debug_reset(thd) do { } while (0)
+#define mysql_audit_debug_acquire(thd) do { } while (0)
+#define mysql_audit_debug_release(thd) do { } while (0)
 #endif
 extern my_bool mysql_audit_release_required(THD *thd);
 extern void mysql_audit_release(THD *thd);

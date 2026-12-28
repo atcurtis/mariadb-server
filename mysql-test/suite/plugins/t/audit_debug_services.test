@@ -1,0 +1,209 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # What an audit plugin can see of a routine, and change in it
+--echo #
+INSTALL SONAME 'audit_debug_test';
+SET NAMES utf8mb4;
+SET audit_debug_test_variables= ON;
+
+--delimiter //
+--echo # Types, and before anything is set
+CREATE PROCEDURE p1(a INT, OUT b DECIMAL(10,3))
+BEGIN
+  DECLARE v VARCHAR(20) CHARACTER SET latin1 DEFAULT 'crème';
+  DECLARE d DATETIME DEFAULT '2026-12-24 01:02:03';
+  DECLARE n INT;
+  DECLARE t LONGTEXT DEFAULT REPEAT('x', 10);
+  DECLARE r ROW (a INT, b VARCHAR(10)) DEFAULT ROW(1, 'one');
+  SET b= a / 8;
+END//
+let $statement= CALL p1(1, @b)//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # x of the inner block, then that of the outer; y only in its block.
+--echo # Frame 1 is the caller
+CREATE PROCEDURE p2(z INT)
+BEGIN
+  DECLARE x INT DEFAULT 1;
+  BEGIN
+    DECLARE x VARCHAR(5) DEFAULT 'in';
+    DECLARE y INT DEFAULT 2;
+    SET y= 3;
+  END;
+  SET x= 4;
+END//
+CREATE PROCEDURE p3()
+BEGIN
+  DECLARE c INT DEFAULT 9;
+  CALL p2(c + 1);
+END//
+let $statement= CALL p3()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+SET audit_debug_test_variables= OFF//
+--echo # Changing them. The next statement sees it
+CREATE PROCEDURE p4()
+BEGIN
+  DECLARE x INT DEFAULT 1;
+  DECLARE v VARCHAR(5) DEFAULT 'abc';
+  DECLARE t TEXT DEFAULT 'text';
+  DECLARE r ROW (a INT, b VARCHAR(10)) DEFAULT ROW(1, 'one');
+  SELECT x, v, t, r.a, r.b;
+  SHOW WARNINGS;
+END//
+SET audit_debug_test_set= '7:0:x=42'//
+let $statement= CALL p4()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '7:0:r.a=43'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '7:0:v=é'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '7:0:t=other'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '7:0:x=NULL'//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # These fail, change nothing, and give no warning
+SET audit_debug_test_set= '7:0:x=abc'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '7:0:v=toolong'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '7:0:r=1'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '7:1:x=1'//
+--source suite/plugins/include/audit_debug_trace.inc
+--echo # A cursor reference is not a value one can give
+CREATE PROCEDURE p6()
+BEGIN
+  DECLARE c SYS_REFCURSOR;
+  OPEN c FOR SELECT 1;
+  SELECT 1;
+  CLOSE c;
+END//
+SET audit_debug_test_set= '5:0:c=1'//
+let $statement= CALL p6()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A variable of the caller
+CREATE PROCEDURE p5()
+BEGIN
+  DECLARE c INT DEFAULT 9;
+  CALL p2(0);
+  SELECT c;
+END//
+SET audit_debug_test_set= '9:1:c=10'//
+let $statement= CALL p5()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= NULL//
+
+--echo # A row which FETCH has filled is not NULL
+CREATE PROCEDURE p7()
+BEGIN
+  DECLARE r ROW (a INT, b VARCHAR(10));
+  DECLARE c CURSOR FOR SELECT 1, 'one';
+  OPEN c;
+  FETCH c INTO r;
+  CLOSE c;
+END//
+SET audit_debug_test_variables= ON//
+let $statement= CALL p7()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_variables= OFF//
+
+--echo # Arrays, and the variables of a package
+SET sql_mode= ORACLE//
+CREATE PROCEDURE o1()
+AS
+  TYPE names IS TABLE OF VARCHAR(20) INDEX BY VARCHAR(10);
+  TYPE rec IS RECORD (a INT, b VARCHAR(10));
+  TYPE recs IS TABLE OF rec INDEX BY INT;
+  n names;
+  r recs;
+BEGIN
+  n('one') := 'first';
+  n('two') := 'second';
+  r(5) := rec(1, 'x');
+  SELECT n('one'), n('two'), r(5).a, r(5).b;
+END//
+CREATE PACKAGE pkg AS
+  PROCEDURE one;
+END//
+CREATE PACKAGE BODY pkg AS
+  v INT := 7;
+  PROCEDURE one AS
+    x INT := 1;
+  BEGIN
+    x := 2;
+  END;
+END//
+SET audit_debug_test_variables= ON//
+let $statement= CALL o1()//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= CALL pkg.one//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_variables= OFF//
+SET audit_debug_test_set= '12:0:n.two=changed'//
+let $statement= CALL o1()//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= '12:0:r.5.b=y'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_set= NULL//
+
+--echo # The source has the lines, and that of a package routine is the body
+SET audit_debug_test_source= ON//
+let $statement= CALL pkg.one//
+--source suite/plugins/include/audit_debug_trace.inc
+SET sql_mode= DEFAULT//
+
+--echo # It is what SHOW CREATE gives, whatever character set it was made with
+SET NAMES latin1//
+CREATE PROCEDURE s1(a INT)
+  COMMENT 'one'
+BEGIN
+  DECLARE v VARCHAR(20) DEFAULT 'crème';
+END//
+SET NAMES utf8mb4//
+CREATE PROCEDURE s2()
+  -- calls the other
+  CALL s1(1)//
+SHOW CREATE PROCEDURE s1//
+SHOW CREATE PROCEDURE s2//
+let $statement= CALL s2()//
+--source suite/plugins/include/audit_debug_trace.inc
+
+--echo # A trigger, and a block without a name
+CREATE TABLE t1 (a INT)//
+CREATE TRIGGER t1_bi BEFORE INSERT ON t1 FOR EACH ROW
+BEGIN
+  SET NEW.a= 1;
+END//
+let $statement= INSERT INTO t1 VALUES (0)//
+--source suite/plugins/include/audit_debug_trace.inc
+let $statement= EXECUTE IMMEDIATE 'BEGIN NOT ATOMIC\n  SET @a= 1;\nEND'//
+--source suite/plugins/include/audit_debug_trace.inc
+SET audit_debug_test_source= OFF//
+--delimiter ;
+
+DROP TABLE t1;
+DROP PROCEDURE s1;
+DROP PROCEDURE s2;
+DROP PACKAGE pkg;
+DROP PROCEDURE o1;
+SET sql_mode= DEFAULT;
+DROP PROCEDURE p1;
+DROP PROCEDURE p2;
+DROP PROCEDURE p3;
+DROP PROCEDURE p4;
+DROP PROCEDURE p5;
+DROP PROCEDURE p6;
+DROP PROCEDURE p7;
+SET audit_debug_test_set= NULL;
+SET NAMES DEFAULT;
+# It is busy as long as a connection is still ending
+--disable_warnings
+UNINSTALL SONAME 'audit_debug_test';
+--enable_warnings

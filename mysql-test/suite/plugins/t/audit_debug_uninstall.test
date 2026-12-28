@@ -1,0 +1,87 @@
+--source include/not_embedded.inc
+if (!$AUDIT_DEBUG_TEST_SO) {
+  skip No AUDIT_DEBUG_TEST plugin;
+}
+
+--echo #
+--echo # INSTALL and UNINSTALL of a plugin of the debug class while sessions run
+--echo #
+let $gone= SELECT COUNT(*) = 0 FROM information_schema.plugins
+  WHERE plugin_name = 'AUDIT_DEBUG_TEST';
+let $locked= SELECT COUNT(*) = 1 FROM information_schema.processlist
+  WHERE state = 'User lock';
+let $datadir= `SELECT @@datadir`;
+--delimiter //
+CREATE PROCEDURE p1()
+BEGIN
+  DO GET_LOCK('go on', 60);
+  SET @r= 1;
+  SET @r= 2;
+  DO RELEASE_LOCK('go on');
+END//
+--delimiter ;
+connect (con1,localhost,root,,test);
+SET debug_dap_cookie= 'test';
+connect (con2,localhost,root,,test);
+
+--echo # A routine which has begun gets no plugin, and the next one does
+connection default;
+SELECT GET_LOCK('go on', 0);
+connection con1;
+--send CALL p1()
+connection default;
+let $wait_condition= $locked;
+--source include/wait_condition.inc
+INSTALL SONAME 'audit_debug_test';
+SET GLOBAL audit_debug_test_trace= ON;
+SELECT RELEASE_LOCK('go on');
+connection con1;
+--reap
+--echo # events:
+--cat_file $datadir/audit_debug_test.log
+--echo # end
+CALL p1();
+--echo # events:
+--cat_file $datadir/audit_debug_test.log
+--echo # end
+
+--echo # An idle session does not hold it, nor does a routine without a cookie
+connection default;
+SELECT GET_LOCK('go on', 0);
+connection con2;
+--send CALL p1()
+connection default;
+let $wait_condition= $locked;
+--source include/wait_condition.inc
+UNINSTALL SONAME 'audit_debug_test';
+eval $gone;
+SELECT RELEASE_LOCK('go on');
+connection con2;
+--reap
+
+--echo # A routine which is debugged holds it, and gets its events to the end
+connection default;
+INSTALL SONAME 'audit_debug_test';
+SET GLOBAL audit_debug_test_trace= ON;
+SELECT GET_LOCK('go on', 0);
+connection con1;
+--send CALL p1()
+connection default;
+let $wait_condition= $locked;
+--source include/wait_condition.inc
+UNINSTALL SONAME 'audit_debug_test';
+SELECT plugin_status FROM information_schema.plugins
+  WHERE plugin_name = 'AUDIT_DEBUG_TEST';
+SELECT RELEASE_LOCK('go on');
+connection con1;
+--reap
+connection default;
+let $wait_condition= $gone;
+--source include/wait_condition.inc
+--echo # events:
+--cat_file $datadir/audit_debug_test.log
+--echo # end
+
+disconnect con1;
+disconnect con2;
+DROP PROCEDURE p1;
