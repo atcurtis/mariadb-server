@@ -3,6 +3,7 @@
 # checked against the declaration, sessions and traps
 #
 --source include/have_psmwasm_plugin.inc
+--source suite/psm/include/fence_same_user.inc
 --source include/have_sequence.inc
 --source include/count_sessions.inc
 --disable_query_log

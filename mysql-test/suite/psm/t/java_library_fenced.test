@@ -4,6 +4,7 @@
 #
 --source include/have_psmjava_plugin.inc
 --source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/fence_same_user.inc
 --source include/count_sessions.inc
 --source suite/psm/include/java_library_files.inc
 call mtr.add_suppression("The fence process [0-9]+ of Java did not end");

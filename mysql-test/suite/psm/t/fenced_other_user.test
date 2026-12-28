@@ -1,0 +1,95 @@
+# Fence processes which really are another user's. An ordinary test run can't
+# start them: $PSM_FENCE_USER_SOCKET is the socket of a leader which serves
+# the user of the tests and which another user runs, as with
+#   mariadbfmp --listen=SOCKET --user=OTHER --allow-user=TESTS
+# started by root.
+--source suite/psm/include/have_proc.inc
+--source suite/psm/include/have_psm_fence.inc
+if (!$PSM_FENCE_USER_SOCKET)
+{
+  --skip Needs a leader of another user, PSM_FENCE_USER_SOCKET
+}
+if (!$PSM_CLIENT_EXAMPLE_SO)
+{
+  --skip Needs the psm_client_example plugin
+}
+--source include/have_innodb.inc
+--source include/have_unix_socket.inc
+--source suite/psm/include/have_deep_thought.inc
+--replace_regex /\.dll/.so/
+eval INSTALL PLUGIN Client_Example SONAME '$PSM_CLIENT_EXAMPLE_SO';
+
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.open_file(path TEXT, how TEXT) RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'open_file';
+CREATE FUNCTION test.probe(pid INT) RETURNS INT NO SQL
+  LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'probe';
+CREATE FUNCTION test.login(socket TEXT, name TEXT) RETURNS TEXT
+  LANGUAGE Client_Example FENCED EXTERNAL NAME 'thread';
+--disable_query_log
+eval CREATE USER by_socket IDENTIFIED VIA unix_socket AS '$USER';
+call mtr.add_suppression("Access denied for user 'by_socket'");
+--enable_query_log
+# A file with the modes the server gives it: those of the system tables here
+# are the test program's
+CREATE TABLE test.t1 (a INT) ENGINE=InnoDB;
+--mkdir $MYSQLTEST_VARDIR/tmp/psm_cache
+
+# First as the server's user, to see that each check can succeed
+let $round= 2;
+while ($round)
+{
+  let $socket= $PSM_FENCE_USER_SOCKET;
+  if ($round == 2)
+  {
+    let $socket=;
+    --echo #
+    --echo # The server's own leader: all of it works, or gives 0
+    --echo #
+  }
+  if ($round == 1)
+  {
+    --echo #
+    --echo # The leader of another user: EACCES is 13, EPERM is 1
+    --echo #
+  }
+  --let $restart_noprint= 2
+  --let $restart_parameters= --psm-fence-socket=$socket --psm-cache-dir=$MYSQLTEST_VARDIR/tmp/psm_cache
+  --source include/restart_mysqld.inc
+  let $datadir= `SELECT @@datadir`;
+  --let SERVER_PID_FILE= `SELECT @@pid_file`
+  --let FENCE_PID= `SELECT test.pid()`
+  --perl
+open(my $f, '<', $ENV{SERVER_PID_FILE}) or die; my $server= <$f>; chomp $server;
+my ($own, $fence)= map { (stat("/proc/$_"))[4] } ($server, $ENV{FENCE_PID});
+print "the user of the fence process: ",
+      $fence == 0 ? "root" : $own == $fence ? "the server's" : "another", "\n";
+EOF
+  --disable_query_log
+  DELETE FROM test.t1;
+  eval LOAD DATA LOCAL INFILE '$SERVER_PID_FILE' INTO TABLE test.t1;
+  eval SELECT test.open_file('$datadir/test/t1.ibd', 'r') AS read_table,
+              test.open_file('$datadir/test/t1.ibd', 'w') AS write_table,
+              test.open_file('$datadir/new_file', 'c') AS create_in_datadir,
+              test.open_file('$MYSQLTEST_VARDIR/tmp/psm_cache/new_file', 'c')
+                AS create_in_cache_dir;
+  SELECT test.probe(a) AS signal_to_the_server FROM test.t1;
+  eval SELECT test.login(@@socket, 'by_socket') RLIKE '^[0-9]+\$' AS login_by_socket;
+  --enable_query_log
+  --echo # What any user can read, it can: this is not a sandbox
+  SELECT test.open_file('/etc/passwd', 'r') AS read_passwd;
+  dec $round;
+}
+
+--let $restart_parameters=
+--source include/restart_mysqld.inc
+--rmdir $MYSQLTEST_VARDIR/tmp/psm_cache
+DROP TABLE test.t1;
+DROP USER by_socket;
+DROP FUNCTION test.pid;
+DROP FUNCTION test.open_file;
+DROP FUNCTION test.probe;
+DROP FUNCTION test.login;
+UNINSTALL PLUGIN Client_Example;
+UNINSTALL PLUGIN Deep_Thought;

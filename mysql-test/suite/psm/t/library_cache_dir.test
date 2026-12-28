@@ -3,6 +3,7 @@
 # in a fence process alike. By default #psm_cache in the data directory.
 # And psm_library_dir, which the plugin reads with psm_library_dir().
 --source include/not_embedded.inc
+--source suite/psm/include/fence_same_user.inc
 --source suite/psm/include/have_deep_thought.inc
 
 CREATE FUNCTION cache_dir() RETURNS TEXT NO SQL

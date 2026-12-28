@@ -1,6 +1,7 @@
 # The tests of psm_fence_socket: fmp_a and fmp_b, which each test starts
 --source suite/psm/include/have_proc.inc
 --source suite/psm/include/have_psm_fence.inc
+--source suite/psm/include/fence_same_user.inc
 --source suite/psm/include/have_deep_thought.inc
 --replace_regex /\.dll/.so/
 eval INSTALL PLUGIN Deep_Session SONAME '$PSM_EXAMPLE_SO';
