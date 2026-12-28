@@ -1,0 +1,25 @@
+# The socket of the fence processes' own user, see WL820.md. The server uses
+# it only with these settings:
+#
+#   psm_fence = ON
+#   psm_fence_socket = /run/mariadb-fmp/fmp.sock
+#
+# systemd starts a leader of fence processes, mariadb-fmp@.service, for each
+# server that connects.
+
+[Unit]
+Description=MariaDB @VERSION@ fenced stored routines, as another user (socket)
+Documentation=man:mariadbfmp(8)
+
+[Install]
+WantedBy=sockets.target
+
+[Socket]
+# In a directory of root's: the user of the fence processes can't put another
+# socket there
+ListenStream=/run/mariadb-fmp/fmp.sock
+# Only the server's user connects
+SocketUser=@MYSQLD_USER@
+SocketMode=0600
+Accept=yes
+RemoveOnStop=yes

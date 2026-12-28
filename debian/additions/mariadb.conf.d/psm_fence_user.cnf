@@ -1,0 +1,11 @@
+# Fenced stored routines run as the user mariadb-fence, not as the server's
+# user: remove the # of the two lines, and restart the server. See WL820.md
+# and /usr/lib/systemd/system/mariadb-fmp@.service.
+#
+# A language whose routines may also run in the server gains nothing for
+# those: psm_deny_not_fenced denies it.
+
+[mariadbd]
+# psm_fence = ON
+# psm_fence_socket = /run/mariadb-fmp/fmp.sock
+# psm_deny_not_fenced = Perl,Java

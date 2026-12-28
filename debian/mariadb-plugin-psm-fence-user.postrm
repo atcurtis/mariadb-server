@@ -1,0 +1,22 @@
+#!/bin/sh
+
+set -e
+
+#DEBHELPER#
+
+if [ "$1" = "remove" ] && [ -d /run/mariadb-fmp ]
+then
+  # systemd made it for the socket
+  rmdir --ignore-fail-on-non-empty /run/mariadb-fmp
+fi
+
+if [ "$1" = "purge" ]
+then
+  # What the languages kept of their libraries, then the user: nothing else
+  # is that user's
+  rm -rf /var/cache/mariadb-fmp
+  if [ -x "$(command -v deluser)" ] && getent passwd mariadb-fence > /dev/null
+  then
+    deluser --quiet --system mariadb-fence || true
+  fi
+fi

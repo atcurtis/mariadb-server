@@ -1,0 +1,3 @@
+# The leaders are instances, mariadb-fmp@*.service, and deb-systemd-invoke
+# takes no pattern
+maintainer-script-calls-systemctl [prerm:*]
