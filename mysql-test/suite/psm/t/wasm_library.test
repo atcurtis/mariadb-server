@@ -3,6 +3,7 @@
 # one by EXTERNAL NAME, compiled by the plugin into psm_cache_dir
 #
 --source include/have_psmwasm_plugin.inc
+--source suite/psm/include/fence_same_user.inc
 
 let $libdir= $MYSQLTEST_VARDIR/psm_lib;
 perl;

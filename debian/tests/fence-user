@@ -1,0 +1,104 @@
+#!/bin/bash
+# dep8 test of mariadb-plugin-psm-fence-user
+#
+# Fenced routines run as the user mariadb-fence, started by systemd, and can
+# not do what only the server's user may. The routines are those of the
+# example languages in the package mariadb-test. At its end it removes and
+# purges the package, so it only runs where nothing else needs it.
+
+echo "Running test 'fence-user'"
+set -e
+
+fail() { echo "FAILED: $*"; journalctl --no-pager -n 40 || true; exit 1; }
+sql() { mariadb --batch --skip-column-names -e "$1"; }
+# is NAME GOT WANTED
+is() { [ "$2" = "$3" ] || fail "$1: '$2', not '$3'"; echo "ok: $1"; }
+
+package=mariadb-plugin-psm-fence-user
+conf=/etc/mysql/mariadb.conf.d/psm_fence_user.cnf
+datadir=/var/lib/mysql
+
+echo "# Installed: the user and the socket, and no change for the server"
+is "its groups" "$(id -Gn mariadb-fence)" "mariadb-fence"
+is "the socket" "$(systemctl is-active mariadb-fmp.socket)" "active"
+is "the socket is enabled" "$(systemctl is-enabled mariadb-fmp.socket)" "enabled"
+is "whose the socket is" "$(stat -c '%U %a' /run/mariadb-fmp/fmp.sock)" "mysql 600"
+is "whose its directory is" "$(stat -c '%U %a' /run/mariadb-fmp)" "root 755"
+systemctl restart mariadb
+is "the setting" "$(sql 'SELECT @@psm_fence, @@psm_fence_socket')" "$(printf '0\t')"
+systemd-analyze verify mariadb-fmp.socket "mariadb-fmp@1.service" ||
+  fail "systemd-analyze verify"
+
+echo "# With the settings of the package's file"
+sed -i -e 's/^# \(psm_fence = \)/\1/' -e 's/^# \(psm_fence_socket = \)/\1/' $conf
+grep '^psm' $conf
+systemctl restart mariadb
+sql "INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+  INSTALL PLUGIN Client_Example SONAME 'psm_client_example.so';
+  CREATE DATABASE fence_user_test;
+  CREATE FUNCTION fence_user_test.pid() RETURNS INT NO SQL
+    LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+  CREATE FUNCTION fence_user_test.open_file(path TEXT, how TEXT) RETURNS INT
+    NO SQL LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'open_file';
+  CREATE FUNCTION fence_user_test.probe(pid INT) RETURNS INT NO SQL
+    LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'probe';
+  CREATE FUNCTION fence_user_test.login(socket TEXT, name TEXT) RETURNS TEXT
+    LANGUAGE Client_Example FENCED EXTERNAL NAME 'thread';"
+# The process stays, idle, for the next session
+pid=$(sql "SELECT fence_user_test.pid()")
+is "the user of the process" "$(ps -o user:32= -p "$pid" | tr -d ' ')" \
+  "mariadb-fence"
+
+may() { sql "SELECT fence_user_test.open_file('$1', '$2')"; }
+echo "# EACCES is 13, EPERM is 1, EROFS is 30"
+is "read the accounts" "$(may $datadir/mysql/global_priv.MAD r)" 13
+is "read InnoDB's file" "$(may $datadir/ibdata1 r)" 13
+is "write InnoDB's file" "$(may $datadir/ibdata1 w)" 13
+is "a file in the data directory" "$(may $datadir/new_file c)" 13
+case "$(may /etc/new_file c)" in
+  13|30) echo "ok: a file in /etc" ;;
+  *) fail "it can make a file in /etc" ;;
+esac
+server=$(systemctl show --property=MainPID --value mariadb)
+is "signals to the server" "$(sql "SELECT fence_user_test.probe($server)")" 1
+echo "# The server's account mysql is for the system's user mysql"
+login=$(sql "SELECT fence_user_test.login(@@socket, 'mysql')")
+[[ "$login" == *"Access denied"* ]] || fail "a login as mysql: $login"
+echo "ok: a login as mysql: $login"
+is "what any user can read" "$(may /etc/passwd r)" 0
+
+echo "# Without its User= the leader would be root's: it refuses, no call runs"
+mkdir -p /etc/systemd/system/mariadb-fmp@.service.d
+printf '[Service]\nUser=\n' > /etc/systemd/system/mariadb-fmp@.service.d/test.conf
+systemctl daemon-reload
+systemctl restart mariadb
+if sql "SELECT fence_user_test.pid()"; then fail "a call ran as root"; fi
+is "the server runs on" "$(sql 'SELECT 1')" 1
+journalctl --no-pager -u 'mariadb-fmp@*' | grep "root" ||
+  fail "the journal doesn't say why"
+rm -r /etc/systemd/system/mariadb-fmp@.service.d
+systemctl daemon-reload
+systemctl restart mariadb
+sql "SELECT fence_user_test.pid() > 0"
+
+echo "# Remove, with a leader connected, and purge"
+pgrep -u mariadb-fence > /dev/null || fail "no leader"
+apt-get remove -y $package
+if pgrep -l -u mariadb-fence; then fail "processes are left"; fi
+if sql "SELECT fence_user_test.pid()"; then fail "a call ran without it"; fi
+is "the server runs on" "$(sql 'SELECT 1')" 1
+apt-get purge -y $package
+if getent passwd mariadb-fence || getent group mariadb-fence
+then
+  fail "the user is left"
+fi
+for path in $conf /var/cache/mariadb-fmp /run/mariadb-fmp \
+  /etc/systemd/system/sockets.target.wants/mariadb-fmp.socket
+do
+  if [ -e $path ] || [ -L $path ]; then fail "$path is left"; fi
+done
+systemctl restart mariadb
+sql "DROP DATABASE fence_user_test;
+  UNINSTALL PLUGIN Deep_Thought;
+  UNINSTALL PLUGIN Client_Example;"
+echo "Test 'fence-user' passed"

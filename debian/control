@@ -1406,6 +1406,21 @@ Description: XML-RPC stored routines for MariaDB
  server (LANGUAGE XMLRPC EXTERNAL NAME), which the server calls over HTTP or
  HTTPS.
 
+Package: mariadb-plugin-psm-fence-user
+Architecture: all
+Depends:
+ adduser,
+ mariadb-server (>= ${source:Version}),
+ ${misc:Depends},
+Description: separate user for the fenced stored routines of MariaDB
+ Fenced stored routines of MariaDB, in Perl, Java and other languages, run in
+ processes outside the server, but as the server's user. With this package,
+ systemd can start these processes as the user mariadb-fence, who can not read
+ the server's files or send it signals.
+ .
+ It changes nothing until psm_fence_socket is set, for which it has a file in
+ /etc/mysql/mariadb.conf.d.
+
 Package: mariadb-test
 Architecture: any
 Depends:

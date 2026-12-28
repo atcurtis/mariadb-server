@@ -41,7 +41,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <process.h>              /* _getpid() */
 #else
 #include <unistd.h>               /* getpid() */
+#include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>               /* kill() */
 #include <sys/resource.h>         /* setrlimit() */
 #endif
 #include <stdlib.h>               /* abort() */
@@ -131,6 +134,8 @@ static int test_watch_stdin(MYSQL_PSM_ROUTINE handle,
                             MYSQL_PSM_CONTEXT context);
 static int test_read_stdin(MYSQL_PSM_ROUTINE handle,
                            MYSQL_PSM_CONTEXT context);
+static int test_open_file(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
+static int test_probe(MYSQL_PSM_ROUTINE handle, MYSQL_PSM_CONTEXT context);
 
 static const struct
 {
@@ -180,7 +185,9 @@ static const struct
   {"wait_kill", test_wait_kill},
   {"stall", test_stall},
   {"watch_stdin", test_watch_stdin},
-  {"read_stdin", test_read_stdin}
+  {"read_stdin", test_read_stdin},
+  {"open_file", test_open_file},
+  {"probe", test_probe}
 };
 
 
@@ -1282,6 +1289,50 @@ static int test_read_stdin(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
   }
 #endif
   return context->cb->store_integer(context, -1, got, 0);
+}
+
+
+/*
+  open_file(path, how): 0 if the process may read ("r") or write ("w") the
+  file, or make it ("c"), else the errno. Nothing is read or written, and a
+  file it made is removed.
+*/
+static int test_open_file(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                          MYSQL_PSM_CONTEXT context)
+{
+  char path[512], how[2];
+  int error= -1;
+  if (only_fenced("open_file") ||
+      param_text(context, 0, path, sizeof(path)) ||
+      param_text(context, 1, how, sizeof(how)))
+    return -1;
+#ifndef _WIN32
+  {
+    int fd= open(path, *how == 'r' ? O_RDONLY : *how == 'w' ? O_WRONLY :
+                 O_WRONLY | O_CREAT | O_EXCL, 0600);
+    error= fd < 0 ? errno : 0;
+    if (fd >= 0)
+      close(fd);
+    if (fd >= 0 && *how == 'c')
+      unlink(path);
+  }
+#endif
+  return context->cb->store_integer(context, -1, error, 0);
+}
+
+
+/* probe(pid): 0 if the process may send that one signals, else the errno */
+static int test_probe(MYSQL_PSM_ROUTINE handle __attribute__((unused)),
+                      MYSQL_PSM_CONTEXT context)
+{
+  char pid[32];
+  int error= -1;
+  if (only_fenced("probe") || param_text(context, 0, pid, sizeof(pid)))
+    return -1;
+#ifndef _WIN32
+  error= kill((pid_t) atol(pid), 0) ? errno : 0;
+#endif
+  return context->cb->store_integer(context, -1, error, 0);
 }
 
 

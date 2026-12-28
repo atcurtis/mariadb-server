@@ -61,7 +61,7 @@ public:
   std::deque<std::string> libraries;
 };
 
-Fmp_context *fmp_call;
+thread_local Fmp_context *fmp_call;
 
 uint64 fmp_call_id(Fmp_context *call) { return call->call_id; }
 Fmp_session *fmp_call_session(Fmp_context *call) { return call->session; }

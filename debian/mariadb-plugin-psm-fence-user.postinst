@@ -1,0 +1,13 @@
+#!/bin/sh
+
+set -e
+
+# The user of the fence processes. It is not in the group mysql, whose files
+# they are to be kept from.
+if [ "$1" = "configure" ] && ! getent passwd mariadb-fence > /dev/null
+then
+  adduser --system --group --quiet --no-create-home --home /nonexistent \
+    --shell /usr/sbin/nologin --gecos "MariaDB fenced routines" mariadb-fence
+fi
+
+#DEBHELPER#

@@ -1,0 +1,12 @@
+#!/bin/sh
+
+set -e
+
+#DEBHELPER#
+
+# The socket is stopped: also the leaders which servers are connected to, and
+# with them the last processes of the user
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]
+then
+  systemctl stop 'mariadb-fmp@*.service' || true
+fi

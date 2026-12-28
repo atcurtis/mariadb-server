@@ -9,6 +9,7 @@ usr/share/man/man1/mariadb-install-db.1
 usr/share/man/man1/mariadb-upgrade.1
 usr/share/man/man1/resolveip.1
 usr/share/man/man8/mariadbd.8
+usr/share/man/man8/mariadbfmp.8
 usr/share/mariadb/bulgarian
 usr/share/mariadb/charsets
 usr/share/mariadb/chinese

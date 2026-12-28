@@ -319,6 +319,7 @@ static int test_old_handle(MYSQL_PSM_CONTEXT context)
 struct st_thread
 {
   char socket[MAX_TEXT];
+  char user[MAX_TEXT];
   char answer[MAX_TEXT];
 };
 
@@ -330,7 +331,8 @@ static void *thread_main(void *arg)
   MYSQL_ROW row;
 
   mysql_init(&mysql);
-  if (mysql_real_connect(&mysql, 0, "root", "", 0, 0, thread->socket, 0) &&
+  if (mysql_real_connect(&mysql, 0, thread->user[0] ? thread->user : "root", "",
+                         0, 0, thread->socket, 0) &&
       !mysql_query(&mysql, "SELECT CONNECTION_ID()") &&
       (res= mysql_store_result(&mysql)) && (row= mysql_fetch_row(res)))
     snprintf(thread->answer, MAX_TEXT, "%s", row[0]);
@@ -342,13 +344,14 @@ static void *thread_main(void *arg)
   return NULL;
 }
 
-/* thread(socket): another thread is not in the session */
+/* thread(socket[, user]): another thread is not in the session */
 static int test_thread(MYSQL_PSM_CONTEXT context)
 {
   struct st_thread thread;
   pthread_t id;
 
   parameter(context, 0, thread.socket);
+  parameter(context, 1, thread.user);
   if (pthread_create(&id, NULL, thread_main, &thread))
     return report("no thread");
   pthread_join(id, NULL);

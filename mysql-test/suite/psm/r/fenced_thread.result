@@ -1,0 +1,10 @@
+INSTALL PLUGIN Client_Example SONAME 'psm_client_example.so';
+CREATE FUNCTION test.thread(a TEXT) RETURNS TEXT
+LANGUAGE Client_Example FENCED EXTERNAL NAME 'thread';
+other_session
+1
+SELECT test.thread('/no/such/socket') AS a;
+a
+Can't connect to local server through socket '/no/such/socket' (2)
+DROP FUNCTION test.thread;
+UNINSTALL PLUGIN Client_Example;

@@ -1,0 +1,31 @@
+# A leader of fence processes for one server, see mariadb-fmp.socket. It and
+# its processes end when the server's connection does.
+#
+# To limit what fenced routines may do, make a file
+# /etc/systemd/system/mariadb-fmp@.service.d/MY_SPECIAL.conf with [Service]
+# and the settings, for instance MemoryMax=, or the one below.
+
+[Unit]
+Description=MariaDB @VERSION@ fenced stored routines, as another user
+Documentation=man:mariadbfmp(8)
+CollectMode=inactive-or-failed
+
+[Service]
+User=mariadb-fence
+ExecStart=@sbindir@/mariadbfmp --leader --allow-user=@MYSQLD_USER@ --cache-dir=/var/cache/mariadb-fmp
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+
+# What the languages keep of their libraries
+CacheDirectory=mariadb-fmp
+CacheDirectoryMode=0700
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+# No network. XML-RPC routines and Java libraries of a Maven repository need
+# it, as does a routine which connects to a server by TCP.
+# PrivateNetwork=yes

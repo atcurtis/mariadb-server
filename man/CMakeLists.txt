@@ -20,6 +20,9 @@ IF(NOT WITHOUT_SERVER)
     myisampack.1 mysql.server.1 mariadb-conv.1 mariadb-fix-extensions.1
     mariadb-install-db.1 mariadb-upgrade.1 mariadbd-multi.1 mariadbd-safe.1
     resolveip.1 mariadb-service-convert.1 mariadbd-safe-helper.1 mariadbd.8)
+  IF(TARGET mariadbfmp)
+    INSTALL_MANPAGES(Server mariadbfmp.8)
+  ENDIF()
   INSTALL_MANPAGES(Backup mbstream.1 mariadb-backup.1)
   IF(WITH_WSREP)
     INSTALL_MANPAGES(Server

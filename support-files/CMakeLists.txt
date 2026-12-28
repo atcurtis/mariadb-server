@@ -203,6 +203,22 @@ IF(UNIX AND NOT WITHOUT_SERVER)
               ${CMAKE_CURRENT_BINARY_DIR}/mariadb-extra@.socket
               DESTINATION ${INSTALL_SYSTEMD_UNITDIR} COMPONENT Server)
     ENDIF()
+
+    # Fence processes of another user: a package of its own, and it is only in
+    # debian/ so far. Without packages they are examples.
+    CONFIGURE_FILE(mariadb-fmp.socket.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/mariadb-fmp.socket @ONLY)
+    CONFIGURE_FILE(mariadb-fmp@.service.in
+                   ${CMAKE_CURRENT_BINARY_DIR}/mariadb-fmp@.service @ONLY)
+    IF(INSTALL_SYSTEMD_UNITDIR)
+      SET(fmp_unitdir ${INSTALL_SYSTEMD_UNITDIR})
+    ELSE()
+      SET(fmp_unitdir ${inst_location}/systemd)
+    ENDIF()
+    INSTALL(FILES
+            ${CMAKE_CURRENT_BINARY_DIR}/mariadb-fmp.socket
+            ${CMAKE_CURRENT_BINARY_DIR}/mariadb-fmp@.service
+            DESTINATION ${fmp_unitdir} COMPONENT psm-fence-user)
   ENDIF()
 
   # Allow installing sysusers and tmpusers without requiring SYSTEMD on the

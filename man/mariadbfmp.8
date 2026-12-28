@@ -1,0 +1,92 @@
+'\" t
+.\"
+.TH "\fBMARIADBFMP\fR" "8" "28 December 2026" "MariaDB 12.3" "MariaDB Database System"
+.\" disable hyphenation
+.nh
+.\" disable justification (adjust text to left margin only)
+.ad l
+.\" mariadbfmp: runs fenced stored routines
+.SH "NAME"
+mariadbfmp \- runs fenced stored routines for the MariaDB server
+.SH "SYNOPSIS"
+\fBmariadbfmp \-\-leader\fR [\fIoptions\fR]
+.br
+\fBmariadbfmp \-\-listen=\fR\fIpath\fR [\fIoptions\fR]
+.SH "DESCRIPTION"
+.PP
+Stored routines in languages other than SQL can be fenced: they run in processes of
+\fBmariadbfmp\fR
+in place of the server's\&. A leader starts these processes when the server asks for them\&. By default the server starts its own leader, with the setting
+\fBpsm_fence\fR, and nobody needs to run this program\&.
+.PP
+The processes are then of the server's user\&. To have them of another user, who can not read the server's files or send it signals, start the leader as that user, and give the server its socket in
+\fBpsm_fence_socket\fR\&.
+Such a user is not confined otherwise: it has the network, and the files which any user can read\&.
+.PP
+With
+\fB\-\-leader\fR,
+standard input is a Unix socket which the server has connected to, as systemd or inetd give it\&. The leader ends when the connection does\&. With
+\fB\-\-listen\fR,
+the program makes the socket itself, and starts a leader for each connection\&.
+.PP
+It does not run as root: only
+\fB\-\-listen\fR
+with
+\fB\-\-user\fR
+can be started so, and becomes that user before it takes a connection\&.
+.SH "OPTIONS"
+.TP
+\fB\-\-help\fR, \fB\-?\fR
+Display a help message and exit\&.
+.TP
+\fB\-\-leader\fR
+Be the leader for the server which is connected to standard input\&.
+.TP
+\fB\-\-listen=\fR\fIpath\fR
+Listen on a Unix socket of this path\&. Its directory should be one in which the user of the processes can not write\&.
+.TP
+\fB\-\-user=\fR\fIname\fR
+With \fB\-\-listen\fR, when root starts it: the user it becomes\&.
+.TP
+\fB\-\-allow\-user=\fR\fIname\fR
+The user whose server may connect\&. The default is the leader's own user\&.
+.TP
+\fB\-\-languages=\fR\fIlist\fR
+The languages it runs, or their plugins, separated by commas\&. It refuses others, and the server then asks the next leader of
+\fBpsm_fence_socket\fR\&. The default is all languages\&.
+.TP
+\fB\-\-plugin\-dir=\fR\fIdirectory\fR
+Where it loads the language plugins from\&. The default is where they are installed; the server's setting is not used\&.
+.TP
+\fB\-\-cache\-dir=\fR\fIdirectory\fR
+Where the languages keep what they make of their libraries, in place of the server's
+\fBpsm_fenced_cache_dir\fR\&. Nobody but the user of the processes should be able to write there\&.
+.TP
+\fB\-\-trust\-server\fR
+Only for the leader which the server starts itself\&.
+.SH "EXAMPLE"
+.PP
+Two leaders, one for each of two languages' users:
+.PP
+.nf
+mariadbfmp \-\-listen=/run/mariadb\-fmp/wasm\&.sock \-\-user=fence\-wasm \e
+  \-\-allow\-user=mysql \-\-languages=Wasm \-\-cache\-dir=/var/cache/fence\-wasm
+mariadbfmp \-\-listen=/run/mariadb\-fmp/perl\&.sock \-\-user=fence\-perl \e
+  \-\-allow\-user=mysql \-\-languages=Perl
+.fi
+.PP
+and the server's settings:
+.PP
+.nf
+psm_fence = ON
+psm_fence_socket = /run/mariadb\-fmp/wasm\&.sock,/run/mariadb\-fmp/perl\&.sock
+.fi
+.SH "COPYRIGHT"
+.PP
+Copyright 2026 Antony T Curtis
+.PP
+This documentation is free software; you can redistribute it and/or modify it only under the terms of the GNU General Public License as published by the Free Software Foundation; version 2 of the License\&.
+.PP
+This documentation is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE\&. See the GNU General Public License for more details\&.
+.SH "SEE ALSO"
+\fBmariadbd\fR(8), \fBsystemd.socket\fR(5)

@@ -3,6 +3,7 @@
 # library has now is not used, and a load leaves one file for each library
 #
 --source include/have_psmwasm_plugin.inc
+--source suite/psm/include/fence_same_user.inc
 
 let CACHE= `SELECT @@psm_cache_dir`;
 let $files= $MYSQLTEST_VARDIR/tmp/wasm_library_files.pl;

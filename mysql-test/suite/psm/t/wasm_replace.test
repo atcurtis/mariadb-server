@@ -4,6 +4,7 @@
 #
 --source include/not_embedded.inc
 --source include/have_psmwasm_plugin.inc
+--source suite/psm/include/fence_same_user.inc
 
 let $cache= `SELECT @@psm_cache_dir`;
 

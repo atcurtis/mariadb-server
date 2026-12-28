@@ -1,0 +1,47 @@
+INSTALL PLUGIN Deep_Thought SONAME 'psm_example.so';
+INSTALL PLUGIN Client_Example SONAME 'psm_client_example.so';
+CREATE FUNCTION test.pid() RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'pid';
+CREATE FUNCTION test.open_file(path TEXT, how TEXT) RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'open_file';
+CREATE FUNCTION test.probe(pid INT) RETURNS INT NO SQL
+LANGUAGE Deep_Thought FENCED EXTERNAL NAME 'probe';
+CREATE FUNCTION test.login(socket TEXT, name TEXT) RETURNS TEXT
+LANGUAGE Client_Example FENCED EXTERNAL NAME 'thread';
+CREATE TABLE test.t1 (a INT) ENGINE=InnoDB;
+#
+# The server's own leader: all of it works, or gives 0
+#
+the user of the fence process: the server's
+read_table	write_table	create_in_datadir	create_in_cache_dir
+0	0	0	0
+signal_to_the_server
+0
+login_by_socket
+1
+# What any user can read, it can: this is not a sandbox
+SELECT test.open_file('/etc/passwd', 'r') AS read_passwd;
+read_passwd
+0
+#
+# The leader of another user: EACCES is 13, EPERM is 1
+#
+the user of the fence process: another
+read_table	write_table	create_in_datadir	create_in_cache_dir
+13	13	13	13
+signal_to_the_server
+1
+login_by_socket
+0
+# What any user can read, it can: this is not a sandbox
+SELECT test.open_file('/etc/passwd', 'r') AS read_passwd;
+read_passwd
+0
+DROP TABLE test.t1;
+DROP USER by_socket;
+DROP FUNCTION test.pid;
+DROP FUNCTION test.open_file;
+DROP FUNCTION test.probe;
+DROP FUNCTION test.login;
+UNINSTALL PLUGIN Client_Example;
+UNINSTALL PLUGIN Deep_Thought;
