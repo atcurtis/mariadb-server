@@ -24,3 +24,14 @@ Depends:
 Restrictions:
  allow-stderr,
  breaks-testbed,
+
+Tests:
+ fence-user,
+Depends:
+ mariadb-plugin-psm-fence-user,
+ mariadb-test,
+Restrictions:
+ allow-stderr,
+ breaks-testbed,
+ isolation-machine,
+ needs-root,

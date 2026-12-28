@@ -7,7 +7,9 @@
 # also be given a tag to build and attach.
 #
 # Each build then installs its packages in the same distribution and runs
-# the psm suite against them; its logs are kept as an artifact if it fails.
+# the psm suite against them, also with the fence processes of another user;
+# its logs are kept as an artifact if it fails. The last step runs the
+# package of that user under systemd.
 
 name: WL820 packages
 
@@ -162,11 +164,51 @@ jobs:
               runuser -u mtr -- ./mariadb-test-run --suite=psm \
                 --parallel=$(nproc) --force --max-test-fail=0 \
                 --vardir=/build/psm-var/var
+              # Again with a leader of the user mariadb-fence, whom the
+              # package made. There is no systemd here: root starts it.
+              install -d /run/mariadb-fmp
+              install -d -o mariadb-fence -m 700 /var/cache/mariadb-fmp
+              mariadbfmp --listen=/run/mariadb-fmp/mtr.sock \
+                --user=mariadb-fence --allow-user=mtr \
+                --cache-dir=/var/cache/mariadb-fmp \
+                > /build/psm-var/listener.log 2>&1 &
+              PSM_FENCE_USER_SOCKET=/run/mariadb-fmp/mtr.sock \
+              runuser -u mtr -- ./mariadb-test-run --suite=psm \
+                --mysqld=--psm-fence-socket=/run/mariadb-fmp/mtr.sock \
+                --parallel=$(nproc) --force --max-test-fail=0 \
+                --vardir=/build/psm-var/other-user
               '
+
+      - name: The fence user under systemd
+        env:
+          PACKAGES: out/${{ steps.collect.outputs.name }}
+        run: |
+          docker build -t systemd - <<EOF
+          FROM ${{ matrix.image }}
+          RUN apt-get update && apt-get install -y systemd systemd-sysv dbus
+          CMD ["/lib/systemd/systemd"]
+          EOF
+          docker run -d --name systemd --privileged --cgroupns=private \
+            --tmpfs /run --tmpfs /run/lock \
+            -v "$GITHUB_WORKSPACE:/build" systemd
+          docker exec -e DEBIAN_FRONTEND=noninteractive -e PACKAGES systemd \
+            bash -euxo pipefail -c '
+              systemctl is-system-running --wait || systemctl --failed
+              apt-get install -y --no-install-recommends dpkg-dev procps
+              (cd "/build/$PACKAGES" && dpkg-scanpackages . > Packages)
+              echo "deb [trusted=yes] file:/build/$PACKAGES ./" \
+                > /etc/apt/sources.list.d/wl820.list
+              apt-get update
+              apt-get install -y --no-install-recommends mariadb-test \
+                mariadb-plugin-psm-fence-user
+              bash /build/src/debian/tests/fence-user'
 
       - name: psm test logs
         if: failure()
-        run: sudo tar -C "$GITHUB_WORKSPACE" -czf psm-var.tgz psm-var/var/log
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          sudo tar -czf psm-var.tgz --ignore-failed-read psm-var/var/log \
+            psm-var/other-user/log psm-var/listener.log
 
       - uses: actions/upload-artifact@v4
         if: failure()
